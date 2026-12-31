@@ -1031,7 +1031,6 @@ Plan :: [].{
 				Err(_) => line_texts(measure, card_lines(model), wx_x(model), card_wx_y(model), cb)
 			},
 		])
-		s = shown_rows(model)
 		# load strip + coach corner, on one line of the week's card. The week's
 		# session count lives in the quest label only; the strip states the
 		# calendar week's load beside last week's, and with no activity on

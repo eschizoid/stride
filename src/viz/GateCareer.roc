@@ -513,18 +513,27 @@ expect List.all(
 		g = Career.geom(m)
 		ls = List.map(Career.page_ticks(m, g), |t| t.label)
 		owned = Career.owned(m, GateKit.measure)
-		missing = if (g.n < 2) [] else List.keep_if(ls, |l| !(List.any(owned, |o| o.key == "'${l}'")))
-		dbg (if (List.is_empty(missing)) ("", [], [], []) else (e.name, missing, List.map(Career.page_ticks(m, g), |t| (t.label, g.line_bot - t.q * (g.line_bot - g.line_top))), List.keep_if(List.map(owned, |o| o.key), |k| Str.contains(k, "0") or Str.contains(k, "5"))))
 		List.all(ls, |l| List.len(List.keep_if(ls, |x| x == l)) == 1)
 			and (g.n < 2 or List.all(ls, |l| List.any(owned, |o| o.key == "'${l}'")))
+	},
+)
+
+# a scored fitness panel keeps fit_least at every size, however many sports
+# the strip names: the hours bars give up their room first
+expect List.all(
+	GateCareer.career_models,
+	|e| {
+		g = Career.geom(e.model)
+		!(g.scored) or g.line_bot - g.line_top >= Career.fit_least - 0.01
 	},
 )
 
 # a threshold page whose every month holds one value draws its step line
 # flat with one best, named once; one measured in a single month draws no
 # line and says what it measured and when; a page with no threshold says
-# none was; and every one of them draws the family's fitness over every
-# month, power and pace alike
+# none was, unless its sport has none to draw and the page draws no
+# threshold panel (Career.no_panel); and every one of them draws the
+# family's fitness over every month, power and pace alike
 expect {
 	cur = |e| Career.spine_at(e.model.career.spines, e.model.career.spine_idx)
 	sparse = |tag| List.keep_if(GateCareer.career_models, |e| Str.contains(e.name, tag) and (cur(e)).kind != Career.no_trend and (cur(e)).kind != "tonnage")
@@ -557,7 +566,7 @@ expect {
 	List.any(flat, |e| (cur(e)).kind == "power") and List.any(flat, |e| (cur(e)).kind == "pace")
 		and List.any(one, |e| (cur(e)).kind == "power") and List.any(one, |e| (cur(e)).kind == "pace")
 		and List.all(flat, |e| flat_ok(e) and lined(e)) and List.all(one, |e| one_ok(e) and lined(e))
-		and !(List.is_empty(bare)) and List.all(bare, |e| lined(e) and List.is_empty(Career.threshold_dots(Career.geom(e.model))) and GateCareer.writes_note(e.model))
+		and !(List.is_empty(bare)) and List.all(bare, |e| lined(e) and List.is_empty(Career.threshold_dots(Career.geom(e.model))) and (Career.no_panel(cur(e)) or GateCareer.writes_note(e.model)))
 }
 
 # every hours bar is narrower than an eighth of the plot, however few

@@ -201,9 +201,10 @@ Zones :: [].{
 	# falls back to, in turn, while a longer one would leave the plot under
 	# plot_least: the hours not known in one clause with the step that
 	# settles them, then that clause and the step alone after the weeks'
-	# reading, then without that reading, which the tiles still give. Every
-	# form keeps the step and the estimate, and the tiles still give the
-	# hours not known.
+	# reading, then without that reading, which the tiles still give, then
+	# with the estimate in one clause. Every form keeps the step and says
+	# when the boundary is estimated, and the tiles still give the hours
+	# not known.
 	headlines : Ui.Model -> List(Str)
 	headlines = |model| {
 		weeks = model.weeks.zones
@@ -220,9 +221,13 @@ Zones :: [].{
 				joined([base, short, est]),
 				joined([base, shorter, est]),
 			],
-			if (u > 0) [joined([shorter, est])] else [],
+			if (u > 0) [joined([shorter, est]), joined([shorter, est_short(est)])] else [],
 		)
 	}
+
+	# the estimate in one clause, for the shortest headline
+	est_short : Str -> Str
+	est_short = |est| if (Str.is_empty(est)) "" else "The easy/moderate boundary is estimated."
 
 	estimate_text : Db.HrZones -> Str
 	estimate_text = |hz|

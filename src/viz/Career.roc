@@ -899,6 +899,12 @@ Career :: [].{
 	hours_least : F32
 	hours_least = 48.0
 
+	# the least the fitness panel keeps, its bottom, middle and top labels a
+	# label apart with the line between them: the hours panel gives up
+	# room under hours_least before the fitness panel goes under it
+	fit_least : F32
+	fit_least = 2.0 * (Theme.tick_size + 2.0) + 16.0
+
 	# A page whose sport has no threshold at all draws no threshold panel
 	# (`none`): its fitness and hours share the room.
 	# The three panels' rows inside the chart's card, from its inner top to
@@ -911,7 +917,9 @@ Career :: [].{
 	# takes the card's foot, the threshold takes th_least, up to two fifths
 	# of the room, and the fitness panel gives up the difference. One that
 	# is text takes its `lines` lines, and the fitness panel and the hours
-	# bars share the rest, fitness the larger part.
+	# bars share the rest, fitness the larger part. The hours bars keep
+	# hours_least until the fitness panel would go under fit_least, and
+	# give up their room first.
 	panels_of : F32, F32, F32, Bool, U64, Bool -> { t1 : F32, p1t : F32, p1b : F32, t2 : F32, p2t : F32, p2b : F32, t3 : F32, p3t : F32, p3b : F32 }
 	panels_of = |win_w, win_h, foot, ready, lines, none| {
 		title = 18.0
@@ -924,7 +932,7 @@ Career :: [].{
 		base2 = avail * share
 		p2 = if (none) 0.0 else if (ready) F32.max(base2, F32.min(th_least, avail * 0.42)) else F32.min(avail * 0.45, 18.0 * U64.to_f32(U64.max(1, lines)))
 		p1_want = if (none) avail * 0.66 else if (ready) (avail * (if (short) 0.4 else 0.47) - (p2 - base2)) else (avail - p2) * 0.66
-		p3 = F32.max(hours_least, avail - p1_want - p2)
+		p3 = F32.max(0.0, F32.max(F32.min(hours_least, avail - p2 - fit_least), avail - p1_want - p2))
 		p1 = avail - p2 - p3
 		t1 = top
 		p1t = t1 + title
