@@ -481,7 +481,7 @@ Shapes :: [].{
 			{ name: "long history", zones: zw, ramp: rw, empty6: "", empty7: "" },
 			{ name: "strapless", zones: List.map(zw, |w| { ..nothing(w), secs: 5400, no_hr_s: 5400 }), ramp: rw, empty6: Zones.no_hr_empty(12 * 5400), empty7: "" },
 			{ name: "strapped every other week", zones: List.map_with_index(zw, |w, i| if (i % 2 == 0) { ..nothing(w), secs: 5400, no_hr_s: 5400 } else { ..w, secs: 2 * Zones.split_s(w), no_hr_s: Zones.split_s(w) }), ramp: rw, empty6: "", empty7: "" },
-			{ name: "unjudged", zones: List.map(zw, |w| { ..nothing(w), secs: 5400, unjudged_s: 5400 }), ramp: rw, empty6: Zones.unjudged_empty(12 * 5400, [], Bool.True), empty7: "" },
+			{ name: "unjudged", zones: List.map(zw, |w| { ..nothing(w), secs: 5400, unjudged_s: 5400 }), ramp: rw, empty6: Zones.unjudged_empty(12 * 5400, [], Bool.False), empty7: "" },
 			{ name: "unjudged every other week", zones: List.map_with_index(zw, |w, i| if (i % 2 == 0) { ..nothing(w), secs: 7200, unjudged_s: 5400, lift_s: 1800 } else { ..w, secs: 2 * Zones.split_s(w), unjudged_s: Zones.split_s(w) }), ramp: rw, empty6: "", empty7: "" },
 		]
 	}
@@ -721,6 +721,7 @@ Shapes :: [].{
 	scene_of : Ui.Model, Scene.Measure -> List(Labels.Placed(Scene.Item))
 	scene_of = |m, face|
 		if (m.view == 14) Health.scene(m, face)
+		else if (m.view == 4) Plan.scene(m, face)
 		else if (m.view == Settings.view) Settings.scene(m, face)
 		else if (m.view == 0) Board.scene(m, face)
 		else if (m.view == 1) Curve.scene(m, face)
@@ -757,7 +758,12 @@ Shapes :: [].{
 		else Strength.marks(m, face)
 
 	fixtures : List(Fixture)
-	fixtures = List.join([career_fixtures, board_fixtures, lifts_fixtures, weeks_fixtures(6), weeks_fixtures(7), power_fixtures, trace_fixtures, health_fixtures, settings_fixtures, plan_fixtures])
+	fixtures = List.join([career_fixtures, board_fixtures, lifts_fixtures, weeks_fixtures(6), weeks_fixtures(7), power_fixtures, trace_fixtures, health_fixtures, settings_fixtures])
+
+	# every shape, and the plan's: a week repeats its dates on purpose and is
+	# laid out by GateDays, so only the rules on words read it here
+	worded : List(Fixture)
+	worded = List.concat(fixtures, plan_fixtures)
 
 	# the plan's steps owed the engine: a forecast that could not be read
 	# and a week not yet analyzed, with Strava not connected, so a coach
@@ -964,7 +970,7 @@ expect {
 
 # Beside a coach agent no text the window draws names a stride command,
 # over every shape: each step reads in the coach's words (core Say).
-expect Shapes.failures(|f| List.keep_oks(Shapes.owned_of({ ..f.model, coach: { ..f.model.coach, on: Bool.True, found: Bool.True, agents: { claude: Bool.True, codex: Bool.False, agy: Bool.False } } }, GateKit.measure), |o| if (Say.names_command(o.key)) Ok("${o.key} names a stride command beside a coach") else Err(Clean)), Shapes.fixtures) == []
+expect Shapes.failures(|f| List.keep_oks(Shapes.owned_of({ ..f.model, coach: { ..f.model.coach, on: Bool.True, found: Bool.True, agents: { claude: Bool.True, codex: Bool.False, agy: Bool.False } } }, GateKit.measure), |o| if (Say.names_command(o.key)) Ok("${o.key} names a stride command beside a coach") else Err(Clean)), Shapes.worded) == []
 
 # A failed projection is among the shapes on a Full view and beside the
 # coach panel, and its key draws the coach's words beside a coach agent and

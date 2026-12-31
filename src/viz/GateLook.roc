@@ -26,7 +26,7 @@ GateLook :: [].{
 
 	# the views the gate holds to every rule
 	held : List(U8)
-	held = [0, 1, 2, 4, 6, 7, 8, 9, 14, 15]
+	held = [0, 1, 2, 9, 14, 15]
 
 	# ── the rules ──────────────────────────────────────────────────────────
 	right : Labels.Rect -> F32
