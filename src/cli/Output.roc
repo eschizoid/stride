@@ -63,10 +63,11 @@ Output :: [].{
 
 	# Unset heart-rate zones on one line, for the machine envelope
 	# (missing_config) and doctor's config item: the fact, then after " — "
-	# the step that sets them, bare setup where it proposes the zones
-	# (`by_setup`), else the one heart rate (Config.zones_remedy_export)
+	# the steps that set them: bare setup where it proposes the zones
+	# (`by_setup`), and the one heart rate (Config.zones_remedy_export), for an
+	# athlete who knows theirs
 	zones_unset_for : Bool -> Str
-	zones_unset_for = |by_setup| "${Config.zones_unset_words} — ${if (by_setup) Config.zones_setup_step else Config.zones_remedy_export}"
+	zones_unset_for = |by_setup| "${Config.zones_unset_words} — ${if (by_setup) "${Config.zones_setup_step}, or " else ""}${Config.zones_remedy_export}"
 
 	# ── machine interface (JSON output for LLM/tool consumption) ────────
 	# Missing-value contract (ADR 0009): the builtin encoder cannot write a JSON
@@ -536,7 +537,7 @@ expect {
 expect {
 	line = Output.zones_unset_for(Bool.False)
 	screen = Output.zone_config_help_export
-	Output.zones_unset_for(Bool.True) == "your heart-rate zones are not set — run `stride setup`, which proposes them from your activities' heart rates"
+	Output.zones_unset_for(Bool.True) == "your heart-rate zones are not set — run `stride setup`, which proposes them from your activities' heart rates, or ${Config.zones_remedy_export}"
 		and Str.starts_with(line, "your heart-rate zones are not set — give one heart rate")
 		and !(Str.contains(line, "run `stride setup`")) and !(Str.contains(screen, "Run `stride setup`"))
 		and Str.contains(screen, "stride setup max_hr=<bpm>")

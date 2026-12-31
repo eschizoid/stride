@@ -216,9 +216,21 @@ DbBoard :: [].{
 	# `stride project <date>` read for the board: the engine's own walk over
 	# the recorded plan, so the window shows exactly the numbers the command
 	# returns. `considered` is the open sessions in the window, `projected`
-	# the ones whose target the engine priced into a load, and `days` the
-	# payload's series, the walk day by day to the horizon.
-	Projection : { ok : Bool, ctl : F64, tsb : F64, considered : I64, projected : I64, days : List(ProjDay), check : ProjCheck }
+	# the ones whose target the engine priced into a load, `days` the
+	# payload's series, the walk day by day to the horizon, and `unpriced`
+	# the days of the planned sessions it could not price (`unprojected`),
+	# which the series marks with no load, as it does a day with no plan and
+	# no recent training.
+	Projection : { ok : Bool, ctl : F64, tsb : F64, considered : I64, projected : I64, days : List(ProjDay), unpriced : List(Str), check : ProjCheck }
+
+	# the dates of the payload's `unprojected` rows, read from its top level,
+	# where the series has been cut out (DbKit.json_rows)
+	unpriced_days : Str -> List(Str)
+	unpriced_days = |top|
+		match Str.split_on(top, "\"unprojected\":[") {
+			[_, rest] => List.keep_if(List.map(DbKit.json_rows(rest), |r| DbKit.json_string(r, "date")), |d| d != "")
+			_ => []
+		}
 
 	# the forecast check (ADR 0022) at the distance the one-line check
 	# states (core Load.check_line_days), in the fields core Load.check_text
@@ -230,7 +242,7 @@ DbBoard :: [].{
 	ProjDay : { day : Str, ctl : F32, atl : F32, tsb : F32, tss : F32, known : Bool, source : Str }
 
 	no_projection : Projection
-	no_projection = { ok: Bool.False, ctl: 0.0, tsb: 0.0, considered: 0, projected: 0, days: [], check: NoCheck }
+	no_projection = { ok: Bool.False, ctl: 0.0, tsb: 0.0, considered: 0, projected: 0, days: [], unpriced: [], check: NoCheck }
 
 	# The series array is cut out before the top-level keys are read: its
 	# rows carry `ctl`, `atl` and `tsb` too, and a key scan reads the first
@@ -259,7 +271,7 @@ DbBoard :: [].{
 			},
 		)
 		match (json_f64("ctl"), json_f64("tsb"), json_i64("sessions_considered"), json_i64("sessions_projected"), days) {
-			(Ok(c), Ok(t), Ok(sc), Ok(sp), Ok(ds)) => if (Str.contains(cut.top, "\"baseline_known\":true")) { ok: Bool.True, ctl: c, tsb: t, considered: sc, projected: sp, days: ds, check: parse_check(cut.top) } else no_projection
+			(Ok(c), Ok(t), Ok(sc), Ok(sp), Ok(ds)) => if (Str.contains(cut.top, "\"baseline_known\":true")) { ok: Bool.True, ctl: c, tsb: t, considered: sc, projected: sp, days: ds, unpriced: unpriced_days(cut.top), check: parse_check(cut.top) } else no_projection
 			_ => no_projection
 		}
 	}
@@ -310,7 +322,7 @@ DbBoard :: [].{
 # not measure, or output that is not the payload, projects nothing
 expect {
 	p = DbBoard.parse_projection("{\"schema_version\":4,\"data\":{\"atl\":40.5,\"baseline_known\":true,\"ctl\":47.92,\"days_away\":4,\"ftp_known\":true,\"hypothetical\":[],\"plan_source\":\"recorded\",\"projected_from\":\"2026-11-04\",\"sessions_considered\":4,\"sessions_projected\":1,\"target_date\":\"2026-11-08\",\"tsb\":7.42}}")
-	p.ok and (p.ctl - 47.92).abs() < 0.001 and (p.tsb - 7.42).abs() < 0.001 and p.considered == 4 and p.projected == 1
+	p.ok and (p.ctl - 47.92).abs() < 0.001 and (p.tsb - 7.42).abs() < 0.001 and p.considered == 4 and p.projected == 1 and p.unpriced == []
 }
 expect !(DbBoard.parse_projection("{\"schema_version\":4,\"data\":{\"atl\":0,\"baseline_known\":false,\"ctl\":0,\"sessions_considered\":0,\"sessions_projected\":0,\"tsb\":0}}").ok)
 expect !(DbBoard.parse_projection("").ok)
@@ -328,7 +340,7 @@ expect {
 		and p.projected == 2
 		and List.map(p.days, |d| d.day) == ["2026-11-26", "2026-11-27", "2026-11-28"]
 		and List.map(p.days, |d| d.known) == [Bool.True, Bool.False, Bool.True]
-		and List.map(p.days, |d| d.source) == ["target", "none", "estimate"]
+		and List.map(p.days, |d| d.source) == ["target", "none", "estimate"] and p.unpriced == ["2026-11-27"]
 		and List.all(List.map2(p.days, [{ c: 53.21, a: 55.35, t: -2.14, l: 6.67 }, { c: 52.0, a: 49.1, t: 2.9, l: 0.0 }, { c: 54.2, a: 53.2, t: 1.0, l: 81.5 }], |d, w| near(d.ctl, w.c) and near(d.atl, w.a) and near(d.tsb, w.t) and near(d.tss, w.l)), |ok| ok)
 }
 
@@ -377,4 +389,13 @@ expect {
 		and DbBoard.parse_projection(noweeks).ok
 		and none(DbBoard.parse_projection(notrun).check)
 		and none(DbBoard.parse_projection(doc("")).check)
+}
+
+# the days of sessions the plan could not price are read whole whatever a
+# target's words hold: brackets, braces, commas and escaped quotes
+expect {
+	top = "\"tsb\":1.0,\"unprojected\":[{\"date\":\"2026-11-27\",\"reason_code\":\"unpriced\",\"target_literal\":\"3x10 [Z2], then {easy},{easy}\"},{\"date\":\"2026-11-29\",\"reason_code\":\"unpriced\",\"target_literal\":\"\\\"hard\\\" ]\"}],\"z\":[1]"
+	DbBoard.unpriced_days(top) == ["2026-11-27", "2026-11-29"]
+		and DbBoard.unpriced_days("\"unprojected\":[],\"z\":[{\"date\":\"2026-11-30\"}]") == []
+		and DbBoard.unpriced_days("\"tsb\":1.0") == []
 }

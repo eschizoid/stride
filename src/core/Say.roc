@@ -109,7 +109,7 @@ Say :: [].{
 	]
 
 	expect step(Bool.False, "your heart-rate zones are not set - ${zones_remedy}") == "your heart-rate zones are not set - in a terminal: stride setup max_hr=<bpm> sets them from your maximum heart rate"
-		and step(Bool.True, zones_remedy) == "tell the coach your maximum heart rate, or your average over an all-out 30 to 60 minute effort, and all four bounds follow"
+		and step(Bool.True, zones_remedy) == "tell the coach your maximum heart rate, or your average over an all-out 30 to 60 minute effort, and stride sets your zones from it"
 
 	expect step(Bool.False, "one 20-minute effort sets it, or a marked test: `stride mark <id> ftp20`") == "one 20-minute effort sets it, or a 20-minute test you mark - in a terminal: stride mark <id> ftp20"
 
@@ -200,7 +200,7 @@ Say :: [].{
 			{ terminal: "a run marked as a 5K or 3K test counts as all-out at every duration (${mark("5k")})", coach: "a run you tell the coach was a 5K or 3K test counts as all-out at every duration" },
 			{ terminal: "marked with `stride mark <id> tt30 --apply-zones`", coach: "you tell the coach was a test" },
 			{ terminal: "run `stride setup`, which proposes them from your activities' heart rates", coach: "ask the coach, who proposes them from your activities' heart rates" },
-			{ terminal: zones_remedy, coach: "tell the coach your maximum heart rate, or your average over an all-out 30 to 60 minute effort, and all four bounds follow" },
+			{ terminal: zones_remedy, coach: "tell the coach your maximum heart rate, or your average over an all-out 30 to 60 minute effort, and stride sets your zones from it" },
 			{ terminal: "; 1 not scored yet - `stride analyze` scores it", coach: "; 1 not scored yet - ask the coach to score it" },
 			{ terminal: " not scored yet - `stride analyze` scores them", coach: " not scored yet - ask the coach to score them" },
 			{ terminal: "press U to update", coach: "press U to update, or ask the coach" },
@@ -259,6 +259,18 @@ Say :: [].{
 		{ kind: "css", noun: "swim", words: "a CSS test" },
 		{ kind: "tt30", noun: "session", words: "a 30-minute test" },
 	]
+
+	# names joined as a sentence lists them: "walking", "walking and
+	# hiking", "walking, hiking and strength"
+	and_list : List(Str) -> Str
+	and_list = |xs|
+		match xs {
+			[] => ""
+			[one] => one
+			_ => "${Str.join_with(List.drop_last(xs, 1), ", ")} and ${(List.last(xs)).ok_or("")}"
+		}
+
+	expect and_list([]) == "" and and_list(["walking"]) == "walking" and and_list(["walking", "hiking"]) == "walking and hiking" and and_list(["walking", "hiking", "strength"]) == "walking, hiking and strength"
 
 	# The told effort that settles the sports named, as the command: the
 	# sport's own form for one family, the general one for several or none.
