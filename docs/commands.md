@@ -642,8 +642,8 @@ that read above zero, so coasting, stops and the rests between pieces are left o
 within the bridge the pace bests use, so a pause counts for no seconds. Each work rep under the `shape` line carries its
 own rate beside its power or pace (`rep 1  4:00 @ 230W · 92 rpm`), read over every second from its start to the next
 block's, so a rep with a pause inside it is read on both sides of the pause. A row whose watts are a power meter's also
-shows its work a stroke, the work of its seconds over the strokes in them (`480 J a stroke`), for the session and each
-rep. A session without a rate says only what stride's copy of the recording shows:
+shows its work a stroke, the work of its seconds over the strokes in them (`480 J of work a stroke`), for the session
+and each rep. A session without a rate says only what stride's copy of the recording shows:
 `cadence: none in stride's copy of this recording` when its stored streams hold no cadence (the device recorded none, or
 the streams were fetched before cadence was asked of Strava), `every cadence reading is 0`, or that the copy does not
 decode; a session with no stored streams, not fetched yet or imported from a summary, prints no line, and its reps carry

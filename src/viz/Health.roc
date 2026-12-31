@@ -75,7 +75,7 @@ Health :: [].{
 	cards_top = |measure, win_w| Theme.body_top + (Chrome.title_row(measure, win_w, title_text, [])).drop
 
 	# a line wrapped between words to a width (Wrap.to_room), the age
-	# formula's words ("208 - 0.7 x 40 (your age) = 180 bpm") kept on one line
+	# formula's words ("208 - 0.7 x 40, your age, = 180 bpm") kept on one line
 	wrap_to : Scene.Measure, Str, F32, Scene.Face, F32 -> List(Str)
 	wrap_to = |measure, s, size, face, room| {
 		ps = Wrap.phrases(s)
@@ -299,7 +299,8 @@ Health :: [].{
 		neither = !(e.known) and !(du.known)
 		eff =
 			if e.known {
-				bare = "${signed_pct(e.delta_pct)} ${if (e.lens == "power") "power" else "speed"} per heartbeat"
+				per = "${if (e.lens == "power") "power" else "speed"} per heartbeat"
+				bare = if (signed_pct(e.delta_pct) == "0%") "${per} about the same" else "${signed_pct(e.delta_pct)} ${per}"
 				ev = (item_of(easy, "efficiency")).map_ok(|i| i.evidence) ?? ""
 				# the span the change is over goes in the headline, so it never reads
 				# as power's change against the 90 days before
@@ -309,7 +310,7 @@ Health :: [].{
 					_ => { since: "", rest: ev }
 				}
 				value = "${bare}${span.since}"
-				{ label: "EFFICIENCY - ${e.name}", value, color: Theme.ctl_c, sub: after(span.rest, bare), next: "" }
+				{ label: "EFFICIENCY - ${e.name}", value, color: Theme.ctl_c, sub: after(span.rest, "${signed_pct(e.delta_pct)} ${per}"), next: "" }
 			} else {
 				# doctor's reason when it names one, as the marker or as the
 				# area's efficiency item carries it
@@ -754,6 +755,6 @@ expect {
 # the age formula stays on one line where the zone check's summary wraps
 expect {
 	measure = |t, _size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * 7.0
-	lines = Health.wrap_to(measure, "from an age formula (Tanaka, 208 - 0.7 x 40 (your age) = 180 bpm); zone 4 starts at 153 bpm", 11.0, Data, 300.0)
-	List.len(lines) > 1 and List.any(lines, |l| Str.contains(l, "208 - 0.7 x 40 (your age) = 180 bpm"))
+	lines = Health.wrap_to(measure, "from Tanaka's age formula: 208 - 0.7 x 40, your age, = 180 bpm; zone 4 starts at 153 bpm", 11.0, Data, 300.0)
+	List.len(lines) > 1 and List.any(lines, |l| Str.contains(l, "208 - 0.7 x 40, your age, = 180 bpm"))
 }

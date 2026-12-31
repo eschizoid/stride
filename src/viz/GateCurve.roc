@@ -462,7 +462,7 @@ expect {
 	d = Db.parse_health(doctor_unjudged)
 	words = Curve.unjudged_words_of("pace:Run", d)
 	List.len(words) == 3
-		and List.first(words).map_ok(|w| Str.starts_with(w, "from your best 20 minutes in 60 days") and Str.ends_with(w, "none of them judged by heart rate")) == Ok(Bool.True)
+		and List.first(words).map_ok(|w| Str.starts_with(w, "from your best 20 minutes in 60 days") and Str.ends_with(w, "on runs with no heart rate")) == Ok(Bool.True)
 		and List.any(words, |w| Str.contains(w, "stride tell run"))
 		and Curve.unjudged_words_of("Ride", d) == []
 		and Curve.unjudged_words_of("pace:Run", Unasked) == []

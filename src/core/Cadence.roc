@@ -236,9 +236,9 @@ Cadence :: [].{
 	rate_text : Count, F64 -> Str
 	rate_text = |c, per_min| "${whole(per_min)} ${unit_label(c)}"
 
-	# "480 J a stroke"
+	# "480 J of work a stroke"
 	stroke_text : F64 -> Str
-	stroke_text = |j| "${whole(j)} J a stroke"
+	stroke_text = |j| "${whole(j)} J of work a stroke"
 
 	session_text : Read -> Str
 	session_text = |r| rate_phrase(r.count, r.session)
@@ -433,5 +433,5 @@ expect {
 		and Cadence.per_stroke_j(bare, Whole) == Err(NoStroke)
 		and Cadence.per_stroke_j(Cadence.with_watts(bare, Bool.False, watts), Whole) == Err(NoStroke)
 		and Cadence.per_stroke_j(ride, Whole) == Err(NoStroke)
-		and Cadence.stroke_text(600.0) == "600 J a stroke"
+		and Cadence.stroke_text(600.0) == "600 J of work a stroke"
 }

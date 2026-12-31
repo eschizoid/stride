@@ -1022,7 +1022,7 @@ expect {
 	c = (List.first(List.keep_if(GateTrace.work_cases, |w| w.name == "an erg row"))) ?? { name: "", sport: "Rowing", work: GateTrace.no_reading }
 	m = GateTrace.work_model(GateKit.default_size, c, 0)
 	bare = GateTrace.traced(m, |t| { ..t, cadence: Db.no_cad })
-	Trace.cadence_parts(m) == ["stroke rate 24 strokes/min while rowing", "480 J a stroke", "work blocks 28 · 29 · 30 strokes/min"]
+	Trace.cadence_parts(m) == ["stroke rate 24 strokes/min while rowing", "480 J of work a stroke", "work blocks 28 · 29 · 30 strokes/min"]
 		and Trace.cadence_top(m, GateKit.measure) > Trace.work_top(m)
 		and List.is_empty(Trace.cadence_parts(bare))
 		and Trace.row2_at(bare, GateKit.measure) < Trace.row2_at(m, GateKit.measure)
