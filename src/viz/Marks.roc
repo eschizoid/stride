@@ -1265,6 +1265,11 @@ Marks :: [].{
 	line_room : F32
 	line_room = Theme.key_line_w + Theme.key_gap
 
+	# the gap between a key's group word and the first mark of its group,
+	# a mark's own gap to its name
+	word_gap : F32
+	word_gap = Theme.key_gap
+
 	# ── a chart's key row ──────────────────────────────────────────────────
 	# Every chart's key is one row of items: each its mark (a line for a
 	# line, a square for a bar, a cell or a pill) and its name key_gap past
