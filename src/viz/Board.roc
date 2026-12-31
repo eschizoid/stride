@@ -1510,7 +1510,7 @@ Board :: [].{
 					Sparse => said(Scene.prose(one_day_text, 16.0, ink_muted))
 					# the footer shares its row with the stale note, its hints ending
 					# foot_gap short of it
-					Plot => List.concat(if (plot_gone(model)) said(Scene.prose(gone_text, 13.0, Theme.ink_faint)) else plot_texts(model, measure, g), Chrome.foot_to(model, measure, hint_text, if (model.board.stale_found) win_w - 40.0 - measure(stale_text(model.days), 13.0, Prose) - Chrome.foot_gap else Theme.right_edge(win_w)))
+					Plot => List.concat(if (plot_gone(model)) said(Scene.prose(gone_text, 13.0, Theme.ink_faint)) else plot_texts(model, measure, g), Chrome.foot_to(model, measure, hint_text, if (model.board.stale_found) win_w - 40.0 - measure(stale_said(model), 13.0, Prose) - Chrome.foot_gap else Theme.right_edge(win_w)))
 				}
 			}
 		List.join([verdict, tiles, ev_tile, chips, sub, legend_texts(model, measure), warn, stale, body])
