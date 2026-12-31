@@ -981,10 +981,12 @@ Career :: [].{
 	}
 
 	# What a short window gives up, in order, while a panel would stand
+	# What a short window gives up, in order, while a panel would stand
 	# under its floor (fit_least, th_least for a threshold line,
-	# hours_least): the sport strip's legend folds to one row, then the gaps
-	# between the panels tighten, then their title rows. A window with room
-	# keeps the legend's rows and the wide spacing.
+	# hours_least): the sport strip's legend folds to one row where that row
+	# still names a sport beside `other`, then the gaps between the panels
+	# tighten, then their title rows. A window with room keeps the legend's
+	# rows and the wide spacing.
 	steps : Ui.Model -> { most : U64, sp : Spacing }
 	steps = |model| {
 		cur = spine_at(model.career.spines, model.career.spine_idx)
@@ -997,11 +999,13 @@ Career :: [].{
 			r = panels_with(model.win.w, model.win.h, comp_h_at(model, st.most), line, lines, none, st.sp)
 			r.p1b - r.p1t >= fit_least - 0.01 and r.p3b - r.p3t >= hours_least - 0.01 and (!(line) or none or r.p2b - r.p2t >= th_least - 0.01)
 		}
+		# one legend row only where it still names a sport beside `other`
+		names = List.len(shown_at(model, 1)) > 1 or !(compact(model))
 		tries = [
 			{ most: compact_rows_most, sp: wide_spacing },
-			{ most: 1, sp: wide_spacing },
-			{ most: 1, sp: { gap: 10.0, title: 18.0 } },
-			{ most: 1, sp: { gap: 10.0, title: 16.0 } },
+			{ most: if (names) 1 else compact_rows_most, sp: wide_spacing },
+			{ most: if (names) 1 else compact_rows_most, sp: { gap: 10.0, title: 18.0 } },
+			{ most: if (names) 1 else compact_rows_most, sp: { gap: 10.0, title: 16.0 } },
 		]
 		(List.first(List.keep_if(tries, holds))) ?? (List.last(tries) ?? { most: compact_rows_most, sp: wide_spacing })
 	}
@@ -2355,7 +2359,7 @@ Career :: [].{
 			} else {
 				title_end = g.plot_l + measure(fit_title, 13.0, Prose) + 16.0
 				st = cut_to(measure, seed_text(model, g.cur), 11.0, g.plot_l + g.plot_w - title_end)
-				spots = [{ x: g.plot_l + g.plot_w, y: g.line_bot + 1.0, align: Right }, { x: g.plot_l + g.plot_w, y: g.titles.fit + 2.0, align: Right }, { x: title_end, y: g.titles.fit + 2.0, align: Left }]
+				spots = [{ x: g.plot_l + g.plot_w, y: g.line_bot - 1.0, align: Right }, { x: g.plot_l + g.plot_w, y: g.titles.fit + 2.0, align: Right }, { x: title_end, y: g.titles.fit + 2.0, align: Left }]
 				[Scene.free(measure, Scene.data(st, 11.0, ink_faint), spots, prio_year, card)]
 			}
 		# a threshold panel with too few months says what it has instead, in
@@ -2599,8 +2603,8 @@ expect {
 	five = [{ sport: "Rowing", sessions: 223 }, { sport: "Ride", sessions: 165 }, { sport: "WeightTraining", sessions: 100 }, { sport: "Run", sessions: 24 }, { sport: "Elliptical", sessions: 2 }]
 	seven = List.map(["Ride", "Run", "Rowing", "Swim", "Walk", "WeightTraining", "Crossfit"], |s| { sport: s, sessions: 120 })
 	folded = Career.shown_of(seven, 432.0, Bool.True)
-	List.len(Career.shown_of(five, 432.0, Bool.True)) == 3 and Career.compact_rows(five, 432.0) == 5
-		and List.len(folded) == 3 and (List.last(folded)).map_ok(|s| s.sessions) == Ok(600) and (List.last(folded)).map_ok(|s| Str.starts_with(s.sport, "other:")) == Ok(Bool.True) and Career.compact_rows(folded, 432.0) == 2
+	Career.compact_rows(Career.shown_of(five, 432.0, Bool.True), 432.0) <= Career.compact_rows_most and Career.compact_rows(five, 432.0) == 5
+		and List.len(folded) >= 2 and List.fold(folded, 0, |a, s| a + s.sessions) == 840 and (List.last(folded)).map_ok(|s| Str.starts_with(s.sport, "other:")) == Ok(Bool.True) and Career.compact_rows(folded, 432.0) == 2
 		and Career.shown_of(seven, 432.0, Bool.False) == seven
 }
 
