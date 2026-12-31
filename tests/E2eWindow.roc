@@ -884,6 +884,36 @@ E2eWindow :: [].{
 	# ADR 0015 promises - stale, superseded, pending-until-reported, applied -
 	# is driven here without a window. The sentinel that migrates an existing
 	# database is exercised on purpose: it has failed once.
+	# ── viz picks: the coach's picks for an ask, stored in the bus's
+	# coordination tables, read back, refused when wrong, and steering a live
+	# window that publishes exercise= to the first pick
+	b_viz_picks! : Ctx => Try({}, _)
+	b_viz_picks! = |ctx| {
+		file = "${ctx.home}/e2e-picks.json"
+		_ = sh!("printf '%s' '{\"ask\": \"some exercise for pulls $(touch e2e_ran) `touch e2e_ran`\", \"left_out\": \"left out: pull-ups, because you said they are out of reach yet\", \"picks\": [{\"id\": \"lat-pulldown\", \"reason\": \"a machine guides the pull\"}, {\"id\": \"band-row\", \"reason\": \"a band you said you own\"}, {\"id\": \"inverted-row\", \"reason\": \"a bar at hip height you have\"}]}' > '${file}'")
+		# a window that has published its tables and no focus yet: the check
+		# before this one drops them, and the picks check leaves them dropped
+		_ = sql!(ctx.db, "DROP TABLE IF EXISTS viz_capabilities; DROP TABLE IF EXISTS viz_views; DROP TABLE IF EXISTS viz_fields; DROP TABLE IF EXISTS viz_focus; DROP TABLE IF EXISTS viz_picks; DROP TABLE IF EXISTS viz_ask; CREATE TABLE viz_capabilities (key TEXT PRIMARY KEY, value TEXT NOT NULL); CREATE TABLE viz_views (id INTEGER PRIMARY KEY, name TEXT NOT NULL); CREATE TABLE viz_fields (field TEXT PRIMARY KEY, kind TEXT NOT NULL, accepts TEXT NOT NULL); CREATE TABLE viz_focus (id INTEGER PRIMARY KEY CHECK (id = 1), updated_at TEXT NOT NULL, view INTEGER NOT NULL, range INTEGER NOT NULL, cursor_day TEXT, trace_day TEXT, ghost_day TEXT, trace_id INTEGER, ghost_id INTEGER); INSERT INTO viz_capabilities (key, value) VALUES ('protocol','1'),('staleness_seconds','600'),('focus_staleness_seconds','90'),('published_at',datetime('now')); INSERT INTO viz_views (id, name) VALUES (0,'form-board'),(9,'lifts');")
+		check!("viz picks alone, before any set, answers known false", strjq!(ctx, ["viz", "picks"], ".data | [.known, (.picks | length)] | map(tostring) | join(\"/\")") == "false/0")?
+		check!("the viz picks payload conforms to its schema", validate_schema!(ctx, "viz picks", "viz_picks") == "")?
+		stored = strjq!(ctx, ["viz", "picks", file], ".data | [.shown_code, .directive_id, (.picks | map(.name) | join(\",\"))] | map(tostring) | join(\"/\")")
+		check!("viz picks stores a set from a file, with no window running, steering nothing (${stored})", stored == "no_window/-1/Lat Pulldown,Band Row,Inverted Row")?
+		check!("viz picks of a stored set conforms to its schema", validate_schema!(ctx, "viz picks '${file}'", "viz_picks") == "")?
+		back = strjq!(ctx, ["viz", "picks"], ".data | [.asked, .left_out, (.picks | map(.id) | join(\",\"))] | join(\"|\")")
+		check!("...and reads it back as stored, the ask as text and left_out without its label (${back})", back == "some exercise for pulls $(touch e2e_ran) `touch e2e_ran`|pull-ups, because you said they are out of reach yet|lat-pulldown,band-row,inverted-row")?
+		wrong = Str.trim(sh!("printf '%s' '{\"ask\": \"pulls\", \"left_out\": \"\", \"picks\": [{\"id\": \"lat-pulldown\", \"reason\": \"a\"}, {\"id\": \"Lat Pulldown\", \"reason\": \"b\"}, {\"id\": \"band-row\", \"reason\": \"c\"}]}' | HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' viz picks - | jq -r '.error.code + \"|\" + .error.message'; HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' viz picks | jq -r '.data.picks[0].id'"))
+		check!("viz picks refuses an id the library lacks, naming the pick, and keeps the last set (${wrong})", wrong == "bad_picks|pick 2: \"Lat Pulldown\" is no exercise of the library; `stride exercises` gives each one's id; nothing was stored\nlat-pulldown")?
+		_ = sql!(ctx.db, "INSERT INTO viz_fields (field, kind, accepts) VALUES ('view', 'integer', 'x'), ('exercise', 'text', 'x'); INSERT OR REPLACE INTO viz_focus (id, updated_at, view, range) VALUES (1, datetime('now'), 0, 30);")
+		steered = strjq!(ctx, ["viz", "picks", file], ".data | [.shown_code, .window_live] | map(tostring) | join(\"/\")")
+		row = Str.trim(sql!(ctx.db, "SELECT view || '|' || exercise FROM viz_directives ORDER BY id DESC LIMIT 1;"))
+		opened = strjq!(ctx, ["viz", "show", "exercise=band-row"], ".data.exercise")
+		show_row = Str.trim(sql!(ctx.db, "SELECT exercise FROM viz_directives ORDER BY id DESC LIMIT 1;"))
+		_ = sql!(ctx.db, "UPDATE viz_directives SET consumed = 1, status = 'superseded' WHERE consumed = 0; DROP TABLE viz_directives; DROP TABLE viz_focus; DROP TABLE viz_capabilities; DROP TABLE viz_views; DROP TABLE viz_fields;")
+		check!("with a live window that publishes exercise=, viz picks steers the lifts tab to the first pick (${steered}, ${row})", steered == "steered/true" and row == "9|lat-pulldown")?
+		check!("viz show exercise= writes the exercise of the library to open (${opened}, ${show_row})", opened == "band-row" and show_row == "band-row")?
+		check!("...and nothing in the stored ask ran", Str.trim(sh!("test -e '${ctx.home}/e2e_ran' && echo ran; test -e e2e_ran && echo ran")) == "")
+	}
+
 	b_viz_tick! : Ctx => Try({}, _)
 	b_viz_tick! = |ctx| {
 		# a database that predates the bus: the tick creates it, and finds nothing
@@ -1064,7 +1094,7 @@ E2eWindow :: [].{
 			("setting=strava_refresh_token=x", "setting strava_refresh_token is not one the settings view writes; nothing was written"),
 			("place=x", "place x is not a place index; nothing was written"),
 			("form=right", "form right names no mistake: give mistake= too; nothing was written"),
-			("short=1", "unknown field 'short'; the fields are view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, family, layers, capture, pane, setting, place, map_id, lift, mistake, form, muscle; nothing was written"),
+			("short=1", "unknown field 'short'; the fields are view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, family, layers, capture, pane, setting, place, map_id, lift, mistake, form, muscle, exercise; nothing was written"),
 		]
 		wrong = List.join(List.map_try!(refusals, |(word, want)| Ok(if (strjq!(ctx, ["viz", "show", word], ".error.code + \"|\" + .error.message") == "bad_directive|${want}") [] else [word]))?)
 		check!("viz show refuses each value the window would refuse, by name (wrong: ${Str.join_with(wrong, " ")})", List.is_empty(wrong))?

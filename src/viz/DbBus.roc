@@ -161,7 +161,7 @@ DbBus :: [].{
 	# -1 in an id field and "" in a day field mean "not set" (SQL NULL). An id
 	# names one session exactly; a day names whichever session on that day
 	# sorts first, and when both are given the id is the one that counts.
-	Directive : { id : I64, view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, capture : Str, family : Str, short : I64, layers : Str, pane : Str, setting : Str, place : I64, map_id : I64, lift : Str, mistake : Str, form : Str, muscle : Str }
+	Directive : { id : I64, view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, capture : Str, family : Str, short : I64, layers : Str, pane : Str, setting : Str, place : I64, map_id : I64, lift : Str, mistake : Str, form : Str, muscle : Str, exercise : Str }
 
 	# the newest fresh unconsumed directive. Rows past the freshness window are
 	# consumed as read (marked stale), and rows older than the winner are
@@ -272,6 +272,7 @@ DbBus :: [].{
 						mk = r.str("mk") ?? ""
 						fo = r.str("fo") ?? ""
 						mu = r.str("mu") ?? ""
+						ex = r.str("ex") ?? ""
 						if (id < 0) None
 						else {
 							# older unconsumed rows are closed as superseded; the
@@ -279,11 +280,27 @@ DbBus :: [].{
 							# it reports back - a crash between read and apply
 							# leaves it retryable instead of silently lost
 							_ = db.execute!(Bus.supersede_sql, [{ name: ":id", value: Integer(id) }])
-							Some({ id, view: v, range: rg, cursor_day: cd, trace_day: td, ghost_day: gd, trace_id: ti, ghost_id: gi, capture: cp, family: fm, short: sh, layers: ly, pane: pn, setting: sg, place: pl, map_id: mp, lift: lf, mistake: mk, form: fo, muscle: mu })
+							Some({ id, view: v, range: rg, cursor_day: cd, trace_day: td, ghost_day: gd, trace_id: ti, ghost_id: gi, capture: cp, family: fm, short: sh, layers: ly, pane: pn, setting: sg, place: pl, map_id: mp, lift: lf, mistake: mk, form: fo, muscle: mu, exercise: ex })
 						}
 					}
 				}
 			}
+		}
+	}
+
+	# the note on a directive the window holds, written only when it is not
+	# the one standing, so a held directive polled again writes nothing
+	note_held! : Sqlite.Database, I64, Str => {}
+	note_held! = |db, id, note| {
+		standing = match db.query!(Bus.held_note_sql, [{ name: ":id", value: Integer(id) }]) {
+			Ok(rs) => (List.first(rs)).map_ok(|r| r.str("hn") ?? "") ?? note
+			Err(_) => note
+		}
+		if standing != note {
+			_ = db.execute!(Bus.hold_sql, [{ name: ":e", value: String(note) }, { name: ":id", value: Integer(id) }])
+			{}
+		} else {
+			{}
 		}
 	}
 

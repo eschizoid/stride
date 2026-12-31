@@ -123,7 +123,7 @@ expect {
 	bad = GateKit.failures(GateEmpty.empty_judge(GateKit.measure), GateEmpty.empty_models)
 	bad == []
 }
-expect GateKit.failures(GateEmpty.empty_judge(GateKit.builtin_measure), GateEmpty.empty_models) == []
+expect GateKit.failures(GateEmpty.empty_judge(GateKit.builtin_measure), List.map(GateEmpty.empty_models, |e| { ..e, model: GateKit.builtin_model(e.model) })) == []
 
 # Each empty view writes the one line its state calls for (GateEmpty.empty_line_for),
 # in the coach's words beside a coach agent, whole or wrapped into lines that
@@ -144,11 +144,17 @@ expect {
 		(want == "" or says(e, want)) and List.all(generic(Chrome.answers(e.model)), |g| g == want or !(says(e, g)))
 	}
 	banned = |k| k == "'0.0'" or Str.contains(k, "as of") or k == "'Fitness'" or k == "'fitness'" or Str.contains(k, "tonnage") or Str.starts_with(k, "'sessions a week") or k == "'power trace'"
+	# what the empty lifts page draws beside the window's own marks and its
+	# cards: its mode switch alone
+	lifts_extra = |m| {
+		own = List.concat(List.map(Chrome.marks(m), |k| k.key), List.map(Strength.boxes(m), |b| b.key))
+		List.drop_if(List.map(Strength.marks(m, GateKit.measure), |k| k.key), |k| List.contains(own, k))
+	}
 	List.len(GateEmpty.empty_models) == 27 * List.len(GateKit.sizes)
 		and List.all(GateEmpty.empty_models, |e| state_of(e) != "")
 		and List.all(GateEmpty.empty_models, right)
 		and List.all(List.keep_if(GateEmpty.empty_models, |e| state_of(e) != "a scored ride"), |e| !(List.any(keys(e), banned)))
-		and List.all(List.keep_if(GateEmpty.empty_models, |e| e.model.view == 9), |e| List.len(Strength.marks(e.model, GateKit.measure)) == List.len(Chrome.marks(e.model)) + List.len(Strength.boxes(e.model)))
+		and List.all(List.keep_if(GateEmpty.empty_models, |e| e.model.view == 9), |e| lifts_extra(e.model) == ["the yours segment", "the suggested segment"])
 		and List.all(List.keep_if(GateEmpty.empty_models, |e| e.model.view == 0 and state_of(e) != "a scored ride"), |e| !(List.any(Board.marks(e.model), |mk| Str.starts_with(mk.key, "the tile 1 "))))
 }
 

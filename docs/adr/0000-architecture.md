@@ -474,3 +474,12 @@ The notice is how an update reaches the coach without speaking in the athlete's 
 resumed agent a message, and the agent learns that its instructions changed from the first answer it reads from the
 engine, which is when they start to count, whatever agent it is and on every system. An error envelope carries it too,
 so a command an older skill names and the new binary lacks still tells the agent to read the new instructions.
+
+## Update, 2026-12-31
+
+The coordination tier holds two more tables, `viz_ask` and `viz_picks` (#1228): the coach's last picks for an ask, with
+the athlete's words, the day they asked and what the coach left out. Unlike the rest of the bus they outlive a freshness
+window: a set stays until the next one replaces it, so the window and the coach read the same set. They are still not
+judgment-tier data: the coach writes them through `stride viz picks`, the athlete never edits them, losing them loses
+only a set the coach can pick again, and no analytics command reads them. The window reads them on its bus poll and the
+engine on `stride viz picks`.

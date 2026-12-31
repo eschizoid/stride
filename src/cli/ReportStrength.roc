@@ -4,6 +4,7 @@ import core.RepMax
 import core.StrengthTrend
 import Output
 import Render
+import RenderExercises
 import core.Units
 import Sql
 import pf.Path
@@ -93,6 +94,37 @@ ReportStrength :: [].{
 			Uneven(short)
 		} else {
 			NoEstimate
+		}
+	}
+
+	# ── `exercises <words>... [without=<words>]...`: the library's exercises the
+	# words find, less what `without` names, each with when the athlete last
+	# logged it; an ask RenderExercises.refusal names is refused unsearched.
+	# Every set row on record counts, a bodyweight set too.
+	exercises! : { words : Str, without : List(Str) } => Try({}, _)
+	exercises! = |{ words, without }| {
+		path = Db.open_db!({})?
+		match RenderExercises.refusal(words, without) {
+			# each code written out, so the envelope contract's scan of emit sites
+			# sees every one
+			Err(r) =>
+				if (r.code == "pain_in_words") Output.err_out!("pain_in_words", r.message)
+				else if (r.code == "negation_in_words") Output.err_out!("negation_in_words", r.message)
+				else Output.err_out!("bad_without", r.message)
+			Ok(out) => {
+				rows = Sql.query_many!({
+					path: Path.utf8(path),
+					query: "SELECT DISTINCT CAST(s.exercise AS TEXT) AS lx, s.activity_id AS la, CAST(substr(a.start_local, 1, 10) AS TEXT) AS ld FROM strength_sets s JOIN activities a ON a.id = s.activity_id WHERE s.exercise IS NOT NULL",
+					bindings: [],
+					rows: |cols| |stmt| {
+						exercise = Sql.str("lx")(cols)(stmt)?
+						activity = Sql.i64("la")(cols)(stmt)?
+						day = Sql.str("ld")(cols)(stmt)?
+						Ok({ exercise, activity, day })
+					},
+				})?
+				Output.out!(RenderExercises.payload(words, out, rows), RenderExercises.screen)
+			}
 		}
 	}
 

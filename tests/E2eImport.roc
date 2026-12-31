@@ -192,6 +192,12 @@ E2eImport :: [].{
 		check!("...stamped with a UTC import time, and nothing stored for the skipped workout", Str.trim(sql!(ctx.db, "SELECT COUNT(*) || ':' || SUM(imported_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z') FROM strength_logs WHERE activity_id IN (20590139628, 20575593919);")) == "1:1")?
 		check!("strength import conforms to its schema", validate_schema!(ctx, "strength import ${fx}", "strength_import") == "")?
 		check!("...and the human line names each workout's outcome", Str.trim(stride_human!(ctx.bin, ctx.home, ["strength", "import", fx])) == "imported 20590139628: 3 rows, 9 sets\n  counted at 0 kg as bodyweight: Push Up, 3 sets (recorded 79.4 kg)\nskipped 20575593919: no_sets")?
+		# the logged Push Up is the library's push-up, through stride's table of
+		# names, so the exercise search says when it was last logged
+		check!("exercises reads a logged lift as its library exercise, with its day and sessions", strjq!(ctx, ["exercises", "push", "up"], ".data.exercises[] | select(.id == \"push-up\") | \"\\(.logged):\\(.last_logged):\\(.sessions)\"") == "true:2018-06-04:1")?
+		# an ask that says what not to do or speaks of pain is refused, exit 1,
+		# and what to leave out goes in without=
+		check!("exercises refuses words of pain and of leaving out, and reads without= instead", Str.trim(sh!("o=$(HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' exercises my knee hurts); echo \"$? $(printf '%s' \"$o\" | jq -r .error.code)\"; HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' exercises legs but no squats | jq -r .error.code; HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' exercises legs without=squats | jq -r '[.data.without[0].read_as, ([.data.exercises[] | select(.name | test(\"squat\"; \"i\"))] | length)] | @tsv'")) == "1 pain_in_words\nnegation_in_words\nmovement\t0")?
 		# a lone workout object on stdin, same activity, different sets: the log
 		# and the rows are replaced, not appended to
 		reimport = "{\"activity_id\":\"20590139628\",\"exercise_sets\":[{\"exercise_name\":\"Curl\",\"weight\":{\"value\":\"22 lb\"},\"reps\":{\"value\":\"10\"}},{\"exercise_name\":\"Curl\",\"weight\":{\"value\":\"22 lb\"},\"reps\":{\"value\":\"10\"}}]}"

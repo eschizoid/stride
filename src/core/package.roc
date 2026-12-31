@@ -1,1 +1,1 @@
-package [Bus, Cadence, ConfigKeys, Fit, Fmt, Laps, Load, Platform, Races, RepMax, Route, Say, Series, Sports, StrengthTrend, Units, WPrime, Weather, WindowsZones, Words, WorkShare, ZoneSource] {}
+package [Bus, Cadence, ConfigKeys, DemoNames, ExerciseCatalog, ExerciseWords, Fit, Fmt, Laps, Load, Platform, Races, RepMax, Route, Say, Series, Sports, StrengthTrend, Units, WPrime, Weather, WindowsZones, Words, WorkShare, ZoneSource] {}

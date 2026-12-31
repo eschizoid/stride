@@ -9,6 +9,7 @@ import DemoStage
 import Labels
 import LiftList
 import LiftPage
+import LiftPicks
 import Marks
 import Scene
 import Segmented
@@ -495,42 +496,68 @@ LiftFacts :: [].{
 	muscles_text : Str
 	muscles_text = "muscles it works, most first"
 
-	# the last line of a card that cannot hold all of it: how many blocks it
-	# left out, and why where the room holds the words
-	more_line : Scene.Measure, U64, F32 -> Str
-	more_line = |measure, n, w| {
-		long = "${U64.to_str(n)} more below - make the window taller"
-		if (measure(long, small_size, Data) <= w) long else "${U64.to_str(n)} more below"
-	}
+	# The last lines of a card that cannot hold all of it: how many blocks it
+	# left out and what shows them, wrapped to the room, never cut.
+	more_lines : Scene.Measure, U64, F32 -> List(Str)
+	more_lines = |measure, n, w| Wrap.to_room(measure, "${U64.to_str(n)} more below - make the window taller", small_size, Data, w)
+
+	# the room the card keeps for the count at its foot: the gap above it
+	# and one line, the count's shortest form ("N more below"), so a whole
+	# block is never given up for the count's longer words
+	more_h : Scene.Measure, F32 -> F32
+	more_h = |_measure, _w| DemoStage.gap_between + small_pitch
 
 	# ── the card ───────────────────────────────────────────────────────────
 	Card : { region : Labels.Rect, lines : List(Line), strip : Try(Strip, [NoStrip]), bars : List(DemoStage.Bar), mx : F32, my : F32, left : U64, left_facts : U64 }
 
-	# the movement the card speaks for: shown or opening for the open lift
-	shown_for : Ui.Model, Db.Lift -> Try(StateLifts.Shown, [NotShown])
-	shown_for = |model, l|
+	# the movement the card speaks for: shown or opening for what the page
+	# has open (LiftPage.subject)
+	shown_for : Ui.Model -> Try(StateLifts.Shown, [NotShown])
+	shown_for = |model| {
+		sub = LiftPage.subject(model)
 		match model.lifts.demo.shown {
-			Open(s, _) | Opening(s) if s.lift == l.exercise => Ok(s)
+			Open(s, _) | Opening(s) if StateLifts.is_for(s, sub) => Ok(s)
 			_ => Err(NotShown)
 		}
+	}
 
-	# The card's blocks for a lift from the room's top, the strip's plot
-	# `ph` tall: the name, the last time, the heaviest weight with the
-	# block gap under it, the one-rep max, the next day in the plan and,
-	# while the movement shows, the strip (for a lift of two days or more)
-	# and the muscles.
-	blocks : Ui.Model, Scene.Measure, Db.Lift, Labels.Rect, F32, U64 -> List(Block)
-	blocks = |model, measure, l, room, ph, k| {
-		sv = model.lifts.strength
-		connected = unread_of(model)
-		shown = shown_for(model, l)
+	# The card's blocks from the room's top, the strip's plot `ph` tall and
+	# the muscles' first `k`: a lift's on the athlete's own lifts, an
+	# exercise's on the coach's picks, none while the page has neither open.
+	blocks : Ui.Model, Scene.Measure, Labels.Rect, F32, U64 -> Try(List(Block), [Nothing])
+	blocks = |model, measure, room, ph, k|
+		if LiftPage.suggested(model) {
+			id = LiftPage.open_exercise(model)
+			if (id == "") Err(Nothing) else Ok(exercise_blocks(model, measure, id, room, ph, k))
+		} else {
+			match LiftPage.open_lift(model) {
+				Ok(l) => Ok(lift_card(model, measure, l, room, ph, k))
+				Err(_) => Err(Nothing)
+			}
+		}
+
+	# A lift's card: the name, and while its movement shows on a window wider
+	# than Narrow the exercise drawn where its name differs, then its numbers
+	# (lift_blocks).
+	lift_card : Ui.Model, Scene.Measure, Db.Lift, Labels.Rect, F32, U64 -> List(Block)
+	lift_card = |model, measure, l, room, ph, k| {
+		shown = shown_for(model)
 		drawn = match shown {
 			Ok(s) if !(Theme.narrow(model.win.w)) => s.name
 			_ => ""
 		}
-		y0 = room.y
-		t = title_block(measure, l.exercise, drawn, room, y0, name_size(model.win.w))
-		y1 = y0 + t.h
+		t = title_block(measure, l.exercise, drawn, room, room.y, name_size(model.win.w))
+		List.prepend(lift_blocks(model, measure, l, shown, room, room.y + t.h, ph, k), t)
+	}
+
+	# A lift's numbers from y: the last time, the heaviest weight with the
+	# block gap under it, the one-rep max, the next day in the plan and,
+	# while the movement shows, the strip (for a lift of two days or more)
+	# and the muscles.
+	lift_blocks : Ui.Model, Scene.Measure, Db.Lift, Try(StateLifts.Shown, [NotShown]), Labels.Rect, F32, F32, U64 -> List(Block)
+	lift_blocks = |model, measure, l, shown, room, y1, ph, k| {
+		sv = model.lifts.strength
+		connected = unread_of(model)
 		a = row(measure, last_fact(sv, l), room, y1)
 		y2 = y1 + a.h
 		w = row(measure, weight_fact(sv.mass, sv.today, l), room, y2)
@@ -551,15 +578,58 @@ LiftFacts :: [].{
 			}
 			Err(_) => []
 		}
-		List.concat([t, { ..block(a.lines, a.h), facts: 1 }, { ..block(w.lines, w.h + DemoStage.gap_in), facts: 1 }, { ..block(o.lines, o.h + DemoStage.gap_in), facts: 2 }, { ..block(p.lines, p.h), facts: 1 }], extra)
+		List.concat([{ ..block(a.lines, a.h), facts: 1 }, { ..block(w.lines, w.h + DemoStage.gap_in), facts: 1 }, { ..block(o.lines, o.h + DemoStage.gap_in), facts: 2 }, { ..block(p.lines, p.h), facts: 1 }], extra)
 	}
 
-	# the card's whole height for a lift in a card `w` wide, padding
-	# included, its strip at full height
+	# An exercise's card on the coach's picks: its name, then right under it
+	# the coach's reason, never cut, or that the find field opened it from
+	# the library, and what it needs; then, for one the athlete logs, that
+	# lift's numbers as on their own lifts, and for one never logged that it
+	# is not, how to log it, and the muscles it works. No weight, set or rep
+	# is suggested.
+	exercise_blocks : Ui.Model, Scene.Measure, Str, Labels.Rect, F32, U64 -> List(Block)
+	exercise_blocks = |model, measure, id, room, ph, k| {
+		sv = model.lifts.strength
+		size = name_size(model.win.w)
+		names = Wrap.to_room(measure, LiftPage.exercise_name(sv, id), size, Prose, room.w)
+		nl = List.map_with_index(names, |t, i| line(t, room.x, room.y + (name_pitch - size) / 2.0 + U64.to_f32(i) * name_pitch, Left, size, Prose, Theme.ink))
+		top = room.y + U64.to_f32(List.len(names)) * name_pitch
+		said = match LiftPage.reason_of(model, id) {
+			Ok(r) => LiftPicks.reason_text(r)
+			Err(_) => LiftPicks.library_text
+		}
+		c = small(measure, [said, LiftPicks.needs_text(id)], room, top, caption_pitch)
+		head = block(List.concat(nl, c.lines), top + c.h + DemoStage.gap_between - room.y)
+		y1 = room.y + head.h
+		shown = shown_for(model)
+		rest =
+			match LiftPage.logged_as(sv, id) {
+				Ok(l) => lift_blocks(model, measure, l, shown, room, y1, ph, k)
+				Err(_) => {
+					nly = line(LiftPicks.not_logged_text, room.x, y1 + row_drop, Left, fact_size, Data, Theme.ink)
+					how = Wrap.keeping(measure, LiftPicks.log_text(id), small_size, Data, room.w, LiftPicks.log_units(id))
+					hl = List.map_with_index(how, |t, i| line(t, room.x, y1 + fact_pitch + (caption_pitch - small_size) / 2.0 + U64.to_f32(i) * caption_pitch, Left, small_size, Data, Theme.ink_faint))
+					# that it is not logged, then how to log it, each a block, so a
+					# short card keeps the first and counts the rest
+					not_yet = block([nly], fact_pitch)
+					how_to = block(hl, U64.to_f32(List.len(how)) * caption_pitch)
+					y2 = y1 + not_yet.h + how_to.h
+					muscles = match shown {
+						Ok(s) if !(List.is_empty(s.muscles)) => [muscles_block(measure, s, model.lifts.demo.ask, room, y2, k)]
+						_ => []
+					}
+					List.concat([not_yet, how_to], muscles)
+				}
+			}
+		List.prepend(rest, head)
+	}
+
+	# the card's whole height in a card `w` wide, padding included, its
+	# strip at full height
 	need : Ui.Model, Scene.Measure, F32 -> F32
 	need = |model, measure, w|
-		match LiftPage.open_lift(model) {
-			Ok(l) => List.fold(blocks(model, measure, l, { x: 0.0, y: 0.0, w: F32.max(0.0, w - 2.0 * Theme.card_pad), h: 1000000.0 }, strip_h, DemoStage.bars_most), 2.0 * Theme.card_pad, |acc, b| acc + b.h)
+		match blocks(model, measure, { x: 0.0, y: 0.0, w: F32.max(0.0, w - 2.0 * Theme.card_pad), h: 1000000.0 }, strip_h, DemoStage.bars_most) {
+			Ok(bs) => List.fold(bs, 2.0 * Theme.card_pad, |acc, b| acc + b.h)
 			Err(_) => numbers_least
 		}
 
@@ -574,9 +644,10 @@ LiftFacts :: [].{
 
 	# The card's region: the numbers card, or while no lift has its sets
 	# logged the one card that spans the stage's and the numbers' columns, so
-	# the page says once what stands there and what fills it.
+	# the page says once what stands there and what fills it; the coach's
+	# picks keep the numbers card, whose exercise needs no lift logged.
 	region_of : Ui.Model, LiftPage.Page -> Labels.Rect
-	region_of = |model, p| if (List.is_empty(model.lifts.strength.lifts)) merged(p) else p.facts
+	region_of = |model, p| if (!(LiftPage.suggested(model)) and List.is_empty(model.lifts.strength.lifts)) merged(p) else p.facts
 
 	merged : LiftPage.Page -> Labels.Rect
 	merged = |p| { x: p.stage.x, y: p.stage.y, w: p.facts.x + p.facts.w - p.stage.x, h: p.facts.y + p.facts.h - p.stage.y }
@@ -591,22 +662,22 @@ LiftFacts :: [].{
 	card_in = |model, measure, region| {
 		room = Marks.room(region)
 		base = { region, lines: [], strip: Err(NoStrip), bars: [], mx: model.mouse_x, my: model.mouse_y, left: 0, left_facts: 0 }
-		match LiftPage.open_lift(model) {
+		match blocks(model, measure, room, strip_h, DemoStage.bars_most) {
+			Err(_) if LiftPage.suggested(model) => base
 			Err(_) => {
 				said = empty_lines(measure, room.w)
 				{ ..base, lines: List.map_with_index(said, |t, i| line(t, room.x, room.y + (empty_pitch - empty_size) / 2.0 + U64.to_f32(i) * empty_pitch, Left, empty_size, Data, Theme.ink_muted)) }
 			}
-			Ok(l) => {
-				full = blocks(model, measure, l, room, strip_h, DemoStage.bars_most)
+			Ok(full) => {
 				total = List.fold(full, 0.0, |acc, b| acc + b.h)
 				over = total - room.h
 				has_strip = List.any(full, |b| b.strip.is_ok())
 				ph = if (over > 0.0 and has_strip) strip_h - F32.min(strip_h - strip_least, over) else strip_h
-				bs = if (ph < strip_h) blocks(model, measure, l, room, ph, DemoStage.bars_most) else full
+				bs = if (ph < strip_h) (blocks(model, measure, room, ph, DemoStage.bars_most)) ?? full else full
 				sum = List.fold(bs, 0.0, |acc, b| acc + b.h)
 				# the muscles, last, drop a row at a time from the end, the most
 				# working kept, while their heading and one row still fit
-				rows = muscle_cut(bs, sum, room.h - caption_pitch, room.w).map_ok(|c| { kept: blocks(model, measure, l, room, ph, c.k), left: c.left })
+				rows = muscle_cut(bs, sum, room.h - more_h(measure, room.w), room.w).map_ok(|c| { kept: (blocks(model, measure, room, ph, c.k)) ?? bs, left: c.left })
 				kept_left =
 					if sum <= room.h + 0.01 {
 						{ kept: bs, left: 0 }
@@ -619,7 +690,7 @@ LiftFacts :: [].{
 										bs,
 										{ acc: 0.0, out: [] },
 										|st, b|
-											if List.is_empty(st.out) or st.acc + b.h <= room.h - caption_pitch + 0.01 {
+											if List.is_empty(st.out) or st.acc + b.h <= room.h - more_h(measure, room.w) + 0.01 {
 												Continue({ acc: st.acc + b.h, out: List.append(st.out, b) })
 											} else {
 												Break(st)
@@ -632,7 +703,16 @@ LiftFacts :: [].{
 					}
 				kept = kept_left.kept
 				left = kept_left.left
-				more = if (left == 0) [] else [line(more_line(measure, left, room.w), room.x, room.y + room.h - small_pitch, Left, small_size, Data, Theme.ink_faint)]
+				# The count stands a block gap under the last block kept, as each
+				# block stands a gap under the one before it: its words wrapped
+				# where the room holds them, else the count alone on the line
+				# more_h keeps, or on the room's last line where the card's first
+				# block, always kept, leaves none.
+				kept_h = List.fold(kept_left.kept, 0.0, |acc, b| acc + b.h) + DemoStage.gap_between
+				wrapped = more_lines(measure, left, room.w)
+				said = if (kept_h + U64.to_f32(List.len(wrapped)) * small_pitch <= room.h + 0.01) wrapped else ["${U64.to_str(left)} more below"]
+				more_y = F32.min(room.y + kept_h, room.y + room.h - U64.to_f32(List.len(said)) * small_pitch)
+				more = if (left == 0) [] else List.map_with_index(said, |t, i| line(t, room.x, more_y + U64.to_f32(i) * small_pitch, Left, small_size, Data, Theme.ink_faint))
 				strip = (List.find_first(kept, |b| b.strip.is_ok())).map_ok(|b| b.strip) ?? Err(NoStrip)
 				{ ..base, lines: List.concat(List.join(List.map(kept, |b| b.lines)), more), strip, bars: List.join(List.map(kept, |b| b.bars)), left, left_facts: List.fold(bs, 0, |a, b| a + b.facts) - List.fold(kept, 0, |a, b| a + b.facts) }
 			}
@@ -664,25 +744,21 @@ LiftFacts :: [].{
 		}
 
 	# ── the page ───────────────────────────────────────────────────────────
-	# The page for this model (LiftPage.layout_with): the lead's lines in the
-	# window's fonts, the numbers card's whole height below Full, and the
+	# The page for this model (LiftPage.layout_with): the title row's drop in
+	# the window's fonts, the numbers card's whole height below Full, and the
 	# least the stage keeps over it: while the movement shows, a picture
 	# LiftPage.picture_least tall over the stage's band, else its words and
 	# a plot.
 	page : Ui.Model -> LiftPage.Page
 	page = |model| {
 		measure = Scene.measure_of(model)
-		lines = LiftPage.lead_count(measure, model.win, !(List.is_empty(model.lifts.strength.lifts)))
+		drop = LiftPage.title_drop(measure, model)
 		least =
-			match LiftPage.open_lift(model) {
-				Ok(l) =>
-					match shown_for(model, l) {
-						Ok(s) => LiftPage.picture_least + DemoStage.band_h(measure, LiftPage.right_w(model.win) - 2.0 * Theme.card_pad, s) + Theme.card_pad
-						Err(_) => LiftPage.stage_least
-					}
+			match shown_for(model) {
+				Ok(s) => LiftPage.picture_least + DemoStage.band_h(measure, LiftPage.right_w(model.win) - 2.0 * Theme.card_pad, s) + Theme.card_pad
 				Err(_) => LiftPage.stage_least
 			}
-		LiftPage.layout_with(model.win, lines, |w| need(model, measure, w), least)
+		LiftPage.layout_with(model.win, drop, |w| need(model, measure, w), least)
 	}
 
 	# ── what it writes and draws ───────────────────────────────────────────
@@ -824,7 +900,7 @@ expect {
 	beside.h == 17.0 and List.len(beside.lines) == 2
 		and under.h == 32.0 and List.map(under.lines, |l| l.y) == [2.5, 18.5, 18.5] and List.map(under.lines, |l| l.color) == [Theme.ink_faint, Theme.ink, Theme.tsb_c]
 		and List.all(long.lines, |l| !(Str.contains(l.text, "...")) and m(l.text, 12.0, Data) <= 150.0) and long.h == 17.0 + 3.0 * 15.0
-		and LiftFacts.more_line(m, 2, 400.0) == "2 more below - make the window taller" and LiftFacts.more_line(m, 2, 100.0) == "2 more below"
+		and LiftFacts.more_lines(m, 2, 400.0) == ["2 more below - make the window taller"] and List.len(LiftFacts.more_lines(m, 2, 100.0)) >= 2 and Str.join_with(LiftFacts.more_lines(m, 2, 100.0), " ") == "2 more below - make the window taller"
 }
 
 # a lift whose sets were stored before stride kept their sides says what

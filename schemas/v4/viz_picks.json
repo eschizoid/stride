@@ -1,0 +1,60 @@
+{
+  "title": "viz_picks",
+  "description": "Result of `stride viz picks <file|->`, the coach's picks for an ask stored in place of the last set, and of `stride viz picks` alone, the last set read back. The picks are the coach's choice (ADR 0012): the engine checks only that each names an exercise of the library and that the words fit the lifts tab, and stores them as written.",
+  "type": "object",
+  "additionalKeys": false,
+  "required": ["known", "asked", "asked_on", "left_out", "picks", "shown_code", "directive_id", "window_live"],
+  "properties": {
+    "known": {
+      "type": "boolean",
+      "description": "false = no set was ever stored; every other field is then empty."
+    },
+    "asked": {
+      "type": "string",
+      "description": "The athlete's ask as the coach stored it."
+    },
+    "asked_on": {
+      "type": "string",
+      "description": "The athlete's local day the set was stored, YYYY-MM-DD."
+    },
+    "left_out": {
+      "type": "string",
+      "description": "What the coach left out and why, the words after the lifts tab's \"left out:\"; empty when nothing was."
+    },
+    "picks": {
+      "type": "array",
+      "description": "The picks in the coach's order: none (with left_out saying why), or three to five.",
+      "items": {
+        "type": "object",
+        "additionalKeys": false,
+        "required": ["ord", "id", "name", "reason"],
+        "properties": {
+          "ord": {
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "shown_code": {
+      "type": "string",
+      "enum": ["", "steered", "no_window", "window_too_old", "no_picks"],
+      "description": "What the store did for the window: steered = a directive opens the lifts tab on the first pick (directive_id); no_window = no window is running, and the tab shows the set when it opens; window_too_old = the running window cannot show picks; no_picks = the set holds none. Empty on a read."
+    },
+    "directive_id": {
+      "type": "integer",
+      "description": "The directive steering the window, -1 for none."
+    },
+    "window_live": {
+      "type": "boolean"
+    }
+  }
+}

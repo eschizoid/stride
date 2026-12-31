@@ -8,9 +8,11 @@ import Labels
 import LiftFacts
 import LiftList
 import LiftPage
+import LiftPicks
 import LiftStage
 import Marks
 import Scene
+import Segmented
 import Theme
 import Ui
 
@@ -458,14 +460,70 @@ Strength :: [].{
 
 	# the hint while the find field is open, which takes every key it names
 	find_hint_text : Str
-	find_hint_text = "type to find   up/down pick   ENTER keep   ESC back"
+	find_hint_text = "type to find   up/down choose   ENTER keep   ESC back"
+
+	# the hints on the coach's picks: while the open exercise's movement
+	# shows, its keys first; before any pick, the switch and the window's;
+	# otherwise the picks' own
+	picks_hint_text : Str
+	picks_hint_text = "drag turn   SPACE pause   , slower   1 2 3 watch for   W wrong/right   up/down a pick   / library   yours / suggested   ESC quit"
+
+	picks_list_hint_text : Str
+	picks_list_hint_text = "click or up/down a pick   / library   yours / suggested   TAB ${Chrome.tab_word(9)}   R reload   U update   S screenshot   ESC quit"
+
+	no_picks_hint_text : Str
+	no_picks_hint_text = "yours / suggested modes   / library   TAB ${Chrome.tab_word(9)}   R reload   U update   S screenshot   ESC quit"
+
+	# the footer's text for the page as it stands
+	hint_of : Ui.Model -> Str
+	hint_of = |model|
+		if model.lifts.find.on {
+			find_hint_text
+		} else if LiftPage.suggested(model) {
+			if (LiftPage.shows_body(model)) picks_hint_text else if (lone(model)) no_picks_hint_text else picks_list_hint_text
+		} else if LiftPage.shows_body(model) {
+			demo_hint_text
+		} else {
+			hint_text
+		}
 
 	# ── the page ───────────────────────────────────────────────────────────
-	# With no strength session on record the tab is one line in one card
-	# saying what fills it: no list, no stage, no charts of empty weeks. The
-	# line is the first run while no activity exists at all.
+	# With no strength session on record the athlete's own lifts are one
+	# line in one card saying what fills it: no list, no stage, no charts of
+	# empty weeks. The line is the first run while no activity exists at all.
+	# The coach's picks need no session, so their page keeps its shape.
 	bare : Ui.Model -> Bool
-	bare = |model| model.lifts.strength.last.id < 0
+	bare = |model| !(LiftPage.suggested(model)) and model.lifts.strength.last.id < 0
+
+	# On the coach's picks with nothing to open, before any ask or for an
+	# ask that left everything out, one card spans the top row and says so:
+	# no rows, no body, no numbers. The charts' row under it stays the page's.
+	lone : Ui.Model -> Bool
+	lone = |model| LiftPage.suggested(model) and LiftPage.open_exercise(model) == "" and !(model.lifts.find.on)
+
+	picks_card : LiftPage.Page -> Labels.Rect
+	picks_card = |p| { x: p.list.x, y: p.list.y, w: p.facts.x + p.facts.w - p.list.x, h: p.list.h }
+
+	# The lone card's lines: before any ask the mode's line, 13 and muted as
+	# the athlete's own empty card writes it; for an ask with no pick, the
+	# list's heading and the coach's left-out line, never cut.
+	picks_card_texts : Ui.Model, Scene.Measure, Labels.Rect -> List(Labels.Label(Scene.Item))
+	picks_card_texts = |model, measure, card| {
+		room = Marks.room(card)
+		at = |str, sz, y, c| Scene.fixed(measure, Scene.data(str, sz, c), { x: room.x, y, align: Left }, card)
+		match LiftPage.pick_set(model) {
+			NoSet => List.map_with_index(Wrap.to_room(measure, LiftPicks.empty_text(model.coach.on), 13.0, Data, room.w), |l, i| at(l, 13.0, room.y + 2.0 + U64.to_f32(i) * 17.0, Theme.ink_muted))
+			Set(_) => {
+				head = Wrap.to_room(measure, LiftPicks.heading(model, Bool.False), LiftList.head_size, Data, room.w)
+				left = Wrap.to_room(measure, LiftPicks.left_line(model), LiftList.head_size, Data, room.w)
+				drop = (LiftList.head_pitch - LiftList.head_size) / 2.0
+				List.concat(
+					List.map_with_index(head, |l, i| at(l, LiftList.head_size, room.y + drop + U64.to_f32(i) * LiftList.head_pitch, Theme.ink_muted)),
+					List.map_with_index(left, |l, i| at(l, LiftList.head_size, room.y + drop + U64.to_f32(List.len(head) + i) * LiftList.head_pitch, Theme.ink_faint)),
+				)
+			}
+		}
+	}
 
 	empty_text : Ui.Model -> Str
 	empty_text = |model| if (Chrome.first_run(model)) Chrome.first_run_text(Chrome.answers(model)) else no_lifts_text
@@ -486,10 +544,13 @@ Strength :: [].{
 
 	boxes_of : Ui.Model, LiftPage.Page -> List(Labels.Mark)
 	boxes_of = |model, p| {
+		chart_cards = if (p.charts) [Marks.figure("sessions each week", p.weeks), Marks.figure("monthly weight", p.tons)] else []
 		if bare(model) {
 			[Marks.figure("lifts", lone_card(model, p))]
+		} else if lone(model) {
+			List.prepend(chart_cards, Marks.figure("lifts", picks_card(p)))
 		} else {
-			List.concat(if (List.is_empty(model.lifts.strength.lifts)) [Marks.figure("lifts", p.list), Marks.figure("numbers", LiftFacts.merged(p))] else [Marks.figure("lifts", p.list), Marks.figure("stage", p.stage), Marks.figure("numbers", p.facts)], if (p.charts) [Marks.figure("sessions each week", p.weeks), Marks.figure("monthly weight", p.tons)] else [])
+			List.concat(if (!(LiftPage.suggested(model)) and List.is_empty(model.lifts.strength.lifts)) [Marks.figure("lifts", p.list), Marks.figure("numbers", LiftFacts.merged(p))] else [Marks.figure("lifts", p.list), Marks.figure("stage", p.stage), Marks.figure("numbers", p.facts)], if (p.charts) [Marks.figure("sessions each week", p.weeks), Marks.figure("monthly weight", p.tons)] else [])
 		}
 	}
 
@@ -552,14 +613,16 @@ Strength :: [].{
 		panel = Labels.panel(model.win)
 		at_in = |region| |str, sz, x, y, c| Scene.fixed(measure, Scene.data(str, sz, c), { x, y, align: Left }, region)
 		# the lead, every view's (Chrome.title_row)
-		lead = Chrome.title_texts(measure, model.win.w, LiftPage.title(measure, model.win, !(List.is_empty(model.lifts.strength.lifts))), panel)
-		hint = if (model.lifts.find.on) find_hint_text else if (LiftPage.shows_body(model)) demo_hint_text else hint_text
+		lead = List.concat(Chrome.title_texts(measure, model.win.w, LiftPage.title(measure, model), panel), LiftPage.switch_texts(measure, model))
+		hint = hint_of(model)
 		footer = Chrome.foot(model, measure, hint)
 		if bare(model) {
-			lone = lone_card(model, f.page)
-			room = Marks.room(lone)
-			said = List.map_with_index(Wrap.to_room(measure, empty_text(model), 13.0, Data, room.w), |l, i| at_in(lone)(l, 13.0, room.x, room.y + 2.0 + U64.to_f32(i) * 17.0, Theme.ink_muted))
+			bare_card = lone_card(model, f.page)
+			room = Marks.room(bare_card)
+			said = List.map_with_index(Wrap.to_room(measure, empty_text(model), 13.0, Data, room.w), |l, i| at_in(bare_card)(l, 13.0, room.x, room.y + 2.0 + U64.to_f32(i) * 17.0, Theme.ink_muted))
 			List.join([lead, said, footer])
+		} else if lone(model) {
+			List.join([lead, picks_card_texts(model, measure, picks_card(f.page)), weeks_texts(model, measure, f.page), ton_texts(model, measure, f.page), footer])
 		} else {
 			List.join([lead, LiftList.texts(model, measure, f.list), stage, LiftFacts.texts(measure, f.card), weeks_texts(model, measure, f.page), ton_texts(model, measure, f.page), footer])
 		}
@@ -655,13 +718,15 @@ Strength :: [].{
 	marks_with : Ui.Model, Scene.Measure, Frame -> List(Labels.Mark)
 	marks_with = |model, measure, f| {
 		p = f.page
+		switch = if (LiftPage.switch_shown(measure, model)) Segmented.marks(LiftPage.mode_control(measure, model)) else []
 		if bare(model) {
-			List.concat(Chrome.marks(model), boxes_of(model, p))
+			List.join([Chrome.marks(model), switch, boxes_of(model, p)])
 		} else {
 			weeks_room = Marks.room(p.weeks)
 			wa = weeks_axis(measure, model, weeks_room)
 			List.join([
 				Chrome.marks(model),
+				switch,
 				boxes_of(model, p),
 				LiftList.marks(f.list),
 				LiftStage.marks(f.stage),
@@ -714,12 +779,16 @@ Strength :: [].{
 
 	# the view's marks with `stage` for the stage's
 	shapes_of : Ui.Model, Scene.Measure, Frame, List(Marks.Shape) -> List(Marks.Shape)
-	shapes_of = |model, measure, f, stage|
+	shapes_of = |model, measure, f, stage| {
+		switch = if (LiftPage.switch_shown(measure, model)) Segmented.shapes(LiftPage.mode_control(measure, model), model.mouse_x, model.mouse_y) else []
 		if bare(model) {
-			Marks.boxes(boxes_of(model, f.page))
+			List.concat(Marks.boxes(boxes_of(model, f.page)), switch)
+		} else if lone(model) {
+			List.join([Marks.boxes(boxes_of(model, f.page)), switch, key_shapes(model, measure, f.page), Chart.shapes(charts_of(model, measure, f.page))])
 		} else {
-			List.join([Marks.boxes(boxes_of(model, f.page)), LiftList.shapes(model, f.list), stage, LiftFacts.shapes(f.card), key_shapes(model, measure, f.page), Chart.shapes(charts_of(model, measure, f.page))])
+			List.join([Marks.boxes(boxes_of(model, f.page)), switch, LiftList.shapes(model, f.list), stage, LiftFacts.shapes(f.card), key_shapes(model, measure, f.page), Chart.shapes(charts_of(model, measure, f.page))])
 		}
+	}
 
 	# the sessions key's swatches, in the colours the stacks draw their parts
 	key_shapes : Ui.Model, Scene.Measure, LiftPage.Page -> List(Marks.Shape)
