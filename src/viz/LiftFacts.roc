@@ -605,13 +605,16 @@ LiftFacts :: [].{
 					nly = line(LiftPicks.not_logged_text, room.x, y1 + row_drop, Left, fact_size, Data, Theme.ink)
 					how = Wrap.keeping(measure, LiftPicks.log_text(id), small_size, Data, room.w, LiftPicks.log_units(id))
 					hl = List.map_with_index(how, |t, i| line(t, room.x, y1 + fact_pitch + (caption_pitch - small_size) / 2.0 + U64.to_f32(i) * caption_pitch, Left, small_size, Data, Theme.ink_faint))
-					logged = block(List.prepend(hl, nly), fact_pitch + U64.to_f32(List.len(how)) * caption_pitch)
-					y2 = y1 + logged.h
+					# that it is not logged, then how to log it, each a block, so a
+					# short card keeps the first and counts the rest
+					not_yet = block([nly], fact_pitch)
+					how_to = block(hl, U64.to_f32(List.len(how)) * caption_pitch)
+					y2 = y1 + not_yet.h + how_to.h
 					muscles = match shown {
 						Ok(s) if !(List.is_empty(s.muscles)) => [muscles_block(measure, s, model.lifts.demo.ask, room, y2, k)]
 						_ => []
 					}
-					List.prepend(muscles, logged)
+					List.concat([not_yet, how_to], muscles)
 				}
 			}
 		List.prepend(rest, head)

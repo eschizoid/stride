@@ -201,7 +201,9 @@ capture_picks() {
   q "BEGIN; DELETE FROM viz_picks; INSERT OR REPLACE INTO viz_ask (id, asked, asked_on, left_out) VALUES (1, 'something for my legs', date('now'), '2 that need a leg-press machine, which your gym doesn''t have'); INSERT INTO viz_picks (ord, exercise, reason) VALUES (1, 'barbell-squat', 'the same squat as your Goblet Squat, with the bar on your back; you said the gym has a rack'), (2, 'dumbbell-goblet-squat', 'you already log it every week; the other picks work your legs in other ways'), (3, 'bulgarian-split-squat', 'one leg at a time, with the dumbbells you have'), (4, 'glute-bridge', 'it needs nothing but the floor'); COMMIT;"
   await "the coach's picks to open on the first" "SELECT 1 FROM viz_focus WHERE view = 9 AND demo = 'Barbell Squat'"
   capture "the coach's picks" 9 "09-lifts-suggested.png"
-  direct "the goblet squat with its knees caving in" "exercise, mistake" "'dumbbell-goblet-squat', 'knees'"
+  # taken while its clip opens, so it closes applied_partial; the focus row
+  # says when the mistake shows
+  q "INSERT INTO viz_directives (exercise, mistake) VALUES ('dumbbell-goblet-squat', 'knees');"
   await "the goblet squat's mistake to show" "SELECT 1 FROM viz_focus WHERE view = 9 AND demo_mistake = 'Knees cave in'"
   capture "a logged pick with a mistake" 9 "09-lifts-suggested-mistake.png"
   q "BEGIN; DELETE FROM viz_picks; INSERT OR REPLACE INTO viz_ask (id, asked, asked_on, left_out) VALUES (1, 'something for my legs', date('now'), 'everything for your legs, until you tell the coach what makes your knee hurt'); COMMIT;"
