@@ -1218,7 +1218,7 @@ Board :: [].{
 	}
 
 	# the zero rule's caption spots: along the rule just above it, at its
-	# right end, its left end, then stepping inward from the right; then
+	# left end, its right end, then stepping inward from the right; then
 	# just past the rule's right end; then, when the rule runs inside the
 	# load rug, the same row lifted in three steps to just above the
 	# tallest bar, which no bar reaches. The placer takes the first spot
@@ -1228,7 +1228,7 @@ Board :: [].{
 	zero_spots = |g| {
 		zy = y_at(g, 0.0)
 		right = g.left + g.pw - 6.0
-		along = |y| List.concat([{ x: right, y, align: Right }, { x: g.left + 6.0, y, align: Left }], List.map([1, 2, 3, 4, 5], |k| { x: right - g.pw * U64.to_f32(k) / 6.0, y, align: Right }))
+		along = |y| List.concat([{ x: g.left + 6.0, y, align: Left }, { x: right, y, align: Right }], List.map([1, 2, 3, 4, 5], |k| { x: right - g.pw * U64.to_f32(k) / 6.0, y, align: Right }))
 		lift = F32.max(0.0, zy - 16.0 - (g.top + g.ph * (1.0 - rug_share) - 13.0))
 		raised = if (lift > 0.0) List.join(List.map([1, 2, 3], |j| along(zy - 16.0 - lift * U64.to_f32(j) / 3.0))) else []
 		List.join([along(zy - 16.0), [{ x: g.left + g.pw + 8.0, y: zy - 6.0, align: Left }], raised])
@@ -1570,7 +1570,10 @@ Board :: [].{
 			} else {
 				[]
 			}
-		List.join([ylabels, dates, ends, key, check, filled, seed, sports, counted, event])
+		# the zero rule's caption, what form above it means, at the first of
+		# its spots (zero_spots) clear of the bars, the lines and the labels
+		zero = [Scene.kept(measure, Scene.prose(zero_text, 11.0, ink_faint), zero_spots(g), prio_zero, card)]
+		List.join([ylabels, dates, ends, key, check, filled, seed, sports, counted, event, zero])
 	}
 
 	# what the board's labels keep off: the chrome, the chips, the tiles and
@@ -1779,23 +1782,23 @@ expect {
 		and Board.tile_lines("2027-06-26", "2026-12-15", plan_p, { ..event_p, ok: Bool.False }) == []
 }
 
-# the zero rule's caption keeps the right end of the rule unless a series
-# crosses it there and the left end is clear; a series along the whole rule
-# sends it past the rule's right end; a load bar under the right end sends
-# it left, and with both ends under bars it steps inward to the first clear
-# spot
+# the zero rule's caption keeps the left end of the rule unless a series
+# crosses it there and the right end is clear; a series along the whole
+# rule sends it past the rule's right end; a load bar under the left end
+# sends it right, and with both ends under bars it steps inward from the
+# right to the first clear spot
 expect {
 	g = { data: [], days: [], n: 30, meas: 30, off: 0, lo: -10.0, hi: 70.0, left: 64.0, top: 182.0, pw: 830.0, ph: 362.0 }
 	caption = { w: 55.0, h: 11.0, spots: List.map(Board.zero_spots(g), |a| { x: Labels.left_of(a.x, 55.0, a.align), y: a.y }), prio: 0, keep: Bool.True, region: { x: 16.0, y: 16.0, w: 948.0, h: 568.0 }, item: {} }
 	at = |obs| List.map(Labels.place([caption], obs), |p| p.box.x)
 	zy = Board.y_at(g, 0.0)
 	right_x = 64.0 + 830.0 - 6.0 - 55.0
-	across_right = { x0: right_x, y0: zy - 10.0, x1: 894.0, y1: zy - 10.0 }
+	across_left = { x0: 64.0, y0: zy - 10.0, x1: 140.0, y1: zy - 10.0 }
 	bar = |x| { x, y: zy - 30.0, w: 26.0, h: 400.0 }
-	at({ boxes: [], segs: [] }) == [right_x]
-		and at({ boxes: [], segs: [across_right] }) == [70.0]
+	at({ boxes: [], segs: [] }) == [70.0]
+		and at({ boxes: [], segs: [across_left] }) == [right_x]
 		and at({ boxes: [], segs: [{ x0: 64.0, y0: zy - 10.0, x1: 894.0, y1: zy - 10.0 }] }) == [902.0]
-		and at({ boxes: [bar(870.0)], segs: [] }) == [70.0]
+		and at({ boxes: [bar(60.0)], segs: [] }) == [right_x]
 		and at({ boxes: [bar(870.0), bar(80.0)], segs: [] }) == [64.0 + 830.0 - 6.0 - 830.0 / 6.0 - 55.0]
 }
 
