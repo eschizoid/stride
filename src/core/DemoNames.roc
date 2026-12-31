@@ -111,7 +111,51 @@ DemoNames :: [].{
 		{ lift: "Leg Extension", exercise: "machine-leg-extension" },
 		{ lift: "Lying Leg Curl", exercise: "lying-leg-curl" },
 		{ lift: "Seated Leg Curl", exercise: "seated-leg-curl" },
+		{ lift: "Upright Row", exercise: "dumbbell-upright-row" },
+		{ lift: "Dumbbell Reverse Fly", exercise: "dumbbell-rear-delt-fly" },
+		{ lift: "Dumbbell Lat Pull Over", exercise: "dumbbell-pullover" },
+		{ lift: "Cross Body Curl", exercise: "cross-body-hammer-curl" },
+		{ lift: "Neutral Grip Chest Press", exercise: "neutral-grip-dumbbell-bench-press" },
+		{ lift: "Dumbbell Arnold Press", exercise: "arnold-press" },
+		{ lift: "Concentrated Curl", exercise: "dumbbell-concentration-curl" },
+		{ lift: "Seated Bicep Curl", exercise: "seated-dumbbell-curl" },
+		{ lift: "Push Press", exercise: "dumbbell-push-press" },
+		{ lift: "Overhead Extension", exercise: "dumbbell-seated-overhead-tricep-extension" },
+		{ lift: "Incline Bench Press", exercise: "barbell-incline-bench-press" },
+		{ lift: "Stiff Leg Deadlift", exercise: "barbell-stiff-leg-deadlifts" },
+		{ lift: "Seated Dumbbell Shoulder Press", exercise: "dumbbell-seated-overhead-press" },
+		{ lift: "Incline Dumbbell Press", exercise: "dumbbell-incline-bench-press" },
+		{ lift: "Close Grip Bench Press", exercise: "barbell-close-grip-bench-press" },
+		{ lift: "Decline Bench Press", exercise: "decline-barbell-bench-press" },
+		{ lift: "Incline Dumbbell Fly", exercise: "dumbbell-incline-chest-fly" },
+		{ lift: "Barbell Row", exercise: "barbell-bent-over-row" },
+		{ lift: "Straight Arm Pulldown", exercise: "straight-arm-lat-pulldown" },
+		{ lift: "Suitcase Carry", exercise: "dumbbell-suitcase-carry" },
+		{ lift: "OHP", exercise: "barbell-overhead-press" },
+		{ lift: "Military Press", exercise: "barbell-overhead-press" },
+		{ lift: "Single Leg RDL", exercise: "single-leg-dumbbell-romanian-deadlift" },
+		{ lift: "Toes To Bar", exercise: "toes-to-bar" },
+		{ lift: "Turkish Get Up", exercise: "kettlebell-turkish-get-up" },
+		{ lift: "Diamond Push Up", exercise: "diamond-push-ups" },
+		{ lift: "Incline Push Up", exercise: "incline-push-up" },
+		{ lift: "Decline Push Up", exercise: "decline-push-up" },
+		{ lift: "Wide Push Up", exercise: "wide-push-up" },
+		{ lift: "Pike Push Up", exercise: "pike-push-up" },
+		{ lift: "Single Leg Calf Raise", exercise: "single-leg-standing-calf-raise" },
+		{ lift: "Step Up Knee Drive", exercise: "step-up-with-knee-drive" },
 	]
+
+	# Names no exercise of the library is surely: the form the name means is
+	# not in it, or the name does not say which of two it holds. They stay
+	# without a movement whatever another list calls them.
+	unsure : List(Str)
+	unsure = ["Dumbbell Row", "High Pull", "Overhead Squat", "Plyometric Push Up", "Single Leg Squat (Low Box)", "Standing Overhead Press"]
+
+	is_unsure : Str -> Bool
+	is_unsure = |lift| {
+		k = key(lift)
+		List.any(unsure, |u| key(u) == k)
+	}
 
 	# The exercises the table names, each once.
 	exercises : List(Str)
@@ -122,10 +166,13 @@ DemoNames :: [].{
 	# KB written out, each word singular, then the words run together, so
 	# "Push-ups", "Pushup" and "push up" are one key.
 	key : Str -> Str
-	key = |name| {
+	key = |name| Str.join_with(words(name), "")
+
+	# the name's words, each folded as key says
+	words : Str -> List(Str)
+	words = |name| {
 		spaced = Str.replace_each(Str.replace_each(Str.replace_each(Str.replace_each(Str.with_ascii_lowercased(name), "-", " "), "_", " "), ".", " "), "'", "")
-		words = List.keep_if(Str.split_on(spaced, " "), |w| w != "")
-		Str.join_with(List.map(words, |w| singular(spelled(w))), "")
+		List.map(List.keep_if(Str.split_on(spaced, " "), |w| w != ""), |w| singular(spelled(w)))
 	}
 
 	spelled : Str -> Str
@@ -193,4 +240,7 @@ expect DemoNames.exercise_for("Dumbbell Romanian Deadlift") == Err(NoSureMatch)
 expect DemoNames.exercise_for("Lawn Mower Row") == Err(NoSureMatch)
 expect DemoNames.exercise_for("Squat") == Err(NoSureMatch)
 
-expect List.len(DemoNames.exercises) == 53
+expect List.len(DemoNames.exercises) == 81
+
+# a class's words for a lift the library names otherwise
+expect DemoNames.exercise_for("Concentrated Curl") == Ok("dumbbell-concentration-curl") and DemoNames.exercise_for("Dumbbell Lat Pull Over") == Ok("dumbbell-pullover")
