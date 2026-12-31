@@ -360,6 +360,7 @@ Load :: [].{
 				proj_check: List.map_try!(Board.check_key_text(proj.check), |l| mkt!(l, 11))?,
 				ev_tile_sub: mkt!(ev_tile.sub, 11)?,
 				ev_short: Board.ev_short_of(loaded.e.day, loaded.e.name, loaded.e.ahead, loaded.rd.name, loaded.rd.ago),
+				laid: Unlaid,
 				zero_note: mk!(Board.zero_text, 11)?,
 				ridden_found: loaded.rd.ago >= 0 and loaded.rd.ago <= 7 and loaded.e.day != "",
 				ridden_note: mkt!(Board.ev_line(head, loaded.rd.name, " done, ${I64.to_str(loaded.rd.ago)}d ago", 10.0), 10)?,

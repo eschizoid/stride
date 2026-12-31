@@ -938,7 +938,14 @@ Board :: [].{
 	Band : { notes : List({ note : KeyNote, lines : List(Str) }), dropped : U64, rows : U64 }
 
 	notes_band : Ui.Model -> Band
-	notes_band = |model| {
+	notes_band = |model|
+		match model.board.laid {
+			Laid(l) => l.band
+			Unlaid => notes_band_of(model)
+		}
+
+	notes_band_of : Ui.Model -> Band
+	notes_band_of = |model| {
 		full = List.keep_if(List.map(key_notes, |n| { note: n, lines: key_lines(model, n) }), |e| !(List.is_empty(e.lines)))
 		total = List.fold(full, 0, |a, e| a + List.len(e.lines))
 		# on a window that keeps its charts but is not Full, every note past
@@ -971,7 +978,14 @@ Board :: [].{
 
 	# whether the tiles of a view narrower than Full stand in one row
 	compact : Ui.Model -> Bool
-	compact = |model| narrow(model.win.w) and !(List.is_empty(model.data)) and plot_h_for(model, (notes_band(model)).rows, Bool.False) < plot_least
+	compact = |model|
+		match model.board.laid {
+			Laid(l) => l.compact
+			Unlaid => compact_of(model)
+		}
+
+	compact_of : Ui.Model -> Bool
+	compact_of = |model| narrow(model.win.w) and !(List.is_empty(model.data)) and plot_h_for(model, (notes_band(model)).rows, Bool.False) < plot_least
 
 	# a note's lines in a band as drawn
 	lines_in : Band, KeyNote -> List(Str)
@@ -1362,7 +1376,10 @@ Board :: [].{
 
 	# the view's text and the chrome's, as the gate judges them
 	owned : Ui.Model, Scene.Measure -> List(Labels.Owned)
-	owned = |model, measure| List.concat(Scene.owned(Chrome.placed(model, measure)), Scene.owned(scene(model, measure)))
+	owned = |model0, measure| {
+		model = laid(model0)
+		List.concat(Scene.owned(Chrome.placed(model, measure)), Scene.owned(scene(model, measure)))
+	}
 
 	prio_end : U64
 	prio_end = 1
@@ -1572,7 +1589,8 @@ Board :: [].{
 	# the shapes no text may cover but its own: the pills, the chips, the
 	# tiles, the chart's card and every load bar
 	marks : Ui.Model -> List(Labels.Mark)
-	marks = |model| {
+	marks = |model0| {
+		model = laid(model0)
 		shapes = List.join([
 			Chrome.marks(model),
 			Segmented.marks(range_of(model)),
@@ -1582,8 +1600,21 @@ Board :: [].{
 		if (plot_drawn(model)) List.concat(shapes, List.map(bars(geom(model)), |b| { key: if (b.planned) "the planned load bar on ${b.day}" else "the load bar on ${b.day}", box: b.box })) else shapes
 	}
 
+	# The band and the tiles' row laid out once for a frame: the model with
+	# them held (StateBoard's laid), which every helper reads in place of
+	# laying them out again. A model the window keeps never holds them, so
+	# each frame lays out its own.
+	laid : Ui.Model -> Ui.Model
+	laid = |model| {
+		bare = { ..model, board: { ..model.board, laid: Unlaid } }
+		band = notes_band_of(bare)
+		with_band = { ..bare, board: { ..bare.board, laid: Laid({ band, compact: Bool.False }) } }
+		{ ..bare, board: { ..bare.board, laid: Laid({ band, compact: compact_of(with_band) }) } }
+	}
+
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
-	draw! = |model, frame| {
+	draw! = |model0, frame| {
+		model = laid(model0)
 		measure = Scene.measure_of(model)
 		placed = scene(model, measure)
 		Marks.draw!(frame, board_shapes(model))

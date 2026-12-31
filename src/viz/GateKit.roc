@@ -295,6 +295,7 @@ GateKit :: [].{
 				proj_check: [],
 				ev_tile_sub: t,
 				ev_short: { lead: "", name: "" },
+				laid: Unlaid,
 				zero_note: p,
 				ridden_found: Bool.False,
 				ridden_note: t,
