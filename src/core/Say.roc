@@ -30,6 +30,15 @@ Say :: [].{
 	in_terminal_marked : Str -> Str
 	in_terminal_marked = |text| terminal_said(text, Bool.True)
 
+	# A told effort's example says the numbers are the athlete's own: copied
+	# unchanged it would set a false threshold. The engine writes it before
+	# such a command, and a terminal step keeps it after "in a terminal".
+	own_numbers : Str
+	own_numbers = "with your own numbers: "
+
+	expect in_terminal("from today - with your own numbers: `stride tell run 5k/25:00`") == "from today - in a terminal, with your own numbers: stride tell run 5k/25:00"
+		and in_terminal("told to stride (with your own numbers: `stride tell run 5k/25:00`), settles it") == "told to stride (in a terminal, with your own numbers: stride tell run 5k/25:00), settles it"
+
 	terminal_said : Str, Bool -> Str
 	terminal_said = |text, marked| {
 		parts = Str.split_on(text, "`")
@@ -42,7 +51,8 @@ Say :: [].{
 				if e.i % 2 == 0 {
 					Str.concat(acc, p)
 				} else if Str.starts_with(p, "stride ") {
-					if (Str.contains(acc, "in a terminal: ") or Str.contains(acc, "In a terminal: ")) "${acc}${cmd}"
+					if (Str.ends_with(acc, own_numbers)) "${Str.drop_suffix(acc, own_numbers)}in a terminal, ${own_numbers}${cmd}"
+					else if (Str.contains(acc, "in a terminal: ") or Str.contains(acc, "In a terminal: ")) "${acc}${cmd}"
 					else if (Str.ends_with(acc, ": ")) "${Str.drop_suffix(acc, ": ")} in a terminal: ${cmd}"
 					else if (Str.ends_with(acc, ". ")) "${acc}In a terminal: ${cmd}"
 					else "${acc}in a terminal: ${cmd}"
@@ -165,6 +175,7 @@ Say :: [].{
 				],
 			),
 		),
+		List.map(tells, |c| { terminal: " told to stride (${own_numbers}`${c}`)", coach: " told to the coach" }),
 		List.map(tells, |c| { terminal: " told to stride (`${c}`)", coach: " told to the coach" }),
 		List.map(["run", "ride", "row", "swim", "<sport>"], |s| { terminal: Sports.tell_effort_how(s), coach: Sports.tell_effort_coach }),
 	])
@@ -215,10 +226,10 @@ Say :: [].{
 			["Swim"] => "stride tell swim 400m/8:10,200m/3:50"
 			_ => "stride tell <sport> <effort>"
 		}
-		"`${form}`"
+		if (Str.contains(form, "<")) "`${form}`" else "${own_numbers}`${form}`"
 	}
 
-	expect tell_for(["Rowing", "VirtualRow"]) == "`stride tell row 5000m/21:40`" and tell_for(["Ride", "Run"]) == "`stride tell <sport> <effort>`"
+	expect tell_for(["Rowing", "VirtualRow"]) == "with your own numbers: `stride tell row 5000m/21:40`" and tell_for(["Ride", "Run"]) == "`stride tell <sport> <effort>`"
 
 	# the told efforts a step names, as the commands the engine writes
 	tells : List(Str)
@@ -239,22 +250,23 @@ Say :: [].{
 	cant_tell : Str, Str -> Str
 	cant_tell = |what, because| "stride can't tell ${what}: ${because}"
 
-	# A threshold heart rate has not confirmed, said for its family: with no
-	# heart rate, stride can't tell whether the sessions behind it were hard,
-	# so it may be the athlete's easy output. One sentence for the engine's
-	# doctor and the window's note.
 	# a family's sessions in plain words, "runs" or "rowing sessions"
 	sessions_of : Str -> Str
 	sessions_of = |fam| if (fam == "Run") "runs" else if (fam == "Ride") "rides" else if (fam == "Rowing") "rowing sessions" else if (fam == "Swim") "swims" else "sessions"
 
+	# A threshold heart rate has not confirmed, said for its family: with too
+	# little heart rate on the sessions behind it to judge them
+	# (Thresholds.seconds_from_zone), stride can't tell whether they were
+	# hard, so it may be the athlete's easy output. One sentence for the
+	# engine's doctor and the window's note.
 	unconfirmed_why : Str -> Str
 	unconfirmed_why = |fam| {
 		noun = sessions_of(fam)
 		easy = if (fam == "Rowing") "ones" else noun
-		"with no heart rate, stride can't tell whether those ${noun} were hard, so it may come from easy ${easy}"
+		"with too little heart rate on those ${noun}, stride can't tell whether they were hard, so it may come from easy ${easy}"
 	}
 
-	expect unconfirmed_why("Rowing") == "with no heart rate, stride can't tell whether those rowing sessions were hard, so it may come from easy ones"
+	expect unconfirmed_why("Rowing") == "with too little heart rate on those rowing sessions, stride can't tell whether they were hard, so it may come from easy ones"
 
 	# what a surface says while no timezone and no offset is set, so stride
 	# reads today in UTC
