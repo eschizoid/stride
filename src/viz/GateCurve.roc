@@ -182,16 +182,17 @@ GateCurve :: [].{
 
 # the power view's gate: every curve and range of every athlete, sports
 # under long Strava names, and the story fixtures' other strings, at every
-# size, in the brand faces and in the built-in face; no text over a chip,
-# a card it does not belong to, a labelled dot or a key's sample
+# size, in the brand faces and in the built-in face, each model in the
+# face it is measured in; no text over a chip, a card it does not belong
+# to, a labelled dot or a key's sample
 expect {
 	fails = GateKit.failures(|m| GateKit.judge(Curve.owned(m, GateKit.measure), Curve.marks(m, GateKit.measure)), List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models]))
-	dbg { at: 187, fails: List.take_first(fails, 12) }
+	dbg { at: 1257, fails: List.take_first(fails, 12) }
 	fails == []
 }
 expect {
-	fails = GateKit.failures(|m| GateKit.judge(Curve.owned(m, GateKit.builtin_measure), Curve.marks(m, GateKit.builtin_measure)), List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models]))
-	dbg { at: 188, fails: List.take_first(fails, 12) }
+	fails = GateKit.failures(|m| GateKit.judge(Curve.owned(m, GateKit.builtin_measure), Curve.marks(m, GateKit.builtin_measure)), List.map(List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models]), |f| { ..f, model: GateKit.builtin_model(f.model) }))
+	dbg { at: 1258, fails: List.take_first(fails, 12) }
 	fails == []
 }
 
@@ -235,9 +236,9 @@ expect {
 # inside their card.
 expect {
 	models = List.keep_if(List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models]), |f| Curve.has_records(f.model))
-	ok = |measure|
+	ok = |measure, fs|
 		List.all(
-			models,
+			fs,
 			|f| {
 				s = Curve.story(f.model, measure)
 				p = s.plot
@@ -258,7 +259,7 @@ expect {
 				lines and order and level and units and cols and notes and p.w > 0.0 and p.h > 0.0
 			},
 		)
-	ok(GateKit.measure) and ok(GateKit.builtin_measure)
+	ok(GateKit.measure, models) and ok(GateKit.builtin_measure, List.map(models, |f| { ..f, model: GateKit.builtin_model(f.model) }))
 }
 
 # A curve asked for but not loaded yet (a chip clicked, 1/2/3 pressed or a
@@ -305,9 +306,9 @@ expect {
 #   the hairline.
 expect {
 	models = List.keep_if(List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models]), |f| Curve.has_records(f.model))
-	ok = |measure|
+	ok = |measure, fs|
 		List.all(
-			models,
+			fs,
 			|f| {
 				m = f.model
 				s = Curve.story(m, measure)
@@ -341,7 +342,7 @@ expect {
 				whole and lead and arranged and (s.stacked == (s.side.x == s.chart.x)) and reach and plain and dot and under and List.len(s.said.bullets) <= 2
 			},
 		)
-	ok(GateKit.measure) and ok(GateKit.builtin_measure)
+	ok(GateKit.measure, models) and ok(GateKit.builtin_measure, List.map(models, |f| { ..f, model: GateKit.builtin_model(f.model) }))
 }
 
 # Beside the coach panel the pair stays side by side: in the canvas's C2
@@ -363,15 +364,15 @@ expect {
 	)
 	models = List.join(List.map(sizes, |sz| List.map(picks, |p| GateCurve.curve_model(GateKit.athlete_model(p.a, sz), p.a, p.key, 90))))
 	status = |s| List.any(s.note, |n| List.any(n.row.dots, |d| d.r > 2.0))
-	ok = |measure, shows|
+	ok = |measure, shows, ms|
 		List.all(
-			models,
+			ms,
 			|m| {
 				s = Curve.story(m, measure)
 				!(s.stacked) and (!(shows) or status(s))
 			},
 		)
-	!(List.is_empty(models)) and ok(GateKit.measure, Bool.True) and ok(GateKit.builtin_measure, Bool.False)
+	!(List.is_empty(models)) and ok(GateKit.measure, Bool.True, models) and ok(GateKit.builtin_measure, Bool.False, List.map(models, GateKit.builtin_model))
 }
 
 # A threshold a told effort sets (ADR 0032) is named "told" in the key and

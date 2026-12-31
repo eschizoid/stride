@@ -724,6 +724,7 @@ expect {
 		} else {
 			Bool.True
 		}
+	dbg { at: 695, sizes: List.map(List.concat(alone, GateKit.panel_sizes), |sz| { w: sz.w, closed: drawn(Bool.False, Pane.closed, GateKit.measure, Map.hint_for(10, Bool.True), sz.w), open: drawn(Bool.True, open, GateKit.measure, Map.hint_text(10), sz.w) }) }
 	List.all(
 		hints,
 		|t| Str.contains(t, zoom)
@@ -744,6 +745,7 @@ expect {
 	room = |w| Chrome.foot_room({ w, h: 600.0 })
 	drawn = |on, pane, w| Str.join_with(Chrome.foot_groups(on, pane, GateKit.measure, room(w), Map.above_hint), "   ")
 	open = { ..Pane.closed, open: Bool.True }
+	dbg { at: 727, sizes: List.map(GateKit.sizes, |sz| { w: sz.w, closed: drawn(Bool.False, Pane.closed, sz.w), open: drawn(Bool.True, open, sz.w) }) }
 	List.all(
 		GateKit.panel_sizes,
 		|sz| Str.contains(drawn(Bool.True, open, sz.w), "click a place to open")

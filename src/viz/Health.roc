@@ -337,9 +337,9 @@ Health :: [].{
 	# narrow window's is the room its boxes scroll through, drawn bare.
 	Shelf : { key : Str, panel : Labels.Rect, heading : Str, room : { x : F32, top : F32, bottom : F32, w : F32 }, blocks : List(Block), off : U64, frames : List(Frame) }
 
-	# Which box a narrow window's block belongs to (each area its own tile,
-	# the thresholds and the easy training each a card) and the space above
-	# the block's part of that box: card_gap before a box's first block, none
+	# Which box a narrow window's block belongs to (the checks one card, the
+	# thresholds and the easy training each a card) and the space above the
+	# block's part of that box: card_gap before a box's first block, none
 	# inside one.
 	Frame : { group : U64, gap : F32 }
 
@@ -372,9 +372,9 @@ Health :: [].{
 	}
 
 	# the lists under the cards: thresholds at the left and the easy work at
-	# the right on a wide window; on a narrow one a single list of boxes,
-	# each area in a tile of its own as a row, then the thresholds' card and
-	# the easy training's card
+	# the right on a wide window; on a narrow one a single list of cards,
+	# the checks as rows of one card, then the thresholds' card and the easy
+	# training's card
 	lists : Ui.Model, Scene.Measure, Db.Doctor -> List(Shelf)
 	lists = |model, measure, d| {
 		ww = model.win.w
@@ -429,8 +429,11 @@ Health :: [].{
 	off_of : Shelf -> U64
 	off_of = |l| l.off.min(Scroll.last_offset(heights(l), l.room.bottom - l.room.top))
 
+	# the blocks a list shows: every whole one that fits from its offset,
+	# and never the thresholds' or the easy training's heading without the
+	# row under it (the checks have no heading)
 	shown_of : Shelf -> U64
-	shown_of = |l| Scroll.shown(heights(l), off_of(l), l.room.bottom - l.room.top)
+	shown_of = |l| Scroll.shown_headed(heights(l), off_of(l), l.room.bottom - l.room.top, Scroll.heads_of(List.map(l.frames, |f| f.group), |g| g == 5 or g == 6))
 
 	# each shown block with the top it is drawn at
 	placed_blocks : Shelf -> List({ block : Block, top : F32 })
@@ -488,13 +491,13 @@ Health :: [].{
 	run_mark = |r|
 		if (r.group == 5) Marks.figure("thresholds", r.box)
 		else if (r.group == 6) Marks.figure("easy training", r.box)
-		else Marks.figure("the checks", r.box)
+		else Marks.figure("checks", r.box)
 
 	# the room between a check's row and the rule over or under it
 	rule_gap : F32
 	rule_gap = 10.0
 
-	# a check's row in the card of five: rule_gap under the rule over it and
+	# a check's row in the checks' card: rule_gap under the rule over it and
 	# over the rule under it
 	ruled : Block, Bool, Bool -> Block
 	ruled = |b, above, below| {
@@ -502,7 +505,7 @@ Health :: [].{
 		{ ..b, lines: List.map(b.lines, |l| { ..l, y: l.y + dy }), dots: List.map(b.dots, |dt| { ..dt, y: dt.y + dy }), h: b.h + dy + (if (below) rule_gap else 0.0) }
 	}
 
-	# A narrow window's five checks are rows of one card, a rule over each
+	# A narrow window's checks are rows of one card, a rule over each
 	# but the first, as the settings rows are.
 	check_rules : Shelf -> List(Labels.Rect)
 	check_rules = |l| {

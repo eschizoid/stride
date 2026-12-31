@@ -923,19 +923,27 @@ expect {
 # holds the shared look.
 expect {
 	w = Shapes.one_pass(GateKit.measure, Bool.True, |_| Bool.True, Shapes.fixtures)
-	dbg { labels: List.take_first(w.labels, 25), shape: List.take_first(w.shape, 25), look: List.take_first(GateLook.kinds(w.look), 40) }
-	w.labels == [] and w.shape == [] and w.look == []
+	fails = List.join([w.labels, w.shape, w.look])
+	if List.is_empty(fails) {
+		Bool.True
+	} else {
+		dbg List.take_first(fails, 40)
+		Bool.False
+	}
 }
 
 # One pass in the built-in face: the shape properties over every shape,
 # and the shared look over the narrow sizes of the views it holds, where
-# the built-in face's wider glyphs first run out of room. It gives up the
-# label gate in that face, which the views' own gates hold, and the shared
-# look at the wider sizes in that face.
+# the built-in face's wider glyphs first run out of room.
 expect {
 	w = Shapes.one_pass(GateKit.builtin_measure, Bool.False, |f| Theme.narrow(f.model.win.w), List.map(Shapes.fixtures, |f| { ..f, model: GateKit.builtin_model(f.model) }))
-	dbg { shape: List.take_first(w.shape, 25), look: List.take_first(GateLook.kinds(w.look), 40) }
-	w.shape == [] and w.look == []
+	fails = List.concat(w.shape, w.look)
+	if List.is_empty(fails) {
+		Bool.True
+	} else {
+		dbg List.take_first(fails, 40)
+		Bool.False
+	}
 }
 
 # the new athlete's running week, whose one session scored no load, reads
@@ -1124,9 +1132,9 @@ expect {
 }
 
 # a view narrower than Full (Theme.width), as every share beside the coach
-# panel is, has one list: each area's tile as a row, then the thresholds'
-# card and the easy training's card, each under its heading, every box its
-# own; a Full view, every window of the views' own, stands the five tiles
+# panel is, has one list: the checks as rows of one card, then the
+# thresholds' card and the easy training's card, each under its heading;
+# a Full view, every window of the views' own, stands the areas' tiles
 # side by side over two cards
 expect {
 	rich = List.keep_if(Shapes.health_fixtures, |f| Str.starts_with(f.name, "rich health at"))
@@ -1140,18 +1148,14 @@ expect {
 	tops = |f| List.map(List.take_first(Health.boxes(f.model, GateKit.measure), 2), |b| b.key)
 	!(List.is_empty(narrow)) and !(List.is_empty(wide)) and List.all(narrow, |f| GateKit.beside(f.model.win)) and List.all(wide, |f| !(GateKit.beside(f.model.win)))
 		and List.all(narrow, |f| parts(f) == { cards: 0, lists: [5 + 2 + 4 + 4] })
-		and List.all(List.keep_if(narrow, |f| f.model.health.off.thr == 0), |f| tops(f) == ["the DATA tile", "the SCORING tile"])
+		and List.all(List.keep_if(narrow, |f| f.model.health.off.thr == 0), |f| List.take_first(tops(f), 1) == ["the checks card"])
 		and List.all(wide, |f| parts(f) == { cards: 5, lists: [4, 4] })
 }
 
 # The box rule (docs/viz.md, "Boxes") on the health tab: over every
 # answer, at every size, at the top of its lists and scrolled, no tile or
 # card sits inside another or overlaps one.
-expect {
-	fails = GateKit.failures(|m| Labels.nested(Health.boxes(m, GateKit.measure)), List.map(Shapes.health_fixtures, |f| { name: f.name, model: f.model }))
-	dbg { at: 1148, fails: List.take_first(fails, 12) }
-	fails == []
-}
+expect GateKit.failures(|m| Labels.nested(Health.boxes(m, GateKit.measure)), List.map(Shapes.health_fixtures, |f| { name: f.name, model: f.model })) == []
 
 # A durability marker doctor could not measure says so and gives doctor's
 # reason, never a drift of 0%.
@@ -1227,11 +1231,7 @@ expect {
 # change and the refusal at every size, Strava reads connected with the
 # credentials stored and not connected without, and the focus row names
 # the selected row and its refusal.
-expect {
-	fails = GateKit.failures(|m| Labels.nested(Settings.boxes(m, GateKit.measure)), List.map(Shapes.settings_fixtures, |f| { name: f.name, model: f.model }))
-	dbg { at: 1224, fails: List.take_first(fails, 12) }
-	fails == []
-}
+expect GateKit.failures(|m| Labels.nested(Settings.boxes(m, GateKit.measure)), List.map(Shapes.settings_fixtures, |f| { name: f.name, model: f.model })) == []
 expect {
 	words = |f| Str.join_with(List.map(Settings.scene(f.model, GateKit.measure), |p| p.item.text), " ")
 	edited = List.keep_if(Shapes.settings_fixtures, |f| Str.starts_with(f.name, "edited settings"))

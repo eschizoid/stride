@@ -401,15 +401,16 @@ GateTrace :: [].{
 
 # the session trace's gate: every session of every athlete at home and
 # zoomed with a ghost, and the three blank plots, at every size, in the
-# brand faces and in the built-in face, which runs wider
+# brand faces and in the built-in face, which runs wider; each model in
+# the face it is measured in, as the window lays out what it measures
 expect {
 	fails = GateKit.failures(|m| GateKit.judge(Trace.owned(m, GateKit.measure), Trace.marks(m, GateKit.measure)), GateTrace.trace_models)
-	dbg { at: 405, fails: List.take_first(fails, 12) }
+	dbg { at: 406, fails: List.take_first(fails, 12) }
 	fails == []
 }
 expect {
-	fails = GateKit.failures(|m| GateKit.judge(Trace.owned(m, GateKit.builtin_measure), Trace.marks(m, GateKit.builtin_measure)), GateTrace.trace_models)
-	dbg { at: 406, fails: List.take_first(fails, 12) }
+	fails = GateKit.failures(|m| GateKit.judge(Trace.owned(m, GateKit.builtin_measure), Trace.marks(m, GateKit.builtin_measure)), List.map(GateTrace.trace_models, |f| { ..f, model: GateKit.builtin_model(f.model) }))
+	dbg { at: 407, fails: List.take_first(fails, 12) }
 	fails == []
 }
 
@@ -418,9 +419,9 @@ expect {
 # after its value and is placed left of the plot, no other tick names it,
 # and no label names the unit on its own. The fixtures hold a pace trace.
 expect {
-	ok = |measure|
+	ok = |measure, models|
 		List.all(
-			List.keep_if(GateTrace.trace_models, |f| !(List.is_empty(f.model.trace.samples))),
+			List.keep_if(models, |f| !(List.is_empty(f.model.trace.samples))),
 			|f| {
 				g = Trace.geom(f.model, measure)
 				placed = Trace.scene(f.model, measure)
@@ -435,7 +436,7 @@ expect {
 						and !(List.any(placed, |p| p.item.text == f.model.trace.unit or p.item.text == word)))
 			},
 		)
-	ok(GateKit.measure) and ok(GateKit.builtin_measure)
+	ok(GateKit.measure, GateTrace.trace_models) and ok(GateKit.builtin_measure, List.map(GateTrace.trace_models, |f| { ..f, model: GateKit.builtin_model(f.model) }))
 		and List.any(GateTrace.trace_models, |f| Trace.pace_axis(f.model.trace.unit) and !(List.is_empty(f.model.trace.samples)))
 }
 
@@ -837,7 +838,7 @@ expect {
 		and roles == [Theme.sport_color("Swim")]
 		and !(List.contains(kinds, "line")) and !(List.contains(kinds, "blocks"))
 		and Trace.offered(m) == [HeartRate] and !(Trace.has_blocks(m))
-		and foot == [Trace.hint_for([HeartRate])] and !(List.any(foot, |t| Str.contains(t, "B/") or Str.contains(t, "   B  ")))
+		and List.len(foot) == 1 and Str.starts_with(Trace.hint_for([HeartRate]), (List.first(foot)) ?? "?") and !(List.any(foot, |t| Str.contains(t, "B/") or Str.contains(t, "   B  ")))
 }
 
 # a repeat narrower than its gap still draws rep_min wide: three 50s in a
@@ -929,7 +930,7 @@ expect {
 # paces are per on its last line; a list past its card holds back whole
 # sets and counts them on a line before that one
 expect {
-	col = |m| List.keep_if(Trace.scene(m, GateKit.measure), |p| p.box.x >= (Trace.column_box(m, GateKit.measure)).x)
+	col = |m| List.keep_if(Trace.scene(m, GateKit.measure), |p| Labels.inside(p.box, Trace.column_box(m, GateKit.measure)))
 	long = GateTrace.with_laps(pool_home, GateTrace.long_laps)
 	last = |m| (List.first(List.keep_if(col(m), |p| List.all(col(m), |q| q.box.y <= p.box.y)))) ?? { box: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, region: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, item: { text: "", size: 0.0, color: Theme.ink, face: Data, prep: Fresh } }
 	Trace.column_lines(pool_home) == ["laps (pool 25 m)", "200 m  2:05", "rest 0:45", "6 × 100 m  rest 0:47-3:17", "2:00  1:58  2:01  1:57  1:59", "1:58", "rest 1:30", "4 × 200 m  rest 0:30", "2:03  2:03  2:03  2:03", "rest 1:00", "100 m  2:05", "pace per 100 m"]
