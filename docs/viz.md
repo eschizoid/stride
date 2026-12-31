@@ -516,35 +516,52 @@ A lift's movement on a 3D body, drawn by the window itself (issue #1204), from t
 (docs/packaging.md). While the open lift has a movement, the lifts page's stage is the movement's (`DemoStage`): the
 picture in a rectangle of its own, the stage card's width inside its rounded corners, from its top edge down to the band
 at the card's foot (328 by 230 on the default window), so however far the body is zoomed it stays inside the card's
-shape,, with no word, number or chip inside it. The body is drawn into a picture of its own on a clear ground, so the
-card's rounded corners show round it, and the camera fits the box the movement sweeps with a twelfth to spare, so the
-body never meets the edge. On a stage whose inside is at least 320 wide the band is three rows 22 tall, 4 apart:
+shape, with no word, number or chip inside it. The body is drawn into a picture of its own on a clear ground, so the
+card's rounded corners show round it, and the camera fits the points the movement reaches with a twelfth to spare, so
+the body never meets the edge. On a stage whose inside is at least 320 wide the band is three rows 22 tall, 4 apart:
 `watch for` at the left with the clock's chips right-aligned beside it, the wrong and right switch while a mistake is
 shown, pause (Lucide's pause while the movement plays and its play while it does not), speed and the body, a switch
 between the woman and the man that the window remembers between launches (`viz_state`); then two rows of the mistakes'
 chips, each its number and its words, flowing from the inside's edge, the shown one filled. Both rows are kept whatever
 the lift, so the body does not jump, and every exercise in the catalogue fits them (GateLifts). On a narrower stage, as
 beside the coach panel, the band is bottom-anchored: `watch for` with a chip of each mistake's number, a line naming the
-mistake shown or under the pointer (the first when neither), and the clock's chips from the inside's edge, wrapping. The
-camera fits into the picture the box the movement sweeps on either body and the machine it stands in, by its tighter
-side, so a barbell lift is as large as a goblet squat. A shown mistake eases the camera to its own guide view, which a
-still window shows settled; while it shows, wrong or right, the body is drawn plain, a faint clay figure, its marked
-region whole in coral for the wrong form and in white for the right one, so W changes only the mark's colour, and the
-muscles' relief returns when the mistake is cleared. The muscles and the lift's strip stand in the numbers card
-(`LiftFacts`). The picture is drawn at the display's own pixels, up to twice across and down, laid into the stage
-smoothed. Every chip has a key, named in the footer: 1, 2 and 3 show a mistake (again, the muscles), W turns its form
-between wrong and right, SPACE pauses, the comma slows the clip to half and a quarter, B swaps the body; a drag over the
-body turns it and the wheel zooms; a chip click does what its key does. A lift the name table joins to no exercise keeps
-the stage for its chart and says so, and a library the window cannot read says why for every lift. `UpdateDemo` steps it
-and asks main.roc for the catalogue and the clip, each read on a task. The window reads the library in place from the
-folder a package's launcher names with `--demo=`, or from `assets/demo/data` under the launch directory in a checkout;
-`--check-demo` reads the catalogue, one clip, its equipment and its skin without drawing, says what it read and ends,
-which packaging runs on each package. The movement plays at 30 frames a second, at the window's full rate only while the
-body turns, zooms or eases to a mistake's view. It rests a minute after the last sign of life on the page, a key, a
-click, the pointer over the stage or a directive the window applied, focused or not, and the pause chip says so;
-minimised or on another tab it stops at once. Only frames at the asked rate, each after another, decide the lighter
-body, and none while a recording paces the window. A still window (`STRIDE_VIZ_STILL`) holds the first pose and waits
-for it before a capture. The modules:
+mistake shown or under the pointer (the first when neither), and the clock's chips standing on the card's foot,
+wrapping; a lift with no mistakes keeps only the rows its clock takes. The camera fits into the picture the points the
+movement reaches over every frame of every form on either body (a sample of the skin, the box round what it holds or
+rides, and the edge of each floor shadow) with the machine it stands in, by its tighter side, so a barbell lift is as
+large as a goblet squat and a lying lift fills the width; the fit holds across the camera's sway, so the frame stays
+still. A shown mistake eases the camera to its own guide view, which a still window shows settled; while it shows, wrong
+or right, the body is drawn plain, a faint clay figure, its marked region whole in coral for the wrong form and in white
+for the right one, so W changes only the mark's colour, and the muscles' relief returns when the mistake is cleared.
+
+The light is worked out per skin point (`DemoPose.light`): a key above the clip's own view and to its left that wraps a
+third of a right angle past a surface's terminator and falls off squared, a weaker fill from the right, the sky, and a
+rim from behind the body as the camera sees it, which brightens each surface as it turns from the camera, so the outline
+stands off the card; the rim follows the camera, at half while a mistake is shown, and the mark keeps most of its colour
+in shade, so it stays the brightest. The body stands on soft shadows at the clip's soft spots on the floor, in the
+window's own ground colour, darkest in the middle and gone at their outer ring. Equipment answers the light by its
+material (`DemoPose.material_of`): bare metal mirrors the room with a sharp highlight, a machine's painted frame has a
+broader one, padding a low sheen and a free weight's rubber none, and every face keeps a share of the light, so no piece
+sinks into the card. While the movement plays with no mistake shown the camera sways slowly about the upright, little
+enough that a back's angle and a squat's depth read the same through it, and eased in; it holds while paused, ends where
+it stands when the athlete turns or zooms the body and waits a minute before it starts again, and a still window's
+frames move no time, so a capture never sways (`DemoView.sway_step`).
+
+The muscles and the lift's strip stand in the numbers card (`LiftFacts`). The picture is drawn at the display's own
+pixels, up to twice across and down, laid into the stage smoothed, so its edges are smoothed whether or not the graphics
+driver grants the window's 4x antialiasing, which reaches only the window itself. Every chip has a key, named in the
+footer: 1, 2 and 3 show a mistake (again, the muscles), W turns its form between wrong and right, SPACE pauses, the
+comma slows the clip to half and a quarter, B swaps the body; a drag over the body turns it and the wheel zooms; a chip
+click does what its key does. A lift the name table joins to no exercise keeps the stage for its chart and says so, and
+a library the window cannot read says why for every lift. `UpdateDemo` steps it and asks main.roc for the catalogue and
+the clip, each read on a task. The window reads the library in place from the folder a package's launcher names with
+`--demo=`, or from `assets/demo/data` under the launch directory in a checkout; `--check-demo` reads the catalogue, one
+clip, its equipment and its skin without drawing, says what it read and ends, which packaging runs on each package. The
+movement plays at 30 frames a second, at the window's full rate only while the body turns, zooms or eases to a mistake's
+view. It rests a minute after the last sign of life on the page, a key, a click, the pointer over the stage or a
+directive the window applied, focused or not, and the pause chip says so; minimised or on another tab it stops at once.
+Only frames at the asked rate, each after another, decide the lighter body, and none while a recording paces the window.
+A still window (`STRIDE_VIZ_STILL`) holds the first pose and waits for it before a capture. The modules:
 
 - `DemoData` reads a body, a clip and a piece of equipment from their bytes. Every way a file can be missing, short or
   wrong is a stated reason (`DemoData.say`), never a crash. A joint's pivot and whether it carries its points in its own
@@ -556,8 +573,8 @@ for it before a capture. The modules:
   thickness), moves the skin on the processor (dual quaternions for the arms, matrices for the rest), and folds the
   light, the muscle colour and a mistake's mark into one tint per skin point. The muscle colour is the catalogue's share
   and enters no number (ADR 0026).
-- `DemoView` frames the clip's view in the stage the page passes, turns and zooms it with the pointer, eases to a
-  mistake's own view, and walks the clip's frames at the speed asked.
+- `DemoView` frames the clip's view in the stage the page passes, turns and zooms it with the pointer, sways it while
+  the movement plays, eases to a mistake's own view, and walks the clip's frames at the speed asked.
 - `DemoDraw` loads a demo on a task and draws it in a picture of its own. At most thirty poses a second: at the window's
   full rate a pose is worked out over two frames, the skin on one and the light and vertices on the next, and at the 30
   a second a playing movement asks, one a frame. Every colour it draws, the figure's tint and light, the floor and the

@@ -350,6 +350,59 @@ expect {
 	GateDemo.near3(e.target, { x: 0, y: 1, z: 1 })
 }
 
+# --- the sway ------------------------------------------------------------------------------
+# a still window's frames move no time, so the sway never starts; a
+# playing movement eases it in, and it stays within its reach
+expect {
+	still = DemoView.sway_step(DemoView.no_sway, { dt: 0, free: Bool.True, touched: Bool.False })
+	var $s = DemoView.no_sway
+	var $most = 0.F32
+	for _ in DemoPose.upto(400) {
+		$s = DemoView.sway_step($s, { dt: 0.1, free: Bool.True, touched: Bool.False })
+		$most = F32.max($most, F32.abs(DemoView.sway_yaw($s)))
+	}
+	still == DemoView.no_sway and DemoView.sway_yaw(still) == 0 and $s.amp == 1 and $most <= DemoView.sway_reach + 0.0001 and $most > DemoView.sway_reach / 2
+}
+
+# paused or with a mistake shown it holds where it is; a turn or a zoom
+# ends it, and it waits a minute before it starts again
+expect {
+	var $s = DemoView.no_sway
+	for _ in DemoPose.upto(50) {
+		$s = DemoView.sway_step($s, { dt: 0.1, free: Bool.True, touched: Bool.False })
+	}
+	moving = $s
+	held = DemoView.sway_step(moving, { dt: 0.1, free: Bool.False, touched: Bool.False })
+	ended = DemoView.sway_step(moving, { dt: 0.1, free: Bool.True, touched: Bool.True })
+	var $w = ended
+	for _ in DemoPose.upto(590) {
+		$w = DemoView.sway_step($w, { dt: 0.1, free: Bool.True, touched: Bool.False })
+	}
+	waited = $w
+	var $a = waited
+	for _ in DemoPose.upto(20) {
+		$a = DemoView.sway_step($a, { dt: 0.1, free: Bool.True, touched: Bool.False })
+	}
+	again = $a
+	held.t == moving.t and held.amp == moving.amp and ended.amp == 0 and DemoView.sway_yaw(ended) == 0 and waited.amp == 0 and again.amp > 0
+}
+
+# the fitted eye frames the points the movement reaches, not the box
+# round them, so a body lying across the floor comes larger; and it
+# keeps its distance through the sway, so the frame stays still
+expect {
+	g = { center: { x: 0, y: 0.2, z: 0 }, from: { x: 0, y: 0.3, z: 1 }, height: 2, width: 2, radius: 0.3 }
+	lying = [{ x: -0.9, y: 0.1, z: -0.3 }, { x: 0.9, y: 0.1, z: 0.3 }, { x: 0, y: 0.3, z: 0 }]
+	corners = [{ x: -0.9, y: 0.1, z: -0.3 }, { x: 0.9, y: 0.1, z: -0.3 }, { x: -0.9, y: 0.1, z: 0.3 }, { x: 0.9, y: 0.1, z: 0.3 }, { x: -0.9, y: 0.3, z: -0.3 }, { x: 0.9, y: 0.3, z: -0.3 }, { x: -0.9, y: 0.3, z: 0.3 }, { x: 0.9, y: 0.3, z: 0.3 }]
+	box = { x: 0, y: 0, w: 400, h: 100 }
+	win = { w: 400, h: 100 }
+	far = |e| DemoPose.length(DemoPose.sub(e.position, e.target))
+	fitted = DemoView.eye_on(g, DemoView.no_turn, 0, box, win, lying, NoBounds)
+	boxed = DemoView.eye_on(g, DemoView.no_turn, 0, box, win, corners, NoBounds)
+	swung = DemoView.eye_on(g, DemoView.no_turn, 0.15, box, win, lying, NoBounds)
+	far(fitted) < far(boxed) and F32.abs(far(swung) - far(fitted)) < 0.0001
+}
+
 # --- the light ---------------------------------------------------------------------------
 # the outline, a surface turned square to the camera, is brighter than the
 # same side turned toward the camera, and only through the rim
