@@ -22,7 +22,8 @@ GateLook :: [].{
 	# - The title row's controls end on the content's right edge, and the
 	#   lead starts on its left edge. A control is known by its kind, the
 	#   end of its mark's key (is_control), so a chart key's swatch or a
-	#   bar above the cards is never taken for one.
+	#   bar above the cards is never taken for one. The day tab and the map
+	#   are held to this rule alone (judge_title).
 	# - Cards side by side share a bottom edge where both end their columns
 	#   or both stand over one card that runs under the pair.
 
@@ -95,9 +96,10 @@ GateLook :: [].{
 	is_box : Labels.Mark -> Bool
 	is_box = |m| is_card(m) or Str.ends_with(m.key, " tile")
 
-	# a mark the athlete works: a segment, a chip, a pill, a field or a switch
+	# a mark the athlete works: a segment, a chip, a pill, a field, a switch
+	# or a button
 	is_control : Labels.Mark -> Bool
-	is_control = |m| List.any([" segment", " chip", " pill", " field", " switch"], |k| Str.ends_with(m.key, k))
+	is_control = |m| List.any([" segment", " chip", " pill", " field", " switch", " button"], |k| Str.ends_with(m.key, k))
 
 	within : Labels.Rect, Labels.Rect -> Bool
 	within = |inner, outer| inner.x >= outer.x - 0.5 and inner.y >= outer.y - 0.5 and right(inner) <= right(outer) + 0.5 and bottom(inner) <= bottom(outer) + 0.5
@@ -122,12 +124,15 @@ GateLook :: [].{
 		band_foot = F32.min(top, Theme.chip_top + 6.0 * (Theme.chip_bottom - Theme.chip_top + Theme.row_gap))
 		up = List.keep_if(marks, |m| is_control(m) and bottom(m.box) <= band_foot + 0.5 and m.box.y >= Theme.chip_top - 0.5)
 		first_control = List.fold(up, 1.0e9, |a, m| F32.min(a, m.box.x))
+		# the texts the row holds: down to a lead line under its lowest control,
+		# so a figure's own text under the row is never read as its lead
+		row_foot = F32.min(band_foot, List.fold(up, Theme.chip_bottom, |a, m| F32.max(a, bottom(m.box))) + Theme.lead_pitch(ww) + Theme.row_gap)
 		# the row ends at its rightmost control, or at a text right of them,
 		# as the trace's session name stands
-		after = List.keep_if(placed, |p| bottom(p.box) <= band_foot + 0.5 and p.box.y >= Theme.chip_top - 8.0 and p.box.x >= first_control - 0.5)
+		after = List.keep_if(placed, |p| bottom(p.box) <= row_foot + 0.5 and p.box.y >= Theme.chip_top - 8.0 and p.box.x >= first_control - 0.5)
 		end = List.fold(after, List.fold(up, 0.0, |a, m| F32.max(a, right(m.box))), |a, p| F32.max(a, right(p.box)))
 		controls_top = List.fold(up, 1.0e9, |a, m| F32.min(a, m.box.y))
-		texts = List.keep_if(placed, |p| bottom(p.box) <= band_foot + 0.5 and p.box.y >= Theme.chip_top - 8.0 and (right(p.box) <= first_control + 0.5 or bottom(p.box) <= controls_top + 0.5))
+		texts = List.keep_if(placed, |p| bottom(p.box) <= row_foot + 0.5 and p.box.y >= Theme.chip_top - 8.0 and (right(p.box) <= first_control + 0.5 or bottom(p.box) <= controls_top + 0.5))
 		lead_x = List.fold(texts, 1.0e9, |a, p| F32.min(a, p.box.x))
 		List.concat(
 			if (List.is_empty(up) or (end - Theme.right_edge(ww)).abs() < 0.5) [] else ["the title row's controls end at ${Db.fmt_i(end)}, not on the content's edge at ${Db.fmt_i(Theme.right_edge(ww))}"],
@@ -164,6 +169,15 @@ GateLook :: [].{
 				),
 			),
 		)
+	}
+
+	# The title row's rule alone, for the views whose switch moved to the
+	# right edge and whose texts the gate holds elsewhere: the day tab, whose
+	# plan carries the coach's own words (GateDays), and the map (GateMap).
+	judge_title : F32, U8, List(Labels.Placed(Scene.Item)), List(Labels.Mark) -> List(Str)
+	judge_title = |ww, view, placed, marks| {
+		boxes = List.keep_if(marks, |m| is_box(m) or m.box.y <= Theme.chip_top + 6.0 * (Theme.chip_bottom - Theme.chip_top + Theme.row_gap))
+		List.map(title_row(ww, placed, boxes), |e| "[view ${U8.to_str(view)}] ${e}")
 	}
 
 	# One fixture's failures, from its scene and its marks as the walk over

@@ -5,6 +5,7 @@ import core.Sports
 import Curve
 import Db
 import GateKit
+import GateLook
 import Glyphs
 import Heat
 import Labels
@@ -850,3 +851,51 @@ expect List.all(
 		uncut(GateKit.measure) and uncut(GateKit.builtin_measure) and !(List.is_empty(Plan.whole_rows(m))) and read
 	},
 )
+
+# Every word the coach wrote for today is reachable beside the panel: with
+# a prescription and a why twice the long ones, and a why of some 1,200
+# characters, each word reads in today's card or on today's row as the
+# list scrolls through it, and the card ends above the list's foot.
+expect {
+	twice = |s| "${s} ${s}"
+	cases = [
+		{ detail: twice(GateDays.long_detail), why: twice(GateDays.long_rationale) },
+		{ detail: GateDays.long_detail, why: Str.join_with(List.repeat(GateDays.long_rationale, 9), " ") },
+	]
+	words = |s| List.keep_if(Str.split_on(s, " "), |w| w != "")
+	List.all(
+		cases,
+		|c| List.all(
+			[{ w: 432.0, h: 566.0 }, { w: 500.0, h: 566.0 }],
+			|sz| {
+				rows = List.map(GateDays.plan_rows(GateKit.first_athlete), |p| if (p.today) { ..p, detail: c.detail, rationale: c.why } else p)
+				m = { ..GateKit.with_plan(GateKit.athlete_model(GateKit.first_athlete, sz), |t| { ..t, rows, wx: GateDays.plan_forecast }), view: 4 }
+				card = Plan.today_card(m)
+				# from the offset that rests the list on today's row, a line at a time
+				start = Plan.off_at((Plan.ladder(m)).heights, Plan.today_index(m))
+				drawn = List.join(
+					List.map_with_index(
+						List.repeat(0, 100),
+						|_, i| {
+							mo = { ..m, plan: { ..m.plan, week_off: start + U64.to_f32(i) * 12.0 } }
+							List.map(Plan.row_texts(mo, GateKit.measure, Plan.whole_rows(mo)), |l| l.item.text)
+						},
+					),
+				)
+				seen = List.join(List.map(List.join([card.dlines, card.rlines, drawn]), words))
+				List.all(List.concat(words(c.detail), words(c.why)), |w| List.contains(seen, w))
+					and (Plan.card_box(m, card.h)).y + card.h <= m.win.h - Plan.list_foot
+			},
+		),
+	)
+}
+
+# The day tab's title row: in every mode at every gated size the switch
+# ends on the content's right edge and the lead starts on its left
+# (GateLook.judge_title).
+expect {
+	title = |scene, marks| |m| GateLook.judge_title(m.win.w, m.view, scene(m, GateKit.measure), marks(m))
+	GateKit.failures(title(Plan.scene, Plan.marks), GateDays.plan_models) == []
+		and GateKit.failures(title(Table.scene, Table.marks), GateDays.table_models) == []
+		and GateKit.failures(title(Heat.scene, |m| Heat.marks(m, GateKit.measure)), GateDays.heat_models) == []
+}
