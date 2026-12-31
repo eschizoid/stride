@@ -616,7 +616,7 @@ Command := [
 		## the coach's picks for an ask, judged before anything is stored, or
 		## with no file the last set read back; the example is empty: a file path is not statically knowable, and `-`
 		## reads stdin, which an unattended caller cannot supply
-		errs(writes("viz picks", [opt_ex("<file|->", "")], "viz_picks.json"), ["bad_picks", "unreadable_file"]),
+		errs(writes("viz picks", [opt_ex("<file|->", "picks.json")], "viz_picks.json"), ["bad_picks", "unreadable_file"]),
 
 		## one directive row, every value checked before the write: a field
 		## outside its vocabulary is bad_directive, a view the window did not
