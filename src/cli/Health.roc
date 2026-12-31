@@ -1498,10 +1498,9 @@ Health :: [].{
 			if c.activities == 0 {
 				"no activities yet"
 			} else if verdict == "sound" {
-				again_said = if (again > 0) "; ${again.to_str()} to be scored again under stride's updated rules" else ""
-				if (c.conf_none == 0 and c.unanalyzed == 0) "${c.activities.to_str()} activities, each dated and scored${again_said}"
-				else if (c.unanalyzed > 0 and c.conf_none <= c.unanalyzed) "${c.activities.to_str()} activities, each dated; ${c.unanalyzed.to_str()} not scored yet, named under SCORING${again_said}"
-				else "${c.activities.to_str()} activities, each dated; ${c.conf_none.to_str()} unscored, named under SCORING${again_said}"
+				if (c.conf_none == 0 and c.unanalyzed == 0) "${c.activities.to_str()} activities, each dated and scored"
+				else if (c.unanalyzed > 0 and c.conf_none <= c.unanalyzed) "${c.activities.to_str()} activities, each dated; ${c.unanalyzed.to_str()} not scored yet, named under SCORING"
+				else "${c.activities.to_str()} activities, each dated; ${c.conf_none.to_str()} unscored, named under SCORING"
 			} else {
 				"${c.activities.to_str()} activities, ${found_count(List.keep_if(found, |f| f.v != "sound"))} to check"
 			}
@@ -2429,12 +2428,12 @@ expect {
 		and items(new_only) == []
 		and (scoring(new_only)).summary == "73 of 90 sessions scored; 17 not scored yet - `stride analyze`"
 		and (scoring(new_only)).state == "check"
-		and (data(old_only)).summary == "90 activities, each dated and scored; 17 to be scored again under stride's updated rules"
+		and (data(old_only)).summary == "90 activities, each dated and scored"
 		and (data(old_only)).state == "sound"
 		and items(old_only) == [{ value: "17 to score again", evidence: "17 sessions keep their load from stride's earlier rules; nothing is lost, and an update scores them again", next: "`stride analyze` scores them again" }]
 		and (scoring(old_only)).summary == "every session has its load; 17 of them from stride's earlier rules until the next update"
 		and (scoring(old_only)).state == "sound"
-		and (data(both)).summary == "90 activities, each dated; 17 not scored yet, named under SCORING; 3 to be scored again under stride's updated rules"
+		and (data(both)).summary == "90 activities, each dated; 17 not scored yet, named under SCORING"
 		and (scoring(both)).summary == "73 of 90 sessions scored; 17 not scored yet - `stride analyze`; 3 from stride's earlier rules until the next update"
 		and items(one_each) == [{ value: "1 to score again", evidence: "1 session keeps its load from stride's earlier rules; nothing is lost, and an update scores it again", next: "`stride analyze` scores it again" }]
 		and (scoring(one_each)).summary == "89 of 90 sessions scored; 1 not scored yet - `stride analyze`; 1 from stride's earlier rules until the next update"
