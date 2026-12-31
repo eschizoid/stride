@@ -828,9 +828,9 @@ expect {
 	coached = { ..m0, coach: { ..m0.coach, on: Bool.True, found: Bool.True, agents: { claude: Bool.True, codex: Bool.False, agy: Bool.False } } }
 	alone = { ..m0, coach: { ..m0.coach, on: Bool.False } }
 	card = |m| Plan.card_cell(m) == Absent(Plan.unreadable_said(m))
-	Plan.unreadable_said(linked) == "could not read the forecast - press U to update"
-		and Plan.unreadable_said(coached) == "could not read the forecast - ask the coach to connect Strava, then press U to update"
-		and Plan.unreadable_said(alone) == "could not read the forecast - in a terminal: stride setup, then press U to update"
+	Plan.unreadable_said(linked) == "could not read the weather forecast - press U to update"
+		and Plan.unreadable_said(coached) == "could not read the weather forecast - ask the coach to connect Strava, then press U to update"
+		and Plan.unreadable_said(alone) == "could not read the weather forecast - in a terminal: stride setup, then press U to update"
 		and Plan.strip_said(linked) == "this week's load is not scored yet - press U to update"
 		and !(Say.names_command(Plan.strip_said(coached))) and Say.names_command(Plan.strip_said(alone))
 		and card(linked) and card(coached) and card(alone)

@@ -1207,3 +1207,13 @@ expect {
 		and List.any(Career.boxes(m), |b| Str.contains(b.key, "sport strip"))
 		and (List.contains(texts, Career.one_month_text) or List.any(texts, |t| Str.starts_with(t, "fastest time")))
 }
+
+# a seeded start's label stands whole or not at all, at every size, the
+# sizes beside the coach panel included: never cut short
+expect {
+	seeded = List.keep_if(GateCareer.career_models, |f| Str.contains(f.name, "career seeded"))
+	labels = |f| List.keep_if(Career.owned(f.model, GateKit.measure), |o| Str.contains(o.key, "fitness starts on"))
+	!(List.is_empty(seeded))
+		and List.all(seeded, |f| List.all(labels(f), |o| Str.contains(o.key, "the history's first four weeks")))
+		and List.any(seeded, |f| !(List.is_empty(labels(f))))
+}

@@ -850,7 +850,7 @@ Plan :: [].{
 	# the forecast view or the clock did not answer: an older database, or a
 	# damaged one, which a sync migrates before it fetches again
 	unreadable_text : Str
-	unreadable_text = "could not read the forecast"
+	unreadable_text = "could not read the weather forecast"
 
 	unreadable_said : Ui.Model -> Str
 	unreadable_said = |model| window_step(model, "${unreadable_text} - press U to update", "${unreadable_text} - ask the coach to connect Strava, then press U to update", "${unreadable_text} - `stride setup`, then press U to update")
