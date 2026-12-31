@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.37.0](https://github.com/eschizoid/stride/compare/v0.36.0...v0.37.0) (2026-12-31)
+
+
+### Features
+
+* stride exercises finds the library's exercises in plain words, and the coach suggests from them ([#1233](https://github.com/eschizoid/stride/issues/1233)) ([bbf3cf5](https://github.com/eschizoid/stride/commit/bbf3cf5badc61e9063aa93b45eac5c87632d2eab))
+* **viz:** the lifts page lines up, with a larger body and one row a fact ([#1227](https://github.com/eschizoid/stride/issues/1227)) ([d9216c1](https://github.com/eschizoid/stride/commit/d9216c173a58f14f02926311711e666c66f25fd9)), refs [#1219](https://github.com/eschizoid/stride/issues/1219)
+* **viz:** the lifts page shows the coach's picks beside yours ([#1235](https://github.com/eschizoid/stride/issues/1235)) ([8a99197](https://github.com/eschizoid/stride/commit/8a991973b16fc4f05ef7f13ab4191ce9c14e2d82))
+
+
+### Bug Fixes
+
+* a logged lift finds its 3D movement under the names classes and gyms use ([#1244](https://github.com/eschizoid/stride/issues/1244)) ([7b3b2b7](https://github.com/eschizoid/stride/commit/7b3b2b7c7ca79ee26f8cb3b60547c94a0a6738a0))
+* a test due, a pace and a session with no load each read as the engine says, on every page ([#1234](https://github.com/eschizoid/stride/issues/1234)) ([5a646cc](https://github.com/eschizoid/stride/commit/5a646cc28ed25cfb4d77ef6b708f581e68c913d5))
+* an ask that says what the athlete can't do is asked back, and load on an unjudged threshold reads medium confidence ([#1245](https://github.com/eschizoid/stride/issues/1245)) ([9d58667](https://github.com/eschizoid/stride/commit/9d58667d75f31e99ca0ce5379a0ee2126e556f0d))
+* an open-water swimmer, a run's missing critical speed and emoji session names read right ([#1221](https://github.com/eschizoid/stride/issues/1221)) ([b4615d7](https://github.com/eschizoid/stride/commit/b4615d79c9938474a817636f3c168d53eaee64e3)), refs [#1219](https://github.com/eschizoid/stride/issues/1219)
+* easy training without heart rate is no longer shown as all hard ([#1225](https://github.com/eschizoid/stride/issues/1225)) ([dbf6acd](https://github.com/eschizoid/stride/commit/dbf6acd9e4ea98d481a1d76d704964a73c482f54)), refs [#1219](https://github.com/eschizoid/stride/issues/1219)
+* the window and the terminal say what they can't tell in plain words ([#1230](https://github.com/eschizoid/stride/issues/1230)) ([39b757d](https://github.com/eschizoid/stride/commit/39b757ddc97079bae81d0dc022006aee5fd70858))
+* **viz:** every mode switch stands on the right, and the plan never cuts the coach's words ([#1241](https://github.com/eschizoid/stride/issues/1241)) ([d0c099c](https://github.com/eschizoid/stride/commit/d0c099c359c2ed8443ca775a995e2fa1d0f8de72))
+* **viz:** every page shares one title row, one footer and one right edge ([#1231](https://github.com/eschizoid/stride/issues/1231)) ([4d206f1](https://github.com/eschizoid/stride/commit/4d206f1be02a542c530032bb431b4d2ac5f30566))
+* **viz:** the plan, weeks, career and map pages read as the final review asks ([#1232](https://github.com/eschizoid/stride/issues/1232)) ([6af995a](https://github.com/eschizoid/stride/commit/6af995a91e1b4b1d26524a5acdc87f04a24445a8))
+* **viz:** the window says the engine's own reasons and words a beginner can act on ([#1223](https://github.com/eschizoid/stride/issues/1223)) ([5bff97e](https://github.com/eschizoid/stride/commit/5bff97e2684ad98493f2b7dbcd01a5cbce6ef4ae)), refs [#1219](https://github.com/eschizoid/stride/issues/1219)
+* **viz:** values keep off the FTP line, set brackets keep their names and no note ends in three dots ([#1240](https://github.com/eschizoid/stride/issues/1240)) ([73f2434](https://github.com/eschizoid/stride/commit/73f2434d385e165009e42d7fbadc5d7231c6b170))
+
 ## [0.36.0](https://github.com/eschizoid/stride/compare/v0.35.0...v0.36.0) (2026-12-26)
 
 
