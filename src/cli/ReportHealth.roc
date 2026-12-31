@@ -898,8 +898,8 @@ ReportHealth :: [].{
 						[
 							"",
 							"  confidence (how measured each load is):",
-							"    high (power, or pace on a run, a row or a swim): ${(conf.hi).to_str()}",
-							"    medium (HR / RPE): ${(conf.med).to_str()}",
+							"    high (power, or pace on a run, a row or a swim, with a proved threshold): ${(conf.hi).to_str()}",
+							"    medium (HR / RPE, or power or pace without a proved threshold): ${(conf.med).to_str()}",
 							"    low (relative effort, your median, scaled heart rate, pace on another sport): ${(conf.lo).to_str()}",
 							"    none (unscored): ${(conf.non).to_str()}",
 							"",

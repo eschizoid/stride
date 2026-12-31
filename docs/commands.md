@@ -346,16 +346,16 @@ records no distance shows none, and a window with no heart-rate stream says what
 
 Each window's `load_coverage` (and `form_coverage_90d`, the 90 days fitness and fatigue are mostly made of) says what
 its load was scored from. `high_pct`, `medium_pct` and `low_pct` share out the load and sum to 100, `known` false when
-the window holds no load: high is power, or pace on a run, a row or a swim, against a threshold the athlete did not
-tell; medium heart rate on an endurance session, a rating, or power or pace scored against a told effort's threshold;
-low relative effort, your median, a lift scored on heart rate (scaled by your ratings or alone), an erg's watts on an
-unverified scale, pace read against the other setting's threshold, or pace on any other sport, whose speed follows the
-ground or the wind as much as the effort. An unscored session carries no load to share out, so the same block counts
-every session and its moving time in seconds (`sessions`, `moving_time`) and each tier's (`high`, `medium`, `low`,
-`unscored`, each `{sessions, moving_time}`, adding up to the totals), with the sessions the fill estimated counted again
-in `estimated`, a part of `low`, as `imputed_sessions` counts them beside `unscored_sessions`. The 28-day block prints
-the load shares on the confidence line and, when a session went unscored, a line with how many sessions and hours carry
-no load.
+the window holds no load: high is power, or pace on a run, a row or a swim, against a threshold neither told nor
+unjudged; medium heart rate on an endurance session, a rating, or power or pace scored against a told or an unjudged
+threshold; low relative effort, your median, a lift scored on heart rate (scaled by your ratings or alone), an erg's
+watts on an unverified scale, pace read against the other setting's threshold, or pace on any other sport, whose speed
+follows the ground or the wind as much as the effort. An unscored session carries no load to share out, so the same
+block counts every session and its moving time in seconds (`sessions`, `moving_time`) and each tier's (`high`, `medium`,
+`low`, `unscored`, each `{sessions, moving_time}`, adding up to the totals), with the sessions the fill estimated
+counted again in `estimated`, a part of `low`, as `imputed_sessions` counts them beside `unscored_sessions`. The 28-day
+block prints the load shares on the confidence line and, when a session went unscored, a line with how many sessions and
+hours carry no load.
 
 ### `stride activities [n] [sport]`
 
@@ -435,27 +435,27 @@ threshold row carries `test_due`, `test_due_code` and `test_due_reason`, whether
 indoor flag, the power-meter flag and the workout type from the activity list, which `--all` fills for history; the
 moving flag, grade and cadence in streams fetched from now on), how each activity was scored and the
 **measured-vs-estimated confidence split** (high is power, or pace on a run, a row or a swim, scored against a threshold
-the athlete did not tell; pace on any other sport is low), coverage: of every session and hour, unscored ones included,
-how many are scored, and the hours in each tier, in all and for each sport family, the most hours first (the JSON's
-`coverage`, `total` and `families`, each with `sessions` and `moving_time` in seconds and `high`, `medium`, `low`,
-`estimated` and `unscored` as `{sessions, moving_time}`, `estimated` a part of `low`; a session not yet analyzed counts
-as unscored here), each sport family's heart-rate, relative-effort and rating load as a share of its power or pace load
-on the sessions scored on power or pace that carry the other signal too, each with its session count and read only from
-10 such sessions or more, or a sentence saying too few sessions carry two signals (the JSON's `rung_ratios`: a ratio is
-the summed load on the other signal over the summed power or pace load of the same sessions, over the whole history; a
-session filled from the athlete's median, `imputed`, carries no signal and is never counted), config gaps (HR zones),
-streams and GPS routes still pending, strength sessions of the last 30 days with no sets yet (by id, so they can be
-imported), the active time anchor, and how close the projection's forecast has been (the check `stride project`
-reports). A weather line names the place, how many forecast days are stored and when they were fetched, or what is
-missing and the command that sets it. For an athlete with a ride on record, a ride FTP line and a ride critical power
-line give the FTP in force and CP and W′ as `tte` fits them today, or why there are none and what would set them (the
-JSON's `ride_cp`, with `fit_status` and `fit_reason` as `power-curve` publishes them, and `sessions`, the rides on
-record); an athlete who never rides gets neither line. A units line names the unit system every human screen reads in
-and what decided it, which the JSON carries as `units` and `units_source` (`config`, `inferred_from_weights` or
-`default`), with `units_default_reason_code` saying why a default holds (no weights, or weights too few or too mixed to
-tell) and `units_unread_config` naming a stored value that reads as neither system. Every gap says what, why, and the
-fix. The payload carries `fitness_start` as `summary` gives it, and the details print where fitness and fatigue started,
-whatever the history's length: seeded and from what, or zero and why.
+neither told nor unjudged; against one of those it is medium, and pace on any other sport is low), coverage: of every
+session and hour, unscored ones included, how many are scored, and the hours in each tier, in all and for each sport
+family, the most hours first (the JSON's `coverage`, `total` and `families`, each with `sessions` and `moving_time` in
+seconds and `high`, `medium`, `low`, `estimated` and `unscored` as `{sessions, moving_time}`, `estimated` a part of
+`low`; a session not yet analyzed counts as unscored here), each sport family's heart-rate, relative-effort and rating
+load as a share of its power or pace load on the sessions scored on power or pace that carry the other signal too, each
+with its session count and read only from 10 such sessions or more, or a sentence saying too few sessions carry two
+signals (the JSON's `rung_ratios`: a ratio is the summed load on the other signal over the summed power or pace load of
+the same sessions, over the whole history; a session filled from the athlete's median, `imputed`, carries no signal and
+is never counted), config gaps (HR zones), streams and GPS routes still pending, strength sessions of the last 30 days
+with no sets yet (by id, so they can be imported), the active time anchor, and how close the projection's forecast has
+been (the check `stride project` reports). A weather line names the place, how many forecast days are stored and when
+they were fetched, or what is missing and the command that sets it. For an athlete with a ride on record, a ride FTP
+line and a ride critical power line give the FTP in force and CP and W′ as `tte` fits them today, or why there are none
+and what would set them (the JSON's `ride_cp`, with `fit_status` and `fit_reason` as `power-curve` publishes them, and
+`sessions`, the rides on record); an athlete who never rides gets neither line. A units line names the unit system every
+human screen reads in and what decided it, which the JSON carries as `units` and `units_source` (`config`,
+`inferred_from_weights` or `default`), with `units_default_reason_code` saying why a default holds (no weights, or
+weights too few or too mixed to tell) and `units_unread_config` naming a stored value that reads as neither system.
+Every gap says what, why, and the fix. The payload carries `fitness_start` as `summary` gives it, and the details print
+where fitness and fatigue started, whatever the history's length: seeded and from what, or zero and why.
 
 ### `stride zones`
 
