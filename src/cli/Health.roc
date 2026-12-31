@@ -329,15 +329,15 @@ Health :: [].{
 	told_how : Str, Str, Str -> Str
 	told_how = |signal, population, setting|
 		if signal == "power" and population == "Ride" {
-			"`stride tell ride 20min/210W`"
+			"${Say.own_numbers}`stride tell ride 20min/210W`"
 		} else if signal == "power" and population == "Rowing" {
-			"`stride tell row 5000m/21:40`"
+			"${Say.own_numbers}`stride tell row 5000m/21:40`"
 		} else if signal == "pace" and population == "Run" and setting == "outdoor" {
-			"`stride tell run 5k/25:00`"
+			"${Say.own_numbers}`stride tell run 5k/25:00`"
 		} else if signal == "pace" and population == "Swim" and setting == "open water" {
-			"`stride tell swim 400m/8:10,200m/3:50 --open-water`"
+			"${Say.own_numbers}`stride tell swim 400m/8:10,200m/3:50 --open-water`"
 		} else if signal == "pace" and population == "Swim" {
-			"`stride tell swim 400m/8:10,200m/3:50`"
+			"${Say.own_numbers}`stride tell swim 400m/8:10,200m/3:50`"
 		} else {
 			""
 		}
@@ -686,7 +686,7 @@ Health :: [].{
 		} else if r.source == Scoring.self_reported_source {
 			"from what you told stride: ${r.told_effort} on ${r.told_date}, through ${r.told_relation}; a hard session heart rate judges, a marked test or a best above it replaces it"
 		} else if r.source == Scoring.unjudged_source {
-			"from your best 20 minutes in ${window_days.to_str()} days, ${value_text(units, r.signal, Sports.population_family(r.sport), r.best)}, on ${Say.sessions_of(Sports.population_family(Sports.canonical(r.sport)))} with no heart rate"
+			"from your best 20 minutes in ${window_days.to_str()} days, ${value_text(units, r.signal, Sports.population_family(r.sport), r.best)}, on ${Say.sessions_of(Sports.population_family(Sports.canonical(r.sport)))} with too little heart rate to judge them"
 		} else if is_css(r.signal, Sports.population_family(r.sport)) {
 			t400 = Fmt.mmss(r.pair_400_s.round_to_i64_try().ok_or(0))
 			t200 = Fmt.mmss(r.pair_200_s.round_to_i64_try().ok_or(0))
@@ -1629,7 +1629,7 @@ Health :: [].{
 		unscored = List.map(unscored_items(c.unscored), |i| { v: "check", i })
 		checks = [
 			if (c.strength_unrated > 0) Ok({ v: "check", i: item("ratings", "${c.strength_unrated.to_str()} unrated", ratings_evidence(c), Say.rate_step(c.strength_unrated > 1)) }) else Err({}),
-			if (c.hr_missing_streak >= 3) Ok({ v: "check", i: item("heart rate", "none in the last ${c.hr_missing_streak.to_str()}", "no heart rate in your last ${c.hr_missing_streak.to_str()} endurance sessions", "a strap or a watch's heart rate fills it again") }) else Err({}),
+			if (c.hr_missing_streak >= 3) Ok({ v: "check", i: item("heart rate", "none in the last ${c.hr_missing_streak.to_str()}", "no usable heart rate in your last ${c.hr_missing_streak.to_str()} endurance sessions", "a strap or a watch's heart rate fills it again") }) else Err({}),
 			# an estimate is labelled, not a fault: it leaves the verdict alone
 			imputed_item(c.imputed).map_ok(|i| { v: "sound", i }).map_err(|_| {}),
 			# which split a set-less Workout is in is the athlete's call: it
@@ -1987,8 +1987,8 @@ expect {
 	swim = row("Swim", "open water", "pace", { ..gone, efforts_400: 0, efforts_200: 0 })
 	ride.reason_code == "export_only"
 		and ride.reason == "26 cycling sessions in 60 days hold no 20-minute best: a Strava export carries no second-by-second data, and no Strava account is connected to fetch it"
-		and ride.next == "a recent race or best time told to stride (`stride tell ride 20min/210W`) sets the threshold your plan's targets are read against; the sessions score from their heart rate or a rating (`stride rate <id> <1-10>`)"
-		and run.next == "a recent race or best time told to stride (`stride tell run 5k/25:00`) sets the threshold your plan's targets are read against; the sessions score from their heart rate or a rating (`stride rate <id> <1-10>`)"
+		and ride.next == "a recent race or best time told to stride (with your own numbers: `stride tell ride 20min/210W`) sets the threshold your plan's targets are read against; the sessions score from their heart rate or a rating (`stride rate <id> <1-10>`)"
+		and run.next == "a recent race or best time told to stride (with your own numbers: `stride tell run 5k/25:00`) sets the threshold your plan's targets are read against; the sessions score from their heart rate or a rating (`stride rate <id> <1-10>`)"
 		and trail.next == "the sessions score from their heart rate or a rating (`stride rate <id> <1-10>`)"
 		and swim.reason_code == "export_only"
 		and swim.reason == "26 open water swimming sessions in 60 days hold no 400 m or 200 m effort: a Strava export carries no second-by-second data, and no Strava account is connected to fetch it"
@@ -2160,7 +2160,7 @@ expect {
 	water = Health.with_told(Health.row(Metric, { sport: "RowingOnWater", setting: "", signal: "power", value: 150.0, test: t0, expired: { kind: "", date: "" } }, { ..w0, judged: 0 }), no_told, Bool.True)
 	area = Health.thresholds_area(Metric, [erg], [], [])
 	erg.source == "unjudged"
-		and Health.set_line(Metric, erg) == "from your best 20 minutes in 60 days, 108 W, on rowing sessions with no heart rate"
+		and Health.set_line(Metric, erg) == "from your best 20 minutes in 60 days, 108 W, on rowing sessions with too little heart rate to judge them"
 		and erg.next == "a heart-rate strap on one hard session, or a 20-minute test, recent race or best time told to stride (${Health.told_how("power", "Rowing", "")}), settles it"
 		and told.source == "self_reported"
 		and water.source == "unjudged" and !(Str.contains(water.next, "told to stride"))

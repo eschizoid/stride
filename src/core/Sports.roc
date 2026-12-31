@@ -507,7 +507,7 @@ Sports :: [].{
 	tell_effort_how : Str -> Str
 	tell_effort_how = |sport| {
 		effort = if (sport == "run") "5k/25:00" else if (sport == "ride") "20min/210W" else if (sport == "row") "5000m/21:40" else if (sport == "swim") "400m/8:10,200m/3:50" else "<effort>"
-		"Tell stride one recent race or best time for each sport you train, and it scores your sessions from today - `stride tell ${sport} ${effort}`"
+		"Tell stride one recent race or best time for each sport you train, and it scores your sessions from today - ${if (effort == "<effort>") "" else "with your own numbers: "}`stride tell ${sport} ${effort}`"
 	}
 
 	# The same step in the coach's words, which the window shows beside a
@@ -515,7 +515,7 @@ Sports :: [].{
 	tell_effort_coach : Str
 	tell_effort_coach = "Tell the coach one recent race or best time for each sport you train, and stride scores your sessions from today."
 
-	expect tell_effort_how("<sport>") == "Tell stride one recent race or best time for each sport you train, and it scores your sessions from today - `stride tell <sport> <effort>`" and Str.contains(tell_effort_how("run"), "`stride tell run 5k/25:00`")
+	expect tell_effort_how("<sport>") == "Tell stride one recent race or best time for each sport you train, and it scores your sessions from today - `stride tell <sport> <effort>`" and Str.contains(tell_effort_how("run"), "with your own numbers: `stride tell run 5k/25:00`")
 
 	# The sports a told effort could set a threshold for, by the word
 	# `stride tell` takes (run, ride, row on an erg, swim), that the

@@ -2104,8 +2104,8 @@ expect {
 	note = Curve.note_of("Ride", Metric, 90, info, ride_bests)
 	Curve.threshold("Ride", Metric, info) == Ok({ v: 114, label: "FTP 114 W, not confirmed", told: Bool.False })
 		and note.status == "FTP 114 W, not confirmed"
-		and List.first(note.bullets) == Ok("With no heart rate, stride can't tell whether those rides were hard, so it may come from easy rides.")
-		and List.take_first((Curve.note_of("Ride", Metric, 90, { ..info, told_words: ["from your best 20 minutes in 60 days, 120 W, on rides with no heart rate", "a heart-rate strap on one hard session settles it"] }, ride_bests)).bullets, 2) == ["From your best 20 minutes in 60 days, 120 W, on rides with no heart rate.", "A heart-rate strap on one hard session settles it."]
+		and List.first(note.bullets) == Ok("With too little heart rate on those rides, stride can't tell whether they were hard, so it may come from easy rides.")
+		and List.take_first((Curve.note_of("Ride", Metric, 90, { ..info, told_words: ["from your best 20 minutes in 60 days, 120 W, on rides with too little heart rate to judge them", "a heart-rate strap on one hard session settles it"] }, ride_bests)).bullets, 2) == ["From your best 20 minutes in 60 days, 120 W, on rides with too little heart rate to judge them.", "A heart-rate strap on one hard session settles it."]
 }
 
 # the note under the table: the threshold's verdict as its status, then
