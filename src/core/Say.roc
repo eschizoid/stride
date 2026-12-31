@@ -96,14 +96,20 @@ Say :: [].{
 	}
 
 	# The steps a terminal reads as their command and what it does: the
-	# analyze that scores sessions never scored, as the command alone, and
-	# the setup that proposes zones.
+	# analyze that scores sessions never scored, as the command alone, the
+	# setup that proposes zones, and of the two heart rates that set them
+	# where no Strava account proposes them, the maximum alone, which fits a
+	# card; `stride doctor` in a terminal names both.
 	terminal_steps : List({ terminal : Str, plain : Str })
 	terminal_steps = [
 		{ terminal: " not scored yet - `stride analyze` scores them", plain: " not scored yet - `stride analyze`" },
 		{ terminal: " not scored yet - `stride analyze` scores it", plain: " not scored yet - `stride analyze`" },
 		{ terminal: "run `stride setup`, which proposes them from your activities' heart rates", plain: "`stride setup` proposes them from your activities' heart rates" },
+		{ terminal: zones_remedy, plain: "`stride setup max_hr=<bpm>` sets them from your maximum heart rate" },
 	]
+
+	expect step(Bool.False, "your heart-rate zones are not set - ${zones_remedy}") == "your heart-rate zones are not set - in a terminal: stride setup max_hr=<bpm> sets them from your maximum heart rate"
+		and step(Bool.True, zones_remedy) == "tell the coach your maximum heart rate, or your average over an all-out 30 to 60 minute effort, and all four bounds follow"
 
 	expect step(Bool.False, "one 20-minute effort sets it, or a marked test: `stride mark <id> ftp20`") == "one 20-minute effort sets it, or a 20-minute test you mark - in a terminal: stride mark <id> ftp20"
 

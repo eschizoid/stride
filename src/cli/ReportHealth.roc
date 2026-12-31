@@ -515,19 +515,19 @@ ReportHealth :: [].{
 		# encoder would emit the STRING "False". The Err arms carry the inspected error —
 		# a transient SQLITE_BUSY reported as "could not be computed" is the worst
 		# diagnosis a diagnostic can give.
-		awaiting : { count : U64, known : Bool, problem : Str }
+		awaiting : { count : U64, known : Bool, problem : Str, unset : Bool }
 		awaiting =
 			match Analyze.load_zone_config!(path) {
-				Err(MissingConfig) => { count: 0, known: False, problem: Output.zones_unset_for(by_setup) }
-				Err(UnreadableConfig(key, raw)) => { count: 0, known: False, problem: Output.unreadable_config_msg(key, raw) }
-				Err(SqliteErr(code, msg)) => { count: 0, known: False, problem: "the database refused the zone-config read (${Str.inspect(code)}): ${msg}" }
-				Err(_) => { count: 0, known: False, problem: "the zone config could not be read" }
+				Err(MissingConfig) => { count: 0, known: False, problem: Output.zones_unset_for(by_setup), unset: True }
+				Err(UnreadableConfig(key, raw)) => { count: 0, known: False, problem: Output.unreadable_config_msg(key, raw), unset: False }
+				Err(SqliteErr(code, msg)) => { count: 0, known: False, problem: "the database refused the zone-config read (${Str.inspect(code)}): ${msg}", unset: False }
+				Err(_) => { count: 0, known: False, problem: "the zone config could not be read", unset: False }
 				Ok(zb) =>
 					match Analyze.pending_metrics_count!(path, zb) {
-						Ok(n) => { count: n, known: True, problem: "" }
-						Err(UnreadableConfig(key, raw)) => { count: 0, known: False, problem: Output.unreadable_config_msg(key, raw) }
-						Err(SqliteErr(code, msg)) => { count: 0, known: False, problem: "the database refused the pending-metrics count (${Str.inspect(code)}): ${msg}" }
-						Err(_) => { count: 0, known: False, problem: "the pending-metrics count could not be computed" }
+						Ok(n) => { count: n, known: True, problem: "", unset: False }
+						Err(UnreadableConfig(key, raw)) => { count: 0, known: False, problem: Output.unreadable_config_msg(key, raw), unset: False }
+						Err(SqliteErr(code, msg)) => { count: 0, known: False, problem: "the database refused the pending-metrics count (${Str.inspect(code)}): ${msg}", unset: False }
+						Err(_) => { count: 0, known: False, problem: "the pending-metrics count could not be computed", unset: False }
 					}
 			}
 		# how close the projection's forecast has been (ADR 0022); a check
@@ -633,6 +633,7 @@ ReportHealth :: [].{
 			awaiting: (awaiting.count).to_i64_wrap(),
 			awaiting_known: awaiting.known,
 			config_error: awaiting.problem,
+			zones_unset: awaiting.unset,
 			undateable: cov.undateable,
 			unrankable: cov.unrankable,
 			time_ok,
@@ -667,7 +668,7 @@ ReportHealth :: [].{
 				Health.scoring_area(counts),
 				Health.sync_area(counts),
 				Health.thresholds_area(units, rows_in(units), unthresholded, told_items),
-				Health.zones_area(marks.zone_check, by_setup),
+				Health.zones_area(marks.zone_check, by_setup, Health.config_unreadable(counts)),
 				Health.easy_area(marks.efficiency, marks.durability, marks.work_share),
 			]
 		areas = areas_in(Metric)

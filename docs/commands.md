@@ -381,11 +381,12 @@ to what fixes or sets it: DATA (whether every activity is dated and scored; sess
 because something they were scored with changed: a threshold, the zones, the recording or its rating, or stride itself
 after an update, keep their load, a note with what scores them again rather than a fault, `stride analyze`, which the
 window says as its U only while a Strava account is connected, since `stride sync` refuses without one; a config analyze
-cannot read, as an item with what is wrong and the command that fixes it as its step; and sessions never scored are
-named under SCORING), SCORING (how many sessions and hours of the history are scored, unless every session is, with the
-sessions never scored and what scores them, `stride analyze`, or DATA's config item while the config cannot be read and
-analyze refuses, which marks the area for attention, and how many sessions wait to be scored again; one item per reason
-sessions are unscored, valued in sessions and hours, its `reason_code` the `unscored_reason_code` `activity` gives,
+cannot read, as an item with what is wrong and the command that fixes it as its step, while zones not set at all are
+named under ZONES alone; and sessions never scored are named under SCORING), SCORING (how many sessions and hours of the
+history are scored, unless every session is, with the sessions never scored and what scores them, `stride analyze`, or,
+while analyze refuses, the zones under ZONES when none is set and DATA's config item when the config cannot be read,
+which marks the area for attention, and how many sessions wait to be scored again; one item per reason sessions are
+unscored, valued in sessions and hours, its `reason_code` the `unscored_reason_code` `activity` gives,
 `too_few_measured` among them for a session, a swim or a run with no threshold pace included, whose 90 days before it
 hold fewer than 5 measured sessions of its sport to fill its load from; an `estimated` item, `reason_code` `imputed`,
 counting the sessions the fill scored at your median for their sport, with what scores one from the session itself; and
@@ -414,21 +415,22 @@ runs in the 90 days before each to fill from, are counted as `runs_without_thres
 `best_span_s` is the moving seconds its highest best covers, more than 1200 for a pace best read between a sparse
 recording's samples), ZONES (the highest heart rate you have recorded against the maximum your zones imply, and where
 the zones came from: a test, a setting, one heart rate at setup, or Tanaka's age formula, 208 - 0.7 x age, from config
-`age`) and EASY WORK (for an athlete who began the 90 days with no threshold, the share of each session spent working,
-the earlier half against the later, or why it is not known and, in `markers.work_share.next`, the sessions that would
-measure it; power or speed per heartbeat on steady sessions over 90 days, and heart-rate drift on the longest steady
-session whose second half held its first half's output within 5%, both read after the session's first 10 minutes, its
-warm-up, since drift read across a change of output or a rising heart rate measures that change; with none, the reason
-each is absent as a `reason_code`, which when no ride, run, row or swim carries heart rate and power or speed names what
-the steady sessions do carry: `sport_not_read` for walks and hikes, which neither marker reads because a walk's cost a
-metre follows its pace and grade more than fitness, `no_output` for sessions with heart rate and no power or speed,
-`no_hr`, `no_sessions`, or `split_unjudged` when the window's sessions of 20 minutes or more were all split against a
-threshold heart rate judged none of the bests behind, so whether any was steady is not known), then one verdict
-sentence, which names how many sessions wait to be scored again and what scores them while any do, as every session does
-after an update that changes how stride scores; `--json` carries them as `areas`, each with its `state`, and `verdict`,
-with the rows and markers behind them as `thresholds` and `markers`, which `summary` carries too; each threshold row
-carries `test_due`, `test_due_code` and `test_due_reason`, whether a new test is due for it over the last 90 days and
-why, the answer `power-curve` and `pace-curve` give for their sport. The details below them are: Coverage
+`age`; zones the config holds and analyze cannot read are said as unreadable, `reason_code` `zones_unreadable`, pointing
+at DATA's config item) and EASY WORK (for an athlete who began the 90 days with no threshold, the share of each session
+spent working, the earlier half against the later, or why it is not known and, in `markers.work_share.next`, the
+sessions that would measure it; power or speed per heartbeat on steady sessions over 90 days, and heart-rate drift on
+the longest steady session whose second half held its first half's output within 5%, both read after the session's first
+10 minutes, its warm-up, since drift read across a change of output or a rising heart rate measures that change; with
+none, the reason each is absent as a `reason_code`, which when no ride, run, row or swim carries heart rate and power or
+speed names what the steady sessions do carry: `sport_not_read` for walks and hikes, which neither marker reads because
+a walk's cost a metre follows its pace and grade more than fitness, `no_output` for sessions with heart rate and no
+power or speed, `no_hr`, `no_sessions`, or `split_unjudged` when the window's sessions of 20 minutes or more were all
+split against a threshold heart rate judged none of the bests behind, so whether any was steady is not known), then one
+verdict sentence, which names how many sessions wait to be scored again and what scores them while any do, as every
+session does after an update that changes how stride scores; `--json` carries them as `areas`, each with its `state`,
+and `verdict`, with the rows and markers behind them as `thresholds` and `markers`, which `summary` carries too; each
+threshold row carries `test_due`, `test_due_code` and `test_due_reason`, whether a new test is due for it over the last
+90 days and why, the answer `power-curve` and `pace-curve` give for their sport. The details below them are: Coverage
 (HR/power/streams/ratings), how many activities carry each Strava field sync stores for scoring fixes still to come (the
 indoor flag, the power-meter flag and the workout type from the activity list, which `--all` fills for history; the
 moving flag, grade and cadence in streams fetched from now on), how each activity was scored and the

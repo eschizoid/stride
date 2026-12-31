@@ -1097,7 +1097,7 @@ Health :: [].{
 	work_share_line = |w|
 		if w.known {
 			whole = |p| p.round_to_i64_try().ok_or(0).to_str()
-			"${w.verb} ${whole(w.late_pct)}% of each ${w.name} session, from ${whole(w.early_pct)}% in ${month_name(w.since)}; longest continuous ${Fmt.mmss(w.late_longest_s)}, from ${Fmt.mmss(w.early_longest_s)}"
+			"${w.verb} ${whole(w.late_pct)}% of each ${w.name} session, from ${whole(w.early_pct)}% in ${Dates.month_name(w.since)}; longest continuous ${Fmt.mmss(w.late_longest_s)}, from ${Fmt.mmss(w.early_longest_s)}"
 		} else {
 			""
 		}
@@ -1111,7 +1111,7 @@ Health :: [].{
 	efficiency_line = |e|
 		if e.known {
 			per = if (e.lens == "power") "power" else "speed"
-			"${signed_pct(e.delta_pct)} ${per} per heartbeat on steady ${e.name} since ${month_name(e.since)}"
+			"${signed_pct(e.delta_pct)} ${per} per heartbeat on steady ${e.name} since ${Dates.month_name(e.since)}"
 		} else {
 			""
 		}
@@ -1121,30 +1121,6 @@ Health :: [].{
 		n = (p).round_to_i64_try().ok_or(0)
 		"${if (n > 0) "+" else ""}${n.to_str()}%"
 	}
-
-	# a YYYY-MM-DD date's month in words
-	month_name : Str -> Str
-	month_name = |d|
-		match Str.split_on(d, "-") {
-			[_, m, ..] =>
-				match m {
-					"01" => "January"
-					"02" => "February"
-					"03" => "March"
-					"04" => "April"
-					"05" => "May"
-					"06" => "June"
-					"07" => "July"
-					"08" => "August"
-					"09" => "September"
-					"10" => "October"
-					"11" => "November"
-					"12" => "December"
-					_ => d
-				}
-
-			_ => d
-		}
 
 	# Heart-rate drift on the longest steady session of the window that held
 	# its output. Under five percent is Friel's mark of an established aerobic
@@ -1437,13 +1413,17 @@ Health :: [].{
 	# type, each with its moving time in seconds; `coverage` counts every
 	# session of the history and its moving time by confidence tier, the
 	# unscored ones included (Scoring.tally); `connected` whether a Strava
-	# account is connected to fetch what is pending (Db.strava_connected!).
+	# account is connected to fetch what is pending (Db.strava_connected!);
+	# `zones_unset` whether the zone config holds no zone at all, which ZONES
+	# names with the step that sets them, while `config_error` says why
+	# analyze cannot read the config.
 	Counts : {
 		activities : I64,
 		unanalyzed : I64,
 		awaiting : I64,
 		awaiting_known : Bool,
 		config_error : Str,
+		zones_unset : Bool,
 		undateable : I64,
 		unrankable : I64,
 		time_ok : Bool,
@@ -1486,7 +1466,7 @@ Health :: [].{
 		checks = [
 			if (c.activities == 0) Ok({ v: "check", i: item("activities", "none", "no activity is stored yet", "`stride sync` fetches them from Strava") }) else Err({}),
 			if (c.undateable + c.unrankable > 0) Ok({ v: "problem", i: item("dates", "${(c.undateable + c.unrankable).to_str()} unreadable", "activities whose date or clock cannot be read are left out of every window", "`stride activities` lists them first; `stride sync --all` replaces each one Strava still lists") }) else Err({}),
-			if (!c.awaiting_known) Ok({ v: "problem", i: config_item(c.config_error) }) else Err({}),
+			if (config_unreadable(c)) Ok({ v: "problem", i: config_item(c.config_error) }) else Err({}),
 			if (again > 0) Ok({ v: "sound", i: item("scoring", "${again.to_str()} to score again", again_words(again), again_step(c, again)) }) else Err({}),
 			if (!c.time_ok) Ok({ v: "check", i: item("time", "unreadable", "the configured timezone or offset cannot be read, so today may be the wrong day", "`stride doctor` details below name the fix") }) else Err({}),
 			if (c.strength_without_sets > 0) Ok({ v: "check", i: item("lifting", "${c.strength_without_sets.to_str()} without sets", "recent strength sessions with no sets, so their tonnage is missing", "paste the share summary into the description, or `stride strength import` the log") }) else Err({}),
@@ -1519,6 +1499,12 @@ Health :: [].{
 	# "fix it with" command said as the command that fixes it so the window
 	# reads it whole beside a coach and without one; a message with no fix
 	# is the evidence whole
+	# A config analyze cannot read, though it holds zones: DATA names it with
+	# its fix, and ZONES points there. Zones that are not set at all are
+	# ZONES' own, with the step that sets them.
+	config_unreadable : Counts -> Bool
+	config_unreadable = |c| !c.awaiting_known and !c.zones_unset
+
 	config_item : Str -> Item
 	config_item = |error|
 		match Str.split_first(error, " — ") {
@@ -1690,15 +1676,16 @@ Health :: [].{
 		found = List.concat(unscored, List.keep_oks(checks, |x| x))
 		# the sessions and hours scored, of every session the history holds:
 		# one never scored is unscored here, and the summary names it with the
-		# step that scores it, or, while the config cannot be read and analyze
-		# refuses, with DATA's config item that names the fix; one waiting to
-		# be scored again keeps its load, counts as scored, and the summary
-		# says how many wait, as DATA does
+		# step that scores it, or, while analyze refuses, with what it waits
+		# for: the zones ZONES names when none is set, else DATA's config
+		# item that names the fix; one waiting to be scored again keeps its
+		# load, counts as scored, and the summary says how many wait, as DATA
+		# does
 		cov = c.coverage
 		scored = cov.sessions - cov.unscored.sessions
 		again = rescored(c)
 		new = c.unanalyzed
-		new_step = if (c.awaiting_known) "`stride analyze` scores ${plural(new, "it", "them")}" else "the config under DATA needs fixing first"
+		new_step = if (c.awaiting_known) "`stride analyze` scores ${plural(new, "it", "them")}" else if (c.zones_unset) "the zones under ZONES need setting first" else "the config under DATA needs fixing first"
 		new_said = if (new > 0) "; ${new.to_str()} not scored yet - ${new_step}" else ""
 		again_said = if (again > 0) "; ${again.to_str()} ${plural(again, "waits", "wait")} to be scored again" else ""
 		summary =
@@ -1791,8 +1778,12 @@ Health :: [].{
 	dedup : List(Str) -> List(Str)
 	dedup = |xs| List.fold(xs, [], |acc, x| if (List.contains(acc, x)) acc else List.append(acc, x))
 
-	zones_area : ZoneCheck, Bool -> Area
-	zones_area = |z, by_setup| {
+	# ZONES: where the zones came from and the check, or, with none read,
+	# the step that sets them; zones the config holds but analyze cannot
+	# read (`unreadable`, config_unreadable) are a problem DATA's config
+	# item fixes, so ZONES points there and names no step of its own.
+	zones_area : ZoneCheck, Bool, Bool -> Area
+	zones_area = |z, by_setup, unreadable| if (!z.known and unreadable) zones_unreadable_area(z) else {
 		verdict =
 			match z.finding {
 				"no_zones" => "problem"
@@ -1805,6 +1796,13 @@ Health :: [].{
 		tanaka = tanaka_line(z)
 		extra = if (Str.is_empty(tanaka)) [] else [item("age formula", "${z.tanaka_max.to_str()} bpm", tanaka, "")]
 		{ area: "ZONES", state: verdict, summary: head, items: List.concat([main], extra) }
+	}
+
+	zones_unreadable_area : ZoneCheck -> Area
+	zones_unreadable_area = |z| {
+		words = "your heart-rate zones can't be read"
+		main = { label: "zone check", value: if (z.recorded_known) "${z.recorded_max.to_str()} bpm" else "-", evidence: words, next: "", reason_code: "zones_unreadable" }
+		{ area: "ZONES", state: "problem", summary: "${words} - see the config item under DATA", items: [main] }
 	}
 
 	easy_area : Efficiency, Durability, WorkShare -> Area
@@ -1867,7 +1865,7 @@ Health :: [].{
 	}
 
 	efficiency_line_short : Efficiency -> Str
-	efficiency_line_short = |e| "${signed_pct(e.delta_pct)} ${if (e.lens == "power") "power" else "speed"} per heartbeat since ${month_name(e.since)}"
+	efficiency_line_short = |e| "${signed_pct(e.delta_pct)} ${if (e.lens == "power") "power" else "speed"} per heartbeat since ${Dates.month_name(e.since)}"
 }
 
 # ── the reasons, one per count shape ───────────────────────────────────
@@ -2324,14 +2322,14 @@ expect {
 		and (Health.zone_check({ bounds: [], basis: "missing", maxima: [], sessions_in_z4: 0, age: 0 })).finding == "no_zones"
 		and Health.zone_sentence(never) == "your highest recorded is 142 bpm, under zone 4: no session in 90 days reached it, which an athlete who has not trained hard also shows"
 		and Health.zone_sentence(above) == "your heart rate has reached 190 bpm, above the 180 bpm maximum your zones were built from"
-		and (Health.zones_area(never, Bool.True)).summary == "from Tanaka's age formula: 208 - 0.7 x 40, your age, = 180 bpm; zone 4 starts at 153 bpm"
-		and (Health.zones_area(never, Bool.True)).state == "sound" and Health.zone_next(never, Bool.True) == ""
-		and (Health.zones_area(fits, Bool.True)).state == "sound"
+		and (Health.zones_area(never, Bool.True, Bool.False)).summary == "from Tanaka's age formula: 208 - 0.7 x 40, your age, = 180 bpm; zone 4 starts at 153 bpm"
+		and (Health.zones_area(never, Bool.True, Bool.False)).state == "sound" and Health.zone_next(never, Bool.True) == ""
+		and (Health.zones_area(fits, Bool.True, Bool.False)).state == "sound"
 }
 
 # ── the areas and the sentence over them ───────────────────────────────
 counts0 : Health.Counts
-counts0 = { activities: 512, unanalyzed: 0, awaiting: 0, awaiting_known: Bool.True, config_error: "", undateable: 0, unrankable: 0, time_ok: Bool.True, in_utc: Bool.False, strength_without_sets: 0, strength_unread_lines: 0, strength_unrated: 0, strength_calibrated: 0, strength_hr_alone: 0, workouts_setless: 0, workouts_lifting: 0, rated: 40, conf_high: 10, conf_medium: 400, conf_low: 2, conf_none: 0, unscored: [], imputed: [], coverage: { ..Scoring.no_tally, sessions: 512, moving_time: 512 * 3600 }, hr_missing_streak: 0, pending_streams: 0, pending_routes: 0, pending_laps: 0, capped: 0, connected: Bool.True }
+counts0 = { activities: 512, unanalyzed: 0, awaiting: 0, awaiting_known: Bool.True, config_error: "", zones_unset: Bool.False, undateable: 0, unrankable: 0, time_ok: Bool.True, in_utc: Bool.False, strength_without_sets: 0, strength_unread_lines: 0, strength_unrated: 0, strength_calibrated: 0, strength_hr_alone: 0, workouts_setless: 0, workouts_lifting: 0, rated: 40, conf_high: 10, conf_medium: 400, conf_low: 2, conf_none: 0, unscored: [], imputed: [], coverage: { ..Scoring.no_tally, sessions: 512, moving_time: 512 * 3600 }, hr_missing_streak: 0, pending_streams: 0, pending_routes: 0, pending_laps: 0, capped: 0, connected: Bool.True }
 
 expect (Health.data_area(counts0)).summary == "512 activities, each dated and scored" and (Health.data_area(counts0)).state == "sound"
 expect (Health.data_area({ ..counts0, undateable: 1 })).state == "problem"
@@ -2404,14 +2402,16 @@ expect {
 # DATA's config item rather than analyze for the sessions never scored,
 # and no count waits to be scored again while `awaiting` is unknown. The
 # config item says what is wrong, and its fix as the step, which reads
-# whole beside a coach and without one.
+# whole beside a coach and without one. Zones not set at all are ZONES'
+# alone: DATA holds no config item for them and stays sound, and SCORING
+# names the zones.
 expect {
 	tally = { ..Scoring.no_tally, sessions: 90, moving_time: 90 * 3600, unscored: { sessions: 17, moving_time: 17 * 3600 } }
 	broken = { ..counts0, activities: 90, unanalyzed: 17, awaiting: 0, awaiting_known: Bool.False, config_error: "hr_z1_max is set to 'abc', which is not a number — fix it with `stride config set hr_z1_max <value>`", coverage: tally }
 	s = (Health.scoring_area(broken)).summary
 	d = Health.data_area(broken)
 	item = |c| List.map((Health.data_area(c)).items, |i| { label: i.label, evidence: i.evidence, next: i.next })
-	unset = { ..broken, config_error: "your heart-rate zones are not set — run `stride setup`, which proposes them from your activities' heart rates" }
+	unset = { ..broken, config_error: "your heart-rate zones are not set — run `stride setup`, which proposes them from your activities' heart rates", zones_unset: Bool.True }
 	s == "73 of 90 sessions scored; 17 not scored yet - the config under DATA needs fixing first"
 		and !(Str.contains(s, "stride analyze"))
 		and d.state == "problem"
@@ -2419,8 +2419,8 @@ expect {
 		and item(broken) == [{ label: "config", evidence: "hr_z1_max is set to 'abc', which is not a number", next: "`stride config set hr_z1_max <value>` fixes it" }]
 		and List.map(item(broken), |i| Say.step(Bool.False, i.next)) == ["in a terminal: stride config set hr_z1_max <value> fixes it"]
 		and List.map(item(broken), |i| Say.step(Bool.True, i.next)) == ["ask the coach to fix it"]
-		and item(unset) == [{ label: "config", evidence: "your heart-rate zones are not set", next: "run `stride setup`, which proposes them from your activities' heart rates" }]
-		and List.map(item(unset), |i| Say.step(Bool.True, i.next)) == ["ask the coach, who proposes them from your activities' heart rates"]
+		and item(unset) == [] and (Health.data_area(unset)).state == "sound"
+		and (Health.scoring_area(unset)).summary == "73 of 90 sessions scored; 17 not scored yet - the zones under ZONES need setting first"
 		and item({ ..broken, config_error: "the zone config could not be read" }) == [{ label: "config", evidence: "the zone config could not be read", next: "" }]
 		and (Health.scoring_area({ ..broken, unanalyzed: 1, coverage: { ..tally, unscored: { sessions: 1, moving_time: 3600 } } })).summary == "89 of 90 sessions scored; 1 not scored yet - the config under DATA needs fixing first"
 }
@@ -2696,9 +2696,9 @@ expect {
 	m = Health.zone_check({ bounds: tested, basis: "test", maxima: [196.0, 196.0], sessions_in_z4: 9, age: 0 })
 	hand = Health.zone_check({ bounds: [118, 147, 158, 168], basis: "setting", maxima: [194.0, 194.0], sessions_in_z4: 9, age: 0 })
 	setup = Health.zone_check({ bounds: Config.zone_bounds(Max(175)), basis: "heart_rate", maxima: [194.0, 194.0], sessions_in_z4: 9, age: 0 })
-	m.finding == "measured" and (Health.zones_area(m, Bool.True)).state == "sound" and Health.zone_next(m, Bool.True) == ""
+	m.finding == "measured" and (Health.zones_area(m, Bool.True, Bool.False)).state == "sound" and Health.zone_next(m, Bool.True) == ""
 		and Health.zone_sentence(m) == "your zones come from a marked 30-minute test, a measured threshold; your highest recorded is 196 bpm"
-		and hand.finding == "unjudged" and (Health.zones_area(hand, Bool.True)).state == "sound"
+		and hand.finding == "unjudged" and (Health.zones_area(hand, Bool.True, Bool.False)).state == "sound"
 		and Health.zone_sentence(hand) == "your highest recorded is 194 bpm; zones set by hand give no maximum heart rate to check it against"
 		and setup.finding == "recorded_above_max"
 }
@@ -2967,10 +2967,26 @@ expect {
 # alone filled
 expect {
 	z = { known: Bool.False, basis: "", z4_start: 0, implied_max: 0, recorded_max: 0, recorded_known: Bool.False, sessions_in_z4: 0, age: 0, age_known: Bool.False, tanaka_max: 0, finding: "no_zones" }
-	s = (Health.zones_area(z, Bool.True)).summary
+	s = (Health.zones_area(z, Bool.True, Bool.False)).summary
 	s == "your heart-rate zones are not set - run `stride setup`, which proposes them from your activities' heart rates"
 		and Say.step(Bool.True, s) == "your heart-rate zones are not set - ask the coach, who proposes them from your activities' heart rates"
 		and Say.step(Bool.False, s) == "your heart-rate zones are not set - in a terminal: stride setup proposes them from your activities' heart rates"
-		and Str.starts_with((Health.zones_area(z, Bool.False)).summary, "your heart-rate zones are not set - give one heart rate and all four bounds follow")
-		and (Health.zones_area(z, Bool.True)).state == "problem"
+		and Str.starts_with((Health.zones_area(z, Bool.False, Bool.False)).summary, "your heart-rate zones are not set - give one heart rate and all four bounds follow")
+		and (Health.zones_area(z, Bool.True, Bool.False)).state == "problem"
+}
+
+# Zones the config holds and analyze cannot read are no unset zones:
+# ZONES says they can't be read and points at DATA's config item, which
+# carries the fix, with no step of its own; zones that read keep their
+# area, and a config with no zone at all leaves the pointer off.
+expect {
+	z = { known: Bool.False, basis: "", z4_start: 0, implied_max: 0, recorded_max: 149, recorded_known: Bool.True, sessions_in_z4: 0, age: 40, age_known: Bool.True, tanaka_max: 180, finding: "no_zones" }
+	broken = { ..counts0, awaiting_known: Bool.False, config_error: "hr_z1_max is set to 'abc', which is not a number — fix it with `stride config set hr_z1_max <value>`" }
+	a = Health.zones_area(z, Bool.False, Health.config_unreadable(broken))
+	set = Health.zone_check({ bounds: [118, 147, 158, 168], basis: "setting", maxima: [194.0, 194.0], sessions_in_z4: 9, age: 0 })
+	a.summary == "your heart-rate zones can't be read - see the config item under DATA"
+		and a.state == "problem"
+		and List.map(a.items, |i| { evidence: i.evidence, next: i.next, code: i.reason_code }) == [{ evidence: "your heart-rate zones can't be read", next: "", code: "zones_unreadable" }]
+		and Health.zones_area(set, Bool.True, Bool.True) == Health.zones_area(set, Bool.True, Bool.False)
+		and !(Health.config_unreadable({ ..broken, zones_unset: Bool.True })) and !(Health.config_unreadable(counts0))
 }
