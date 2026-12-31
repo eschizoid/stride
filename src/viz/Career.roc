@@ -1255,7 +1255,7 @@ Career :: [].{
 	none_forms : Db.CareerSpine -> List(Str)
 	none_forms = |cur|
 		if Sports.class(cur.fam) != Endurance or Sports.speed_scores(Sports.population_family(cur.fam)) {
-			[strip_note(Metric, cur, "")]
+			[strip_note(Metric, cur, ""), "no threshold"]
 		} else {
 			name = Sports.plain_name(cur.fam)
 			["no threshold pace for ${name} - its speed follows the ground more than the effort, so it scores on heart rate, a rating or relative effort", "no threshold pace for ${name} - it scores on heart rate, a rating or relative effort", "no threshold pace for ${name}"]

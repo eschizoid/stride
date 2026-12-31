@@ -383,13 +383,12 @@ expect List.all(
 # foot and with losses alone at its head, the scale's far end labelled in
 # the gutter where a view wider than Narrow has room for it
 expect {
-	pick = |tag| List.keep_if(GateWeeks.weeks_models(7), |e| Str.contains(e.name, tag))
+	# on windows that show all twelve weeks (Weeks.ramp_shown); a narrower # one shows the last six, held by the six-weeks gate pick = |tag| List.keep_if(GateWeeks.weeks_models(7), |e| Str.contains(e.name, tag) and List.len(Weeks.ramp_shown(e.model)) == List.len(e.model.weeks.ramp))
 	# the plot's gutter reads the line's name, its 0 and the scale's ticks
 	# alone, the far end among them
 	ends_read = |e, far| {
 		texts = List.map(List.keep_if(Ramp.scene(e.model, GateKit.measure), |p| p.box.x + p.box.w <= Weeks.load_left and p.box.y >= (Ramp.plot(e.model)).top - 12.0), |p| p.item.text)
 		ticks = List.map(Ramp.ticks(Ramp.plot(e.model), Ramp.scale_of(Weeks.ramp_shown(e.model))), |t| t.label)
-		dbg ("385", e.name, List.drop_if(texts, |t| t == "0" or t == Ramp.line_label or t == Ramp.week_row or t == Ramp.load_row or List.contains(ticks, t)))
 		(List.contains(texts, far(Ramp.scale_of(Weeks.ramp_shown(e.model)))) or Theme.narrow(e.model.win.w)) and List.contains(texts, "0") and List.contains(texts, Ramp.line_label)
 			and List.all(texts, |t| t == "0" or t == Ramp.line_label or t == Ramp.week_row or t == Ramp.load_row or List.contains(ticks, t))
 	}
