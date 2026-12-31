@@ -323,7 +323,7 @@ expect GateKit.all_named(
 	List.keep_if(GateBoard.board_models, |f| Str.contains(f.name, "event=")),
 ||||||| b468b37e
 # the count.
-expect List.all(
+expect GateKit.all_named(
 	List.keep_if(GateBoard.board_models, |f| Str.contains(f.name, "event=")),
 =======
 # the count, and a board whose plot gives way is not judged here.
