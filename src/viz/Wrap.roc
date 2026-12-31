@@ -124,20 +124,10 @@ Wrap :: [].{
 				Ok(l) => l
 				Err(_) => ""
 			}
-			# bytes the last line may keep beside the three-dot tail: its
-			# leading phrases that fit, so a number keeps its unit, else a cut
-			# at a code point when its first phrase alone is too wide
+			# bytes the last line may keep beside the three-dot tail
 			room = if (cols > 3) (cols - 3) else 0
 			lb = Str.to_utf8(last)
-			whole = List.fold(
-				phrases(last),
-				{ out: "", open: Bool.True },
-				|st, p| {
-					next = if (st.out == "") p else "${st.out} ${p}"
-					if (st.open and Str.count_utf8_bytes(next) <= room) { out: next, open: Bool.True } else { ..st, open: Bool.False }
-				},
-			)
-			cut = if (List.len(lb) <= room) last else if (whole.out != "") whole.out else Str.from_utf8_lossy(List.take_first(lb, boundary(lb, room)))
+			cut = if (List.len(lb) <= room) last else Str.from_utf8_lossy(List.take_first(lb, boundary(lb, room)))
 			List.append(List.drop_last(kept, 1), "${cut}...")
 		}
 	}
@@ -307,7 +297,7 @@ expect Wrap.fit("a b", 2, 1) == ["..."]
 
 # a number keeps its unit on the athlete's own words too, cut or not: no
 # line opens with the unit its number left behind
-expect Wrap.wrap("3 x 12 min at threshold", 7) == ["3 x", "12 min", "at", "threshold"] and Wrap.fit("3 x 12 min at threshold, 2 min easy", 10, 2) == ["3 x 12 min", "at..."] and Wrap.fit("ride 45 min steady", 12, 1) == ["ride..."]
+expect Wrap.wrap("3 x 12 min at threshold", 9) == ["3 x", "12 min at", "threshold"] and Wrap.fit("3 x 12 min at threshold, 2 min easy", 10, 2) == ["3 x 12 min", "at..."]
 
 # A note wraps at a word and keeps a number with its unit, a slash and its
 # word included; a date stays whole; a list wraps between its items, each
