@@ -242,7 +242,7 @@ Settings :: [].{
 					_ => Err(NotSaving)
 				},
 		)
-		on_way = if (List.is_empty(saving)) "" else "Saving ${Str.join_with(saving, ", ")}... "
+		on_way = if (List.is_empty(saving)) "" else "Saving ${Str.join_with(saving, ", ")}. "
 		"${changed}${refusals}${on_way}${checked_text}"
 	}
 
@@ -920,16 +920,15 @@ Settings :: [].{
 		)
 
 	# The cards of a list run its column's full height, so the two columns'
-	# cards share a bottom edge: the last card shown ends at the column's
-	# foot, and while rows are hidden above, the first starts at its top.
+	# cards share a bottom edge: the first card shown starts at the column's
+	# top and the last ends at its foot.
 	reach : Shelf, List({ group : U64, box : Labels.Rect }) -> List({ group : U64, box : Labels.Rect })
 	reach = |l, rs| {
-		h = Scroll.hidden(off_of(l), shown_of(l), List.len(l.blocks))
 		n = List.len(rs)
 		List.map_with_index(
 			rs,
 			|r, i| {
-				top = if (h.above > 0 and i == 0) l.panel.y else r.box.y
+				top = if (i == 0) l.panel.y else r.box.y
 				bottom = if (i + 1 == n) l.panel.y + l.panel.h else r.box.y + r.box.h
 				{ ..r, box: { ..r.box, y: top, h: bottom - top } }
 			},

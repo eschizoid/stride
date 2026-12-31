@@ -1255,21 +1255,34 @@ Marks :: [].{
 	key_item_gap : F32
 	key_item_gap = 18
 
-	KeyItem : { mark : Rect, text_x : F32, name : Str }
+	KeyItem : { mark : Rect, text_x : F32, name : Str, y : F32 }
 
 	key_row : (Str -> F32), F32, F32, List({ name : Str, line : Bool }) -> List(KeyItem)
-	key_row = |width, x, y, items|
+	key_row = |width, x, y, items| key_row_in(width, x, y, 1.0e9, items)
+
+	# the same row held left of `right`: an item that would pass it starts
+	# the next line, key_pitch down, at x
+	key_row_in : (Str -> F32), F32, F32, F32, List({ name : Str, line : Bool }) -> List(KeyItem)
+	key_row_in = |width, x, y, right, items|
 		(
 			List.fold(
 				items,
-				{ at: x, out: [] },
+				{ at: x, y, out: [] },
 				|acc, it| {
-					mark = if (it.line) swatch_line_box(acc.at, y, key_size) else swatch_box(acc.at, y, key_size)
+					lead = if (it.line) line_room else swatch_room
+					next = acc.at > x and acc.at + lead + width(it.name) > right
+					at = if (next) x else acc.at
+					ky = if (next) acc.y + key_pitch else acc.y
+					mark = if (it.line) swatch_line_box(at, ky, key_size) else swatch_box(at, ky, key_size)
 					tx = label_x(mark)
-					{ at: tx + width(it.name) + key_item_gap, out: List.append(acc.out, { mark, text_x: tx, name: it.name }) }
+					{ at: tx + width(it.name) + key_item_gap, y: ky, out: List.append(acc.out, { mark, text_x: tx, name: it.name, y: ky }) }
 				},
 			)
 		).out
+
+	# a key row's line pitch
+	key_pitch : F32
+	key_pitch = key_size + 6.0
 
 	# the width a key row takes
 	key_row_w : (Str -> F32), List({ name : Str, line : Bool }) -> F32

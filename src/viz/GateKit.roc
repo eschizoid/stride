@@ -80,6 +80,12 @@ GateKit :: [].{
 	builtin_measure : Scene.Measure
 	builtin_measure = Scene.measure_with(builtin_font, builtin_font)
 
+	# a model drawn in the built-in face, both its faces the face the gate
+	# measures with, so a view that lays text out by the model's own faces
+	# (Scene.measure_of) lays it out as the gate measures it
+	builtin_model : Ui.Model -> Ui.Model
+	builtin_model = |m| { ..m, font: builtin_font, prose: builtin_font }
+
 	# the window's logical sizes: the minimum, the default window at the
 	# default scale and at 100%, a wide display, and the views' share of
 	# the default and the smallest window with the coach panel open, each
@@ -471,10 +477,10 @@ GateKit :: [].{
 		List.contains(words, t) or Str.contains(Str.join_with(words, " "), t)
 	}
 
-	# whether a placed text's key opens with a line: the line itself, or the
-	# line a narrow window cut after a word, with three dots
+	# whether a placed text's key opens with a line: the line itself, or its
+	# first line where a narrow room wraps it, its opening run of words
 	opens : Str, Str -> Bool
-	opens = |key, t| Str.starts_with(key, "'${t}") or (Str.ends_with(key, "...'") and Str.starts_with("'${t}", Str.drop_suffix(key, "...'")))
+	opens = |key, t| Str.starts_with(key, "'${t}") or (key != "''" and Str.starts_with("'${t} ", "${Str.drop_suffix(key, "'")} "))
 
 	# the days up to the as-of day, as many as the window's series reads
 	series_days : List(Str)
