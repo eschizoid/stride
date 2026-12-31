@@ -756,13 +756,13 @@ expect {
 	List.all(GateDays.table_models, whole) and !(Table.title_beside(432.0)) and Table.title_beside(1280.0)
 }
 
-# the week's title and its quest label are written at every size, beside
-# the pips or on the row under the control, and never dropped
+# the week's title and its quest label are written at every size, the title
+# whole on one row or wrapped onto the next, and neither ever dropped
 expect {
 	planned = List.keep_if(GateDays.plan_models, |e| (Plan.week_count(e.model)).total > 0)
 	written = |e| {
-		ks = List.map(Plan.owned(e.model, GateKit.measure), |o| o.key)
-		List.contains(ks, "'${Plan.title_text}'") and List.contains(ks, "'${Plan.quest_label((Plan.week_count(e.model)).done, (Plan.week_count(e.model)).total)}'")
+		owned = Plan.owned(e.model, GateKit.measure)
+		GateKit.writes(owned, Plan.title_text) and GateKit.writes(owned, "${Plan.quest_label((Plan.week_count(e.model)).done, (Plan.week_count(e.model)).total)}")
 	}
 	!(List.is_empty(planned)) and List.all(planned, written)
 }
@@ -940,7 +940,7 @@ expect {
 						and !(List.is_empty(tops))
 						and last + 16.0 + Plan.cut_lead > foot
 						and (w.bottom - (last + Plan.cut_lead)).abs() < 0.01
-						and ((Plan.lit_span(m, r)).y1 - w.bottom).abs() < 0.01
+						and ((Plan.lit_span_in(m, Plan.sheet(m), r)).y1 - w.bottom).abs() < 0.01
 						and Plan.below_line(m) == said
 						and List.len(below) == 1
 						and List.all(below, |p| (p.box.y - (w.bottom + Scroll.more_gap)).abs() < 0.01 and p.box.x + p.box.w <= lb.x + lb.w - Theme.card_pad + 0.01)
