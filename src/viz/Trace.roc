@@ -1500,7 +1500,9 @@ Trace :: [].{
 		# picker says what fills it, wrapped to the panel's width: the first run
 		# while no activity exists, else a session synced with its stream.
 		plot =
-			if List.is_empty(model.trace.samples) {
+			if plot_gone(model, measure) {
+				[in_chart(Scene.prose(gone_text, 13.0, Theme.ink_faint), cin.x, (geom(model, measure)).top, Left)]
+			} else if List.is_empty(model.trace.samples) {
 				if model.trace.loading {
 					[in_chart(Scene.data("loading the trace", 13.0, ink_muted), chart.x + chart.w / 2.0, chart.y + chart.h / 2.0, Center)]
 				} else if !(List.is_empty(model.trace.ids)) {
@@ -1567,9 +1569,21 @@ Trace :: [].{
 	shapes : Ui.Model, Scene.Measure -> List(Marks.Shape)
 	shapes = |model, measure| List.join([Marks.boxes(boxes(model, measure)), Chart.shapes(series(model, measure)), BestsNote.shapes(note_placed(model, measure), key_x0), BestsNote.shapes(work_note_placed(model, measure), key_x0)])
 
+	# A plot that cannot keep plot_least once the rows over it have taken
+	# their room gives way with its axes: one line takes its place
+	# (gone_text), as on every page too short for its parts.
+	plot_gone : Ui.Model, Scene.Measure -> Bool
+	plot_gone = |model, measure| !(List.is_empty(model.trace.samples)) and (geom(model, measure)).ph < plot_least
+
+	plot_least : F32
+	plot_least = 40
+
+	gone_text : Str
+	gone_text = "the curve is hidden - make the window taller"
+
 	series : Ui.Model, Scene.Measure -> List(Chart.Series)
 	series = |model, measure|
-		if List.is_empty(model.trace.samples) {
+		if List.is_empty(model.trace.samples) or plot_gone(model, measure) {
 			[]
 		} else {
 			g = geom(model, measure)

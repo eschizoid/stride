@@ -415,13 +415,15 @@ expect {
 }
 
 # The trace's unit sits on its value axis's top tick: in both faces,
-# wherever a trace has value ticks, the top tick names the unit spaced
-# after its value and is placed left of the plot, no other tick names it,
-# and no label names the unit on its own. The fixtures hold a pace trace.
+# wherever a trace draws its plot with value ticks, the top tick names the
+# unit spaced after its value and is placed left of the plot, no other
+# tick names it, and no label names the unit on its own; a plot too short
+# to keep plot_least gives way, axes and all. The fixtures hold a pace
+# trace.
 expect {
 	ok = |measure, models|
 		GateKit.all_named(
-			List.keep_if(models, |f| !(List.is_empty(f.model.trace.samples))),
+			List.keep_if(models, |f| !(List.is_empty(f.model.trace.samples)) and !(Trace.plot_gone(f.model, measure))),
 			|f| {
 				g = Trace.geom(f.model, measure)
 				placed = Trace.scene(f.model, measure)

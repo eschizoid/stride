@@ -132,7 +132,7 @@ GateBoard :: [].{
 				ev_tile_sub: txt(if (ev == 0) "in 100d, ${long_day}" else if (ev == 2) "in 7d, 2026-11-19" else "today, 2026-11-12", 11.0),
 				ev_tile_proj: if (ev == 0) List.map(Board.tile_lines(long_day, "2027-03-12", projection, to_event), |l| txt(l, 10.0)) else if (ev == 2) List.map(Board.tile_lines("2026-11-19", "2026-11-19", projection, projection), |l| txt(l, 10.0)) else [],
 				proj: proj,
-				proj_keys: List.map([30.U64, 60, 90], |r| { r, t: txt(Board.key_text(plan_end, Board.drawn(proj, r)), 11.0) }),
+				proj_keys: List.map([30.U64, 60, 90], |r| { r, t: txt(Board.key_text(plan_end, Board.plot_drawn(proj, r)), 11.0) }),
 				proj_check: if (ev == 1) [] else List.map(Board.check_key_text(if (ev == 0) board_check else short_check), |l| txt(l, 11.0)),
 				ridden_found: ev == 1,
 				ridden_note: txt(Board.ev_line(face, event, " done, 3d ago", 10.0), 10.0),
@@ -213,7 +213,7 @@ GateBoard :: [].{
 	card_failures = |boards, face_measure|
 		List.join(
 			List.map(
-				List.keep_if(boards, |f| Board.drawn(f.model) and !(List.is_empty(f.model.board.proj_keys))),
+				List.keep_if(boards, |f| Board.plot_drawn(f.model) and !(List.is_empty(f.model.board.proj_keys))),
 				|f| {
 					g = Board.geom(f.model)
 					plot = Board.plot_box(g)
@@ -366,7 +366,7 @@ expect List.all(
 # plot, the first and the last included, at every range, event state and
 # size; and the boards hold both kinds of bar, the last day's among them.
 expect {
-	plotted = List.keep_if(GateBoard.board_models, |f| Board.drawn(f.model))
+	plotted = List.keep_if(GateBoard.board_models, |f| Board.plot_drawn(f.model))
 	List.all(
 		plotted,
 		|f| {
@@ -657,7 +657,7 @@ expect {
 expect {
 	ok = |models, measure|
 		List.all(
-			List.keep_if(models, |f| Board.drawn(f.model)),
+			List.keep_if(models, |f| Board.plot_drawn(f.model)),
 			|f| {
 				g = Board.geom(f.model)
 				keys = List.join(List.map([Key, Check, Fam], |n| Board.key_lines(f.model, n)))
@@ -692,7 +692,7 @@ expect List.all(
 expect {
 	ok = |models, measure|
 		List.all(
-			List.keep_if(models, |f| Board.drawn(f.model)),
+			List.keep_if(models, |f| Board.plot_drawn(f.model)),
 			|f| {
 				g = Board.geom(f.model)
 				ts = Board.ticks(g)
@@ -713,7 +713,7 @@ expect {
 # wearing its line's colour on the dot at the line's end, and no text the
 # board places is in the fatigue violet.
 expect {
-	plotted = List.keep_if(GateBoard.board_models, |f| Board.drawn(f.model))
+	plotted = List.keep_if(GateBoard.board_models, |f| Board.plot_drawn(f.model))
 	List.all(
 		plotted,
 		|f| {
@@ -820,7 +820,7 @@ expect List.all(
 # A measured day whose session has no load takes an outline at its place,
 # where a day with no session takes none (ADR 0009)
 expect {
-	f = (List.first(List.keep_if(GateBoard.board_models, |x| Board.drawn(x.model)))) ?? { name: "", model: GateKit.empty_model(GateKit.default_size) }
+	f = (List.first(List.keep_if(GateBoard.board_models, |x| Board.plot_drawn(x.model)))) ?? { name: "", model: GateKit.empty_model(GateKit.default_size) }
 	bare = { ..f.model, data: List.map(f.model.data, |p| { ..p, tss: 0.0 }) }
 	g = Board.geom(bare)
 	day = (List.first(g.days)) ?? ""
@@ -838,7 +838,7 @@ expect {
 		if Board.plot_gone(f.model) {
 			texts = List.map(Board.owned(f.model, GateKit.measure), |o| o.key)
 			List.any(texts, |t| GateKit.opens(t, Board.gone_text)) and !(List.any(Board.marks(f.model), |k| Str.starts_with(k.key, "the load bar")))
-		} else if Board.drawn(f.model) {
+		} else if Board.plot_drawn(f.model) {
 			(Board.geom(f.model)).ph >= Board.plot_least - 0.5
 		} else {
 			Bool.True

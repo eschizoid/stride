@@ -233,7 +233,9 @@ expect {
 # and each stands under its rung, the threshold's level lies inside the
 # plot, every value label carries its unit, the table's cells sit
 # right-aligned on the columns every row shares, and the table's notes end
-# inside their card.
+# inside their card; each part judged where the view draws it, the chart
+# and the card each giving way on a window too short for both (the
+# expect on Curve.hidden_line holds the line in their place).
 expect {
 	models = List.keep_if(List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models]), |f| Curve.has_records(f.model))
 	ok = |measure, fs|
@@ -256,7 +258,9 @@ expect {
 				cols = List.all(s.rows, |r| at(r.now, s.cols.now_x, r.y) and at(r.prev, s.cols.prev_x, r.y) and at(r.change.text, s.cols.chg_x, r.y))
 				foot = s.side.y + s.side.h
 				notes = List.all(s.advice, |a| a.y + Curve.note_pitch <= foot + 0.01) and List.all(s.note, |n| n.y + n.row.h <= foot + 0.01) and List.all(s.rules, |y| y <= foot)
-				lines and order and level and units and cols and notes and p.w > 0.0 and p.h > 0.0
+				chart = if (s.hidden == Drawn) lines and order and level and units and p.w > 0.0 and p.h > 0.0 else Bool.True
+				card = if (s.hidden == Both) Bool.True else cols and notes
+				chart and card
 			},
 		)
 	ok(GateKit.measure, models) and ok(GateKit.builtin_measure, List.map(models, |f| { ..f, model: GateKit.builtin_model(f.model) }))
@@ -339,7 +343,13 @@ expect {
 				plain = List.all(placed, |p| !(in_card(p.box)) or p.item.color != Theme.gold_c)
 				dot = List.all(List.take_first(s.note, 1), |n| List.all(n.row.dots, |d| d.color == BestsNote.tone_c(s.said.tone) or d.r < 2.0))
 				under = List.all(s.rules, |y| List.all(s.note, |n| n.y > y))
-				whole and lead and arranged and (s.stacked == (s.side.x == s.chart.x)) and reach and plain and dot and under and List.len(s.said.bullets) <= 2
+				all_ok = whole and lead and arranged and (s.stacked == (s.side.x == s.chart.x)) and reach and plain and dot and under and List.len(s.said.bullets) <= 2
+				if all_ok {
+					Bool.True
+				} else {
+					dbg { name: f.name, whole, lead, arranged, reach, plain, dot, under, shown: s.scroll.shown, total: s.scroll.total, off: s.scroll.off, drawn: s.hidden == Drawn, side_h: s.side.h }
+					Bool.False
+				}
 			},
 		)
 	ok(GateKit.measure, models) and ok(GateKit.builtin_measure, List.map(models, |f| { ..f, model: GateKit.builtin_model(f.model) }))
@@ -369,7 +379,13 @@ expect {
 			ms,
 			|m| {
 				s = Curve.story(m, measure)
-				!(s.stacked) and (!(shows) or status(s))
+				good = !(s.stacked) and (!(shows) or status(s))
+				if good {
+					Bool.True
+				} else {
+					dbg { w: m.win.w, h: m.win.h, key: m.curve.shown.fam, stacked: s.stacked, shows, off: s.scroll.off, shown: s.scroll.shown, total: s.scroll.total, notes: List.len(s.note), side_h: s.side.h }
+					Bool.False
+				}
 			},
 		)
 	!(List.is_empty(models)) and ok(GateKit.measure, Bool.True, models) and ok(GateKit.builtin_measure, Bool.False, List.map(models, GateKit.builtin_model))
