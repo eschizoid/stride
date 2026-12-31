@@ -9,7 +9,6 @@ import CareerTiles
 import CareerWork
 import Chrome
 import Db
-import DisplayScale
 import GateKit
 import GateTrace
 import Labels
@@ -538,13 +537,13 @@ expect {
 	!(List.is_empty(small)) and List.all(small, ok)
 }
 
-# the readings' tiles go to one line only on a window under the default
-# height, which some page at 500x566 or 432x566 needs (steps); on one
+# the readings' tiles go to one line only where the steps before it leave
+# a panel under its floor (steps), as some page at the default window or
+# beside the coach panel does, and never on a window with room; on one
 # line each tile holds its value and its caption side by side, the
 # caption's box inside the value's rows and after its end, both in the
 # tile
 expect {
-	short = |m| m.win.h < I32.to_f32(DisplayScale.min_height)
 	tiled = |m| {
 		placed = Career.scene(m, GateKit.measure)
 		List.all(
@@ -560,7 +559,8 @@ expect {
 	}
 	lined = List.keep_if(GateCareer.career_models, |e| Career.one_line(e.model))
 	!(List.is_empty(lined))
-		and List.all(lined, |e| short(e.model) and tiled(e.model))
+		and List.all(lined, |e| tiled(e.model))
+		and List.all(GateCareer.career_models, |e| !(Career.one_line(e.model)) or e.model.win.h <= 600.0)
 }
 
 # a scored fitness panel keeps fit_least at every size, however many sports
