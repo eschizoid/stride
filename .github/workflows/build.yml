@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        module: [GateCurve, Gate, BestsNote]
+        module: [GateCurve, Shapes]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
