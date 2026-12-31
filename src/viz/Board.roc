@@ -305,22 +305,32 @@ Board :: [].{
 	group_gap : F32
 	group_gap = 10.0
 
-	# the kinds of load bar the range draws
-	bar_kinds : Ui.Model -> { done : Bool, none_yet : Bool, planned : Bool }
+	# the kinds of load bar the range draws, each unloaded day looked up
+	# only where it falls inside the range
+	Kinds : { done : Bool, none_yet : Bool, planned : Bool }
+
+	bar_kinds : Ui.Model -> Kinds
 	bar_kinds = |model| {
 		take = U64.min(model.range, List.len(model.data))
 		meas = List.take_last(model.data, take)
 		days = List.take_last(model.days, take)
+		first = (List.first(days)) ?? ""
+		last = (List.last(days)) ?? ""
+		inside = List.keep_if(model.unloaded, |d| first != "" and !(earlier(d, first)) and !(earlier(last, d)))
+		unloaded_at = |d|
+			match List.find_first_index(days, |x| x == d) {
+				Ok(i) => ((List.get(meas, i)).map_ok(|p| p.tss <= 0.0)) ?? Bool.False
+				Err(_) => Bool.False
+			}
 		{
 			done: List.any(meas, |p| p.tss > 0.0),
-			none_yet: List.any(List.map2(meas, days, |p, d| p.tss <= 0.0 and List.contains(model.unloaded, d)), |b| b),
+			none_yet: List.any(inside, unloaded_at),
 			planned: List.any(shown_proj(model), |d| (proj_point(d)).tss > 0.0),
 		}
 	}
 
-	legend_items : Ui.Model, U64 -> List({ name : Str, kind : LegKind, gap : F32 })
-	legend_items = |model, at_step| {
-		k = bar_kinds(model)
+	legend_items : Kinds, U64 -> List({ name : Str, kind : LegKind, gap : F32 })
+	legend_items = |k, at_step| {
 		gap = Marks.key_item_gap
 		inner = if (at_step >= 3) group_gap else gap
 		lines = [
@@ -338,14 +348,14 @@ Board :: [].{
 
 	# the key's items at a step from (x0, y0), an item that would pass the
 	# card's inner right edge starting the next row
-	legend_lay : Ui.Model, U64, F32, F32 -> List(LegItem)
-	legend_lay = |model, at_step, x0, y0| {
+	legend_lay : Ui.Model, Kinds, U64, F32, F32 -> List(LegItem)
+	legend_lay = |model, k, at_step, x0, y0| {
 		m = Scene.measure_of(model)
 		w = |t| if (t == "") 0.0 else m(t, Marks.key_size, Prose)
 		right = card_right(model.win.w)
 		(
 			List.fold(
-				legend_items(model, at_step),
+				legend_items(k, at_step),
 				{ at: x0, y: y0, out: [] },
 				|acc, it| {
 					lead =
@@ -375,9 +385,33 @@ Board :: [].{
 		).out
 	}
 
-	# the first step whose key stands in one row, else the last
-	key_step : Ui.Model -> U64
-	key_step = |model| (List.find_first([0.U64, 1, 2, 3], |s| List.all(legend_lay(model, s, key_left, 0.0), |e| e.k.y == 0.0))) ?? 3
+	# the first step whose key stands in one row, else the last: each name
+	# measured once, and a step's row its items' marks, names and gaps
+	# summed as legend_lay places them in one row
+	key_step : Ui.Model, Kinds -> U64
+	key_step = |model, k| {
+		m = Scene.measure_of(model)
+		names = ["Fitness", "Fatigue", "Form (above 0 = fresh)", "Form", "daily load", "no load yet", "none yet", "done", "planned", "load"]
+		ws = List.map(names, |t| { t, w: m(t, Marks.key_size, Prose) })
+		w = |t| if (t == "") 0.0 else ((List.first(List.keep_if(ws, |e| e.t == t))).map_ok(|e| e.w)) ?? m(t, Marks.key_size, Prose)
+		row_w = |s| {
+			items = legend_items(k, s)
+			sum = List.fold(
+				items,
+				0.0,
+				|a, it|
+					a + it.gap + (
+						match it.kind {
+							Line(_) => Marks.line_room + w(it.name)
+							Word => w(it.name)
+							_ => Marks.swatch_room + w(it.name)
+						}
+					),
+			)
+			sum - ((List.last(items)).map_ok(|it| it.gap) ?? 0.0)
+		}
+		(List.find_first([0.U64, 1, 2, 3], |s| key_left + row_w(s) <= card_right(model.win.w))) ?? 3
+	}
 
 	# the legend names the lines the board draws, so a board that draws no
 	# plot carries none
@@ -387,12 +421,17 @@ Board :: [].{
 	legend_keys : Ui.Model -> List(LegItem)
 	legend_keys = |model| {
 		inner = Marks.room(chart_card(model))
-		legend_lay(model, key_step(model), inner.x, inner.y)
+		k = bar_kinds(model)
+		legend_lay(model, k, key_step(model, k), inner.x, inner.y)
 	}
 
 	# the legend's height, its rows at its step
 	legend_h : Ui.Model -> F32
-	legend_h = |model| List.fold(legend_lay(model, key_step(model), key_left, 0.0), legend_size, |a, e| F32.max(a, e.k.y + legend_size))
+	legend_h = |model| {
+		k = bar_kinds(model)
+		s = key_step(model, k)
+		if (s < 3) legend_size else List.fold(legend_lay(model, k, s, key_left, 0.0), legend_size, |a, e| F32.max(a, e.k.y + legend_size))
+	}
 
 	legend_marks : Ui.Model -> List(Marks.Shape)
 	legend_marks = |model|
