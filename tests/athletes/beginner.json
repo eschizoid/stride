@@ -1,7 +1,8 @@
 {
   "name": "beginner",
   "about": [
-    "Five months of easy sessions only, her zones from an age formula: Couch to 5K runs and run/walks from a Garmin in Smart recording mode, indoor rides on a smart bike with power, a few erg rows, and lifts rated and unrated."
+    "Five months of easy sessions only, her zones from an age formula: Couch to 5K runs and run/walks from a Garmin in Smart recording mode, indoor rides on a smart bike with power, a few erg rows, and lifts rated and unrated.",
+    "A plan around today, as a coach writes one for a beginner: run/walks, a lift and a ride, three done with her sessions, one skipped, today's with a long prescription and a rationale, and a rest day and two sessions ahead, targets by heart-rate zone, band and rating."
   ],
   "grid": [{ "sport": "cycling", "level": "never-hard" }, { "sport": "running", "level": "never-hard" }, { "sport": "rowing", "level": "never-hard" }],
   "zones": { "max_hr": 180, "age": 40 },
@@ -17,6 +18,14 @@
     { "do": "log", "id": 4014, "sets": [{ "exercise": "Goblet Squat", "kg": 15, "reps": 10 }, { "exercise": "Dumbbell Row", "kg": 9, "reps": 10 }, { "exercise": "Dumbbell Bench Press", "kg": 9, "reps": 10 }, { "exercise": "Glute Bridge", "kg": 0, "reps": 12 }] },
     { "do": "log", "id": 4016, "sets": [{ "exercise": "Goblet Squat", "kg": 16, "reps": 10 }, { "exercise": "Dumbbell Row", "kg": 10, "reps": 10 }, { "exercise": "Dumbbell Bench Press", "kg": 10, "reps": 10 }, { "exercise": "Glute Bridge", "kg": 0, "reps": 12 }] },
     { "do": "log", "id": 4017, "sets": [{ "exercise": "Goblet Squat", "kg": 16, "reps": 10 }, { "exercise": "Dumbbell Row", "kg": 10, "reps": 10 }, { "exercise": "Dumbbell Bench Press", "kg": 10, "reps": 10 }, { "exercise": "Glute Bridge", "kg": 0, "reps": 12 }] },
-    { "do": "log", "id": 4020, "sets": [{ "exercise": "Goblet Squat", "kg": 18, "reps": 10 }, { "exercise": "Dumbbell Row", "kg": 11, "reps": 10 }, { "exercise": "Dumbbell Bench Press", "kg": 11, "reps": 10 }, { "exercise": "Glute Bridge", "kg": 0, "reps": 12 }] }
+    { "do": "log", "id": 4020, "sets": [{ "exercise": "Goblet Squat", "kg": 18, "reps": 10 }, { "exercise": "Dumbbell Row", "kg": 11, "reps": 10 }, { "exercise": "Dumbbell Bench Press", "kg": 11, "reps": 10 }, { "exercise": "Glute Bridge", "kg": 0, "reps": 12 }] },
+    { "do": "plan", "id": 1040, "status": "done", "intent": "endurance", "detail": "Run/walk 30 min: 5 min brisk walk, then 4 min jog and 1 min walk, five times" },
+    { "do": "plan", "day": { "ago": 3 }, "status": "skipped", "reason": "a sore knee, so a day off", "intent": "recovery", "detail": "Easy walk 30 min" },
+    { "do": "plan", "id": 1041, "status": "done", "intent": "endurance", "detail": "Run/walk 35 min, jogging in zone 2", "target": "1x35:00@Z2" },
+    { "do": "plan", "id": 4020, "status": "done", "intent": "strength", "detail": "Goblet squat, dumbbell row, dumbbell bench press and glute bridge, 3 x 10 each" },
+    { "do": "plan", "day": { "ago": 0 }, "intent": "endurance", "detail": "Run/walk 35 min on flat ground: 5 min brisk walk to warm up, then six rounds of 4 min easy jog and 1 min walk, then 6 min walking to cool down. Keep the jog at a pace you could talk in full sentences at; if the knee aches, walk the rest of the round.", "rationale": "Her last runs stayed easy and her heart rate settled sooner each week, so the jogs grow while the whole session stays as long as the last one; the knee is the reason to keep the walk breaks.", "target": "1x35:00@RPE4" },
+    { "do": "plan", "day": { "ahead": 1 }, "intent": "rest", "detail": "Rest day" },
+    { "do": "plan", "day": { "ahead": 2 }, "intent": "endurance", "detail": "Indoor ride 40 min easy on the smart bike", "target": "1x40:00@HR110-135" },
+    { "do": "plan", "day": { "ahead": 4 }, "intent": "endurance", "detail": "Run/walk 35 min" }
   ]
 }

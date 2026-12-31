@@ -15,7 +15,12 @@
 # on each family's newest session whose share of work is not told or that
 # was not read, so its reason shows, and on the newest open-water swim
 # with a told share. The lifts tab is captured on the athlete's own lifts,
-# then on the coach's picks in four states (capture_picks). A directive
+# then on the coach's picks in four states (capture_picks). The map's
+# routes mode (view 10) is captured for every athlete, its empty state for
+# one whose sessions hold no route; its heat and play modes (11 and 12)
+# are captured only for an athlete with a route (has_routes). The map's
+# streets are tiles OpenFreeMap serves, so a run that captures it needs the
+# network. A directive
 # that closes any other way, a capture with no file, a page or session the
 # focus never names, a window that ends, or a beginner whose lifts capture
 # did not open its goblet squat from the library the launcher names (the
@@ -214,6 +219,13 @@ capture_picks() {
   capture "the coach's picks before any ask" 9 "09-lifts-suggested-empty.png"
 }
 
+# whether a session of the home holds a route the map draws (DbMap's
+# route_page_sql reads the same rows)
+has_routes() {
+  [ "$(q "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'routes'")" != 0 ] &&
+    [ "$(q "SELECT COUNT(*) FROM routes WHERE raw_json IS NOT NULL AND raw_json <> '{}'")" != 0 ]
+}
+
 for shape in $shapes; do
   home="$homes/$shape"
   db="$home/.stride/db.sqlite"
@@ -273,6 +285,8 @@ for shape in $shapes; do
         await "the trace to show $fam session $aid" "SELECT 1 FROM viz_focus WHERE view = 2 AND trace_id = $aid"
         capture "the trace of $fam session $aid" 2 "$file"
       done <<<"$(work_trace_sessions)"
+    elif { [ "$v" = 11 ] || [ "$v" = 12 ]; } && ! has_routes; then
+      echo "viz-shapes: $shape: no session holds a route, so the map's mode $v is not captured"
     elif [ "$v" = 9 ]; then
       capture "view 9" 9 ""
       capture_picks

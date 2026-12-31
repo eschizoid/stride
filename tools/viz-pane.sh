@@ -5,13 +5,30 @@
 # still draws and so needs a display server, and takes no focus) and still
 # (STRIDE_VIZ_STILL=1, Ui.Model's `still`, so two runs capture the same
 # bytes) on a copy of a fake athlete's home (tools/fake-athletes.sh), its
-# ~/.stride/img seeded as a package's launcher seeds it, with the
-# coach_panel flag on: once with the panel kept open at the default
-# split, half each, once with the split at its narrowest, where the views
-# keep their minimum and the coach takes the rest, and once with the panel
-# kept closed. Each view is captured through the bus (view, capture 'png')
-# and copied to <out dir>/<run>/<view>.png, the runs named split-0.5,
-# split-0 and closed.
+# ~/.stride/img seeded as a package's launcher seeds it, the lift demo
+# library named by its full path with --demo= as a package's launcher names
+# it, and the coach_panel flag on: once with the panel kept open at the
+# default split, half each, once with the split at its narrowest, where the
+# views keep their minimum and the coach takes the rest, and once with the
+# panel kept closed. Each view is captured through the bus (view, capture
+# 'png') and copied to <out dir>/<run>/<view>.png, the runs named
+# split-0.5, split-0 and closed.
+#
+# The panel runs the real stride-term given, on a PATH that holds a
+# stand-in for Claude Code, and config `coach_agent` names Claude Code, so
+# the window starts that stand-in and never an agent installed on the
+# machine. The stand-in prints a few lines of plain text that say what it
+# is, then waits for its terminal to close; no AI program runs and nothing
+# reaches the network. With the panel open the views are captured once the
+# stand-in has started, so every open capture shows the live terminal, and
+# the run fails unless the stand-in started under the helper and the
+# athlete's directory holds the helper's session file naming a process
+# that is running. Each run's helper is ended with its window.
+#
+# Before the lifts view is captured the window must say on its output that
+# it opened the lift's clip from the library it was given (its "lift demo:"
+# line), so the capture shows the 3D body; a clip that does not open, or no
+# line within the time allowed, fails the run.
 #
 # Every open capture must hold the divider clean: the gap between the
 # views' panel and the coach's is the window's ground from top to bottom but
@@ -31,42 +48,67 @@
 # size text is drawn at.
 #
 # A home whose sessions carry no GPS draws no routes; the map's check then
-# fails by name, so run it on a shape with routes (the beginner's).
+# fails by name, so run it on a shape with routes (the beginner's). Run it
+# from the checkout's root, where it reads the design tokens and the lift
+# demo library.
 #
-# usage: sh tools/viz-pane.sh <stride command> <window binary> <home> <out dir>
+# usage: sh tools/viz-pane.sh <stride command> <window binary> <stride-term> <home> <out dir>
 set -eu
 
-[ $# -eq 4 ] || { echo "usage: sh tools/viz-pane.sh <stride command> <window binary> <home> <out dir>" >&2; exit 2; }
+[ $# -eq 5 ] || { echo "usage: sh tools/viz-pane.sh <stride command> <window binary> <stride-term> <home> <out dir>" >&2; exit 2; }
 for t in sqlite3 ffmpeg awk od; do
   command -v "$t" >/dev/null 2>&1 || { echo "viz-pane: needs $t" >&2; exit 2; }
 done
 abs() { (cd "$(dirname "$1")" && printf '%s/%s\n' "$(pwd -P)" "$(basename "$1")"); }
 cli="$(abs "$1")"
 viz="$(abs "$2")"
-src="$(cd "$3" && pwd -P)"
+helper="$(abs "$3")"
+[ -x "$helper" ] || { echo "viz-pane: $3 is not an executable stride-term" >&2; exit 2; }
+src="$(cd "$4" && pwd -P)"
 [ -f "$src/.stride/db.sqlite" ] || { echo "viz-pane: $src holds no .stride/db.sqlite" >&2; exit 2; }
-mkdir -p "$4"
-out="$(cd "$4" && pwd -P)"
+[ -f assets/demo/data/catalog.json ] || { echo "viz-pane: no lift demo library at assets/demo/data; run it from the checkout's root" >&2; exit 2; }
+demo="$(cd assets/demo/data && pwd -P)"
+mkdir -p "$5"
+out="$(cd "$5" && pwd -P)"
 
 work="$(mktemp -d)"
 pid=""
+home=""
+# ends the helper the athlete's directory names in its session file
+# (`stride-term <protocol> <port> <pid> <token>`), so no run's helper
+# outlives it
+end_helper() {
+  [ -n "$home" ] && [ -f "$home/.stride/term-session" ] || return 0
+  hp="$(awk '{ print $4; exit }' "$home/.stride/term-session")"
+  [ -n "$hp" ] && kill "$hp" 2>/dev/null || true
+}
 cleanup() {
   [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
+  end_helper
   rm -rf "$work"
 }
 trap cleanup EXIT INT TERM
 bin="$work/bin"
 mkdir -p "$bin"
 # the window runs `stride` from its PATH: this one refuses `sync`, so no run
-# reaches Strava, and the panel's helper fails at once, so the panel shows
-# its stopped terminal
+# reaches Strava. The PATH also holds the helper given and the stand-in
+# agent, which marks the home it ran in.
 cat > "$bin/stride" <<EOF
 #!/bin/sh
 [ "\${1:-}" = sync ] && exit 3
 exec "$cli" "\$@"
 EOF
-printf '#!/bin/sh\nexit 1\n' > "$bin/stride-term"
-chmod +x "$bin/stride" "$bin/stride-term"
+ln -s "$helper" "$bin/stride-term"
+cat > "$bin/claude" <<'EOF'
+#!/bin/sh
+: > "$HOME/.stand-in-agent-ran"
+echo "stand-in agent, no coach here"
+echo "tools/viz-pane.sh runs this script in place of an agent,"
+echo "so the panel's terminal shows these lines and nothing more."
+echo "Waiting until the terminal closes."
+exec cat > /dev/null
+EOF
+chmod +x "$bin/stride" "$bin/claude"
 
 views="0 4 3 5 6 7 2 10 11 12 1 9 8 14 15"
 limit="${STRIDE_PANE_TIMEOUT:-90}"
@@ -167,17 +209,44 @@ for tag in split-0.5 split-0 closed; do
   launch="$work/$tag-launch"
   mkdir -p "$launch" "$out/$tag"
   db="$home/.stride/db.sqlite"
+  log="$work/$tag.log"
   q() { sqlite3 -cmd '.timeout 5000' "$db" "$1"; }
   HOME="$home" PATH="$bin:$PATH" stride config set coach_panel on >/dev/null
+  HOME="$home" PATH="$bin:$PATH" stride config set coach_agent claude >/dev/null
   q "CREATE TABLE IF NOT EXISTS viz_state (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT OR REPLACE INTO viz_state (key, value) VALUES ('coach_open', '$open'), ('coach_split', '$split');"
-  (cd "$launch" && HOME="$home" PATH="$bin:$PATH" STRIDE_VIZ_STILL=1 exec "$viz" --host-hidden "$home/.stride" "$launch") > "$work/$tag.log" 2>&1 &
+  (cd "$launch" && HOME="$home" PATH="$bin:$PATH" STRIDE_VIZ_STILL=1 exec "$viz" --host-hidden "$home/.stride" "$launch" "--demo=$demo") > "$log" 2>&1 &
   pid=$!
+  # waits, while the window runs and at most $limit seconds, for a test to pass
+  until_true() {
+    waited=0
+    until eval "$2"; do
+      kill -0 "$pid" 2>/dev/null || { tail -n 20 "$log" >&2; echo "viz-pane: the window ended at $tag while waiting for $1" >&2; exit 1; }
+      [ "$waited" -lt "$limit" ] || { tail -n 20 "$log" >&2; echo "viz-pane: FAIL $tag: no $1 within ${limit}s" >&2; exit 1; }
+      sleep 1; waited=$((waited + 1))
+    done
+  }
+  if [ "$open" = 1 ]; then
+    until_true "stand-in agent started by the panel's helper" '[ -e "$home/.stand-in-agent-ran" ]'
+    # a second for its lines to reach the screen the window draws
+    sleep 1
+  fi
   for v in $views; do
+    if [ "$v" = 9 ]; then
+      # the lifts view opens its first lift's clip from the library; its
+      # capture waits for the window's line saying whether it opened
+      q "CREATE TABLE IF NOT EXISTS viz_directives (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT NOT NULL DEFAULT (datetime('now')), view INTEGER, range INTEGER, cursor_day TEXT, trace_day TEXT, ghost_day TEXT, trace_id INTEGER, ghost_id INTEGER, capture TEXT, consumed INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'pending', error TEXT, result TEXT, applied_at TEXT); INSERT INTO viz_directives (view) VALUES (9);"
+      until_true "line from the lifts view saying whether its clip opened" '/usr/bin/grep -q "^lift demo: " "$log"'
+      opened="$(/usr/bin/grep "^lift demo: " "$log" | head -n 1)"
+      case "$opened" in
+        "lift demo: "*" opened from $demo") ;;
+        *) fail "$tag view 9: the 3D body did not open from $demo: $opened" ;;
+      esac
+    fi
     id="$(q "CREATE TABLE IF NOT EXISTS viz_directives (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT NOT NULL DEFAULT (datetime('now')), view INTEGER, range INTEGER, cursor_day TEXT, trace_day TEXT, ghost_day TEXT, trace_id INTEGER, ghost_id INTEGER, capture TEXT, consumed INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'pending', error TEXT, result TEXT, applied_at TEXT); INSERT INTO viz_directives (view, capture) VALUES ($v, 'png'); SELECT last_insert_rowid();")"
     waited=0
     answer=""
     while [ -z "$answer" ]; do
-      kill -0 "$pid" 2>/dev/null || { tail -n 20 "$work/$tag.log" >&2; echo "viz-pane: the window ended at $tag view $v" >&2; exit 1; }
+      kill -0 "$pid" 2>/dev/null || { tail -n 20 "$log" >&2; echo "viz-pane: the window ended at $tag view $v" >&2; exit 1; }
       [ "$waited" -lt "$limit" ] || { echo "viz-pane: no answer within ${limit}s for $tag view $v" >&2; exit 1; }
       sleep 1; waited=$((waited + 1))
       answer="$(q "SELECT status || '|' || COALESCE(result, '') FROM viz_directives WHERE id = $id AND status <> 'pending'")"
@@ -192,9 +261,21 @@ for tag in split-0.5 split-0 closed; do
     cp "$file" "$out/$tag/$v.png"
     [ "$open" = 0 ] || check "$out/$tag/$v.png" "$v" "$tag"
   done
+  # with the panel open, the helper the athlete's directory names is the
+  # one running the stand-in; with it closed, the panel started nothing
+  if [ "$open" = 1 ]; then
+    session="$(cat "$home/.stride/term-session" 2>/dev/null || true)"
+    hp="$(printf '%s\n' "$session" | awk '$1 == "stride-term" { print $4; exit }')"
+    [ -n "$hp" ] && kill -0 "$hp" 2>/dev/null ||
+      fail "$tag: the panel's helper is not running (its session file reads '${session:-nothing}')"
+  elif [ -e "$home/.stand-in-agent-ran" ]; then
+    fail "$tag: the closed panel started the stand-in agent"
+  fi
+  cp "$log" "$out/$tag/window.log"
   kill "$pid" 2>/dev/null || true
   wait "$pid" 2>/dev/null || true
   pid=""
+  end_helper
 done
 
 # the wordmark beside the open panel measures as it does with the panel closed
@@ -208,4 +289,4 @@ for v in $views; do
 done
 
 [ -z "$failed" ] || exit 1
-echo "viz-pane: beside the open coach panel, at the default split and the narrowest, every view kept off the divider, the map's routes sat centred inside the map in all three modes, and every view's wordmark measured $(mark "$out/closed/0.png") pixels as with the panel closed (captures in $out)"
+echo "viz-pane: beside the open coach panel, its helper running the stand-in agent at the default split and the narrowest, the lifts view opening the 3D body from $demo in every run, every view kept off the divider, the map's routes sat centred inside the map in all three modes, and every view's wordmark measured $(mark "$out/closed/0.png") pixels as with the panel closed (captures in $out)"

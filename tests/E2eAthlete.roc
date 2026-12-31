@@ -21,7 +21,7 @@
 import pf.Stdout
 import pf.Stderr
 import E2eKit exposing [env_or!, sh!]
-import E2eAthleteSql exposing [export_strava, gps_runs, gps_streams, hr_gaps, log, logs, modes, one, pastes, prelude, rate, rate_by_kind, series, stream_kinds, streams, two_classes, wprime_table]
+import E2eAthleteSql exposing [export_strava, gps_runs, gps_streams, hr_gaps, log, logs, modes, one, pastes, plan, prelude, rate, rate_by_kind, series, stream_kinds, streams, two_classes, wprime_table]
 import E2eAthleteRecordings exposing [around_break, couch_to_5k, easy_pool, gym_hr, lake_swims, odd_hr, pool_swimmer, ramp, relative_effort, steady_swims, treadmill_weeks, walker_positions, walker_sessions, weekly]
 
 E2eAthlete :: [].{
@@ -123,18 +123,49 @@ E2eAthlete :: [].{
 			Err(_) => []
 		}
 
-	# a day as SQL: `ago` days before today, or `plus` days after the start
-	# of the month `month_back` months back
+	# a day as SQL: `ago` days before today, `ahead` days after it, or `plus`
+	# days after the start of the month `month_back` months back
 	day_sql : Step -> Try(Str, Str)
 	day_sql = |step|
 		match get(step, "day.ago") {
 			Ok(ago) => Ok("date('now', '-${ago} days')")
-			Err(_) => {
-				back = get(step, "day.month_back")?
-				plus = get(step, "day.plus")?
-				Ok("date(date('now', 'start of month', '-${back} months'), '+${plus} days')")
-			}
+			Err(_) =>
+				match get(step, "day.ahead") {
+					Ok(ahead) => Ok("date('now', '+${ahead} days')")
+					Err(_) => {
+						back = get(step, "day.month_back")?
+						plus = get(step, "day.plus")?
+						Ok("date(date('now', 'start of month', '-${back} months'), '+${plus} days')")
+					}
+				}
 		}
+
+	# A planned session: done on the day of the session `id` names, linked
+	# to it; open or skipped on the step's `day`, a skipped one with its
+	# `reason`.
+	plan_sql : Step -> Try(Str, Str)
+	plan_sql = |step| {
+		status = opt(step, "status", "open")
+		intent = get(step, "intent")?
+		detail = get(step, "detail")?
+		on = |day, act| Ok(plan({ day, intent, detail, rationale: opt(step, "rationale", ""), target: opt(step, "target", ""), status, act, reason: opt(step, "reason", "") }))
+		match status {
+			"done" => {
+				id = int(step, "id")?
+				on("(SELECT day FROM sess WHERE id = ${I64.to_str(id)})", I64.to_str(id))
+			}
+
+			"open" => on(day_sql(step)?, "NULL")
+			"skipped" =>
+				if Str.is_empty(opt(step, "reason", "")) {
+					Err("a skipped session gives its reason")
+				} else {
+					on(day_sql(step)?, "NULL")
+				}
+
+			_ => Err("a planned session is open, done or skipped, not ${status}")
+		}
+	}
 
 	int : Step, Str -> Try(I64, Str)
 	int = |step, key| {
@@ -299,6 +330,7 @@ E2eAthlete :: [].{
 			"walker_sessions" => Ok(walker_sessions)
 			"walker_positions" => Ok(walker_positions)
 			"gym_hr" => Ok(gym_hr)
+			"plan" => plan_sql(step)
 			_ => Err("no step ${what}")
 		}
 	}

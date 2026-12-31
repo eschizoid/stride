@@ -1,10 +1,18 @@
 {
   "name": "swimmer",
-  "about": ["Half a year of pool swims in 25 m and 25 yd pools, trained in sets with rests at the wall, with CSS tests, and twelve weeks of open-water swims on a wrist's GPS; heart rate on half of them."],
+  "about": [
+    "Half a year of pool swims in 25 m and 25 yd pools, trained in sets with rests at the wall, with CSS tests, and twelve weeks of open-water swims on a wrist's GPS; heart rate on half of them.",
+    "A plan around today of swims alone: two done with her swims, one skipped, today's and one ahead, targets by pace per 100 m and by rating."
+  ],
   "grid": [{ "sport": "swimming", "level": "trained" }],
   "config": { "hr_z1_max": 125, "hr_z2_max": 145, "hr_z3_max": 158, "hr_z4_max": 168 },
   "steps": [
     { "do": "pool_swimmer" },
-    { "do": "rate", "where": "id IN (SELECT id FROM pool_fx WHERE hr = 0 AND id % 4 = 1 UNION ALL SELECT id FROM ow_fx WHERE hr = 0 AND id % 4 = 2)" }
+    { "do": "rate", "where": "id IN (SELECT id FROM pool_fx WHERE hr = 0 AND id % 4 = 1 UNION ALL SELECT id FROM ow_fx WHERE hr = 0 AND id % 4 = 2)" },
+    { "do": "plan", "id": 1001, "status": "done", "intent": "endurance", "detail": "Pool 2.5 km steady" },
+    { "do": "plan", "day": { "ago": 2 }, "status": "skipped", "reason": "the lake was too cold", "intent": "recovery", "detail": "Open water 30 min easy" },
+    { "do": "plan", "id": 1000, "status": "done", "intent": "threshold", "detail": "CSS set: 10 x 100 m, 15 s rest at the wall", "target": "10x100m@1:45/100m" },
+    { "do": "plan", "day": { "ago": 0 }, "intent": "vo2max", "detail": "8 x 50 m fast, 30 s rest", "target": "8x0:45@RPE8" },
+    { "do": "plan", "day": { "ahead": 2 }, "intent": "endurance", "detail": "Pool 3 km aerobic", "target": "1x60:00@RPE5" }
   ]
 }
