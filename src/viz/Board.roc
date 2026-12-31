@@ -319,33 +319,33 @@ Board :: [].{
 	}
 
 	legend_items : Ui.Model, U64 -> List({ name : Str, kind : LegKind, gap : F32 })
-	legend_items = |model, step| {
+	legend_items = |model, at_step| {
 		k = bar_kinds(model)
 		gap = Marks.key_item_gap
-		inner = if (step >= 3) group_gap else gap
+		inner = if (at_step >= 3) group_gap else gap
 		lines = [
 			{ name: "Fitness", kind: Line(Theme.ctl_c), gap },
 			{ name: "Fatigue", kind: Line(Theme.atl_c), gap },
-			{ name: if (step >= 2) "Form" else "Form (above 0 = fresh)", kind: Line(Theme.tsb_c), gap },
+			{ name: if (at_step >= 2) "Form" else "Form (above 0 = fresh)", kind: Line(Theme.tsb_c), gap },
 		]
 		kinds = List.join([
-			if (k.done) [{ name: if (step == 0) "daily load" else if (step >= 3) "" else "done", kind: Filled, gap: inner }] else [],
-			if (k.none_yet) [{ name: if (step == 0) "no load yet" else "none yet", kind: Outline, gap: inner }] else [],
+			if (k.done) [{ name: if (at_step == 0) "daily load" else if (at_step >= 3) "" else "done", kind: Filled, gap: inner }] else [],
+			if (k.none_yet) [{ name: if (at_step == 0) "no load yet" else "none yet", kind: Outline, gap: inner }] else [],
 			if (k.planned) [{ name: "planned", kind: Dashed, gap: inner }] else [],
 		])
-		List.concat(lines, if (step == 0 or List.is_empty(kinds)) kinds else List.prepend(kinds, { name: "load", kind: Word, gap: Theme.key_gap }))
+		List.concat(lines, if (at_step == 0 or List.is_empty(kinds)) kinds else List.prepend(kinds, { name: "load", kind: Word, gap: Theme.key_gap }))
 	}
 
 	# the key's items at a step from (x0, y0), an item that would pass the
 	# card's inner right edge starting the next row
 	legend_lay : Ui.Model, U64, F32, F32 -> List(LegItem)
-	legend_lay = |model, step, x0, y0| {
+	legend_lay = |model, at_step, x0, y0| {
 		m = Scene.measure_of(model)
 		w = |t| if (t == "") 0.0 else m(t, Marks.key_size, Prose)
 		right = card_right(model.win.w)
 		(
 			List.fold(
-				legend_items(model, step),
+				legend_items(model, at_step),
 				{ at: x0, y: y0, out: [] },
 				|acc, it| {
 					lead =
