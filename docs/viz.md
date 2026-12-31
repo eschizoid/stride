@@ -40,13 +40,14 @@ fresh, as after a taper / fresh, fitness falling.
 Big-number tiles carry the artifact's reading aids: fitness, fatigue and form with their one-line meanings, form's
 saying it is read after the day's load (ADR 0030), plus an event slot that counts down to the next event, says
 `done, 3d ago` under the event's name for up to seven days after one, and names the add command when none is planned. A
-long event name wraps to two lines rather than losing its end. Under the countdown the slot carries the projection. With
-an event ahead it is the fitness and form `stride project` returns for the event's own date, however far away the event
-is ("06-26: fitness 54.9, form 1.3", the text `stride events` prints for the same day and numbers), called the "event
-day". With none it is the projection to the written plan's last day, called the "plan's last day". Either way the second
-line counts the days estimated from the athlete's history ("event day, 20 days estimated"), or the days with no estimate
-when the history is too thin to estimate them, or says "all from targets", or "all rest" when every projected day is a
-rest session.
+long event name wraps to two lines rather than losing its end. Its countdown reads the days and the day and month, "in
+59 days, 28 Feb", "tomorrow" or "today" by name, with the year only from the same day and month a year on, where the two
+alone could name two days. Under it the slot carries the projection. With an event ahead it is the fitness and form
+`stride project` returns for the event's own date, however far away the event is ("that day: fitness 23.6, form 1.1",
+"today" on the day itself), then how many of the days to it have no plan, which the forecast fills ("57 of the 59 days
+have no plan; the forecast fills them"), with the days that have nothing to estimate from named; every day planned gives
+no such line. With no event it is the projection to the written plan's last day ("12-15: fitness 54.9, form 1.3"),
+called the "plan's last day", with the days estimated from the athlete's history, or "all from targets", or "all rest".
 
 The plot draws part of the same projection. The window reads the `series` of one `stride project` call, the engine's
 walk day by day to the later of the plan's last day and the next event, so the board and the command cannot disagree
@@ -72,19 +73,20 @@ it falls, and a key in a band of its own over the plot (no line the plot draws c
 projected and where the drawn days' loads came from, in the words `stride project` prints ("5 from targets, 2 from your
 recent training"). Under the key a line says how close the forecast has been, the line `stride project` and
 `stride doctor` print: the mean fitness error of forecasts made two weeks ahead, over the 8 weeks to the day it names,
-beside the error of assuming fitness stays put ("8 weeks to 11-08, 2 weeks out: fitness forecast off by 2.1 on average,
-2.1 if fitness stayed put"), or that there is too little history yet to check it. Its distance is the check's, the same
-on every range, and not how far the dashed lines reach. It speaks for fitness only, and a check that could not run draws
-no line. When the measured days the range draws hold sessions whose load the engine approximated (ADR 0003), a row under
-the forecast check counts them over every sport: sessions filled from the athlete's usual load for their sport (load
-model `imputed`, "includes 35 sessions scored from your usual load for the sport"), unrated lifts whose heart-rate load
-is scaled by the athlete's own ratings (`calibrated_hr`, "includes 12 sessions scored from heart rate and your
-ratings"), or both, counted together as one number that names both sources ("includes 47 sessions scored from your usual
-load for the sport, or from your ratings"); with none, the row is not there. The career page's fitness panel and the
-weeks tab's load mode carry the same note, counting the page's family over its whole arc and every sport from the first
-drawn week on; on a narrow window the load mode writes it on the row under its key. When the measured days the range
-draws hold sessions with no load yet, a line for each kind says how many of their sessions, by what gives them a load:
-those analyze scored with no load, which a rating scores
+beside the error of guessing no change ("past forecasts 2 weeks ahead were off by 2.1 fitness on average over the 8
+weeks to 11-08; guessing no change was off by 2.1"), or that there is too little history yet to check it. Where the key
+band has no room, the line gives way with the notes past the first. Its distance is the check's, the same on every
+range, and not how far the dashed lines reach. It speaks for fitness only, and a check that could not run draws no line.
+When the measured days the range draws hold sessions whose load the engine approximated (ADR 0003), a row under the
+forecast check counts them over every sport: sessions filled from the athlete's usual load for their sport (load model
+`imputed`, "includes 35 sessions scored from your usual load for the sport"), unrated lifts whose heart-rate load is
+scaled by the athlete's own ratings (`calibrated_hr`, "includes 12 sessions scored from heart rate and your ratings"),
+or both, counted together as one number that names both sources ("includes 47 sessions scored from your usual load for
+the sport, or from your ratings"); with none, the row is not there. The career page's fitness panel and the weeks tab's
+load mode carry the same note, counting the page's family over its whole arc and every sport from the first drawn week
+on; on a narrow window the load mode writes it on the row under its key. When the measured days the range draws hold
+sessions with no load yet, a line for each kind says how many of their sessions, by what gives them a load: those
+analyze scored with no load, which a rating scores
 (`2 of your 3 sessions have no load yet - rate how hard they felt on Strava, or tell the coach`), then those not scored
 yet, which analyze scores (`1 of your 3 sessions is not scored yet - ask the coach to score it`), each with its command
 in its place when no coach agent can answer. Each of their days with no load at all takes a faint outline at the foot of

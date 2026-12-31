@@ -426,16 +426,16 @@ Load :: [].{
 	# The forecast check measures, for each of the last weeks, how far the
 	# fitness the projection forecast some days ahead lay from the fitness
 	# then recorded, and how far the fitness of the forecast's first day lay
-	# from it, the forecast that changes nothing. One line names the day the
-	# newest checked week ends and states the mean size of each error at one
-	# distance ahead, so a reader sees whether the forecast did better than
-	# no change and how recent the weeks are, or that the record is too
-	# short to check it; `stride project`, `stride doctor` and the board's key print
-	# the same line.
+	# from it, the guess that nothing changes. One line states the mean size
+	# of each error at one distance ahead over the weeks checked, naming the
+	# day the newest of them ends, so a reader sees whether the forecast did
+	# better than guessing no change and how recent the weeks are, or that
+	# the record is too short to check it; `stride project`, `stride doctor`
+	# and the board's key print the same line.
 	check_text : { known : Bool, weeks : U64, through : Str, days_out : I64, mae : F64, unchanged : F64 } -> Str
 	check_text = |c|
-		if (c.known) "${c.weeks.to_str()} weeks to ${Str.drop_first_bytes(c.through, 5) ?? c.through}, ${ahead_text(c.days_out)}: fitness forecast off by ${tenths(c.mae)} on average, ${tenths(c.unchanged)} if fitness stayed put"
-		else "too little history yet to check the forecast at ${ahead_text(c.days_out)}"
+		if (c.known) "past forecasts ${ahead_text(c.days_out)} were off by ${tenths(c.mae)} fitness on average over the ${weeks_text(c.weeks)} to ${Str.drop_first_bytes(c.through, 5) ?? c.through}; guessing no change was off by ${tenths(c.unchanged)}"
+		else "too little history yet to check forecasts ${ahead_text(c.days_out)}"
 
 	# the distance ahead the one-line check states
 	check_line_days : I64
@@ -444,19 +444,23 @@ Load :: [].{
 	# a distance ahead in whole weeks when it is one, else in days
 	ahead_text : I64 -> Str
 	ahead_text = |d|
-		if (d == 7) "1 week out"
-		else if (d > 0 and d % 7 == 0) "${(d // 7).to_str()} weeks out"
-		else if (d == 1) "1 day out"
-		else "${d.to_str()} days out"
+		if (d == 7) "1 week ahead"
+		else if (d > 0 and d % 7 == 0) "${(d // 7).to_str()} weeks ahead"
+		else if (d == 1) "1 day ahead"
+		else "${d.to_str()} days ahead"
+
+	weeks_text : U64 -> Str
+	weeks_text = |n| if (n == 1) "1 week" else "${n.to_str()} weeks"
 
 	# a size to one decimal
 	tenths : F64 -> Str
 	tenths = |x| Fmt.tenths((x * 10.0).round_to_i64_try().ok_or(0))
 
-	expect check_text({ known: Bool.True, weeks: 8, through: "2026-11-08", days_out: 14, mae: 2.14, unchanged: 2.08 }) == "8 weeks to 11-08, 2 weeks out: fitness forecast off by 2.1 on average, 2.1 if fitness stayed put"
-	expect check_text({ known: Bool.True, weeks: 8, through: "2026-11-15", days_out: 7, mae: 0.96, unchanged: 1.5 }) == "8 weeks to 11-15, 1 week out: fitness forecast off by 1.0 on average, 1.5 if fitness stayed put"
-	expect check_text({ known: Bool.False, weeks: 8, through: "", days_out: 28, mae: 0.0, unchanged: 0.0 }) == "too little history yet to check the forecast at 4 weeks out"
-	expect ahead_text(10) == "10 days out" and ahead_text(1) == "1 day out"
+	expect check_text({ known: Bool.True, weeks: 8, through: "2026-11-08", days_out: 14, mae: 2.14, unchanged: 2.08 }) == "past forecasts 2 weeks ahead were off by 2.1 fitness on average over the 8 weeks to 11-08; guessing no change was off by 2.1"
+	expect check_text({ known: Bool.True, weeks: 8, through: "2026-11-15", days_out: 7, mae: 0.96, unchanged: 1.5 }) == "past forecasts 1 week ahead were off by 1.0 fitness on average over the 8 weeks to 11-15; guessing no change was off by 1.5"
+	expect check_text({ known: Bool.True, weeks: 1, through: "2026-11-15", days_out: 1, mae: 0.4, unchanged: 0.5 }) == "past forecasts 1 day ahead were off by 0.4 fitness on average over the 1 week to 11-15; guessing no change was off by 0.5"
+	expect check_text({ known: Bool.False, weeks: 8, through: "", days_out: 28, mae: 0.0, unchanged: 0.0 }) == "too little history yet to check forecasts 4 weeks ahead"
+	expect ahead_text(10) == "10 days ahead" and ahead_text(1) == "1 day ahead"
 
 	# ── where a projected day's load comes from (ADR 0022) ────────────────
 	# Every projected day names one source: a target its inputs price, a

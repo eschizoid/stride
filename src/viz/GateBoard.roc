@@ -131,7 +131,7 @@ GateBoard :: [].{
 				..base.board,
 				kpis: List.map([0.U8, 1, 2], |sel| { v: p, cap: p, sel }),
 				ev_tile_name: List.map(name.lines, |l| txt(l, name.size)),
-				ev_tile_sub: txt(if (ev == 0) "in 100d, ${long_day}" else if (ev == 2) "in 7d, 2026-11-19" else "today, 2026-11-12", 11.0),
+				ev_tile_sub: txt(if (ev == 0) Board.ev_when(100, long_day) else if (ev == 2) Board.ev_when(7, "2026-11-19") else Board.ev_when(0, "2026-11-12"), 11.0),
 				ev_short: Board.ev_short_of(if (ev == 0) long_day else if (ev == 2) "2026-11-19" else "2026-11-12", event, if (ev == 0) 100 else if (ev == 2) 7 else 0, event, 3),
 				ev_tile_proj: if (ev == 0) List.map(Board.tile_lines(long_day, "2027-03-12", projection, to_event), |l| txt(l, 10.0)) else if (ev == 2) List.map(Board.tile_lines("2026-11-19", "2026-11-19", projection, projection), |l| txt(l, 10.0)) else [],
 				proj: proj,
@@ -301,8 +301,8 @@ expect {
 				owned = Board.owned(f.model, measure)
 				# a line a narrow room wraps reads whole across its lines
 				drawn = |s| GateKit.writes(owned, s)
-				measured = drawn("8 weeks to 11-08, 2 weeks out: fitness forecast off by 2.1 on average, 2.1 if fitness stayed put")
-				short = drawn("too little history yet to check the forecast at 2 weeks out")
+				measured = drawn("past forecasts 2 weeks ahead were off by 2.1 fitness on average over the 8 weeks to 11-08; guessing no change was off by 2.1")
+				short = drawn("too little history yet to check forecasts 2 weeks ahead")
 				if (GateBoard.dropped_note(f.model, Check)) !measured and !short
 				else if (Str.contains(f.name, "event=0")) measured and !short
 				else if (Str.contains(f.name, "event=2")) short and !measured
