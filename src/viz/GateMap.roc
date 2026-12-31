@@ -315,11 +315,7 @@ expect {
 }
 
 # the map's gate, over every map fixture
-expect {
-	fails = GateKit.failures(|m| GateKit.judge(Map.owned(m, GateKit.measure), Map.marks(m, GateKit.measure)), GateMap.map_models)
-	dbg { at: 318, fails: List.take_first(fails, 12) }
-	fails == []
-}
+expect GateKit.failures(|m| GateKit.judge(Map.owned(m, GateKit.measure), Map.marks(m, GateKit.measure)), GateMap.map_models) == []
 
 # The map's data lines draw through Chart, each a chart line: a route in
 # its sport's colour, a heat pass in the counting ink, and a playback
@@ -420,24 +416,12 @@ expect List.all(
 # every map mode at the size the window opens, judged in the built-in face,
 # which runs wider than the brand faces: the title and every note still
 # keep apart
-expect {
-	fails = GateKit.failures(|m| GateKit.judge(Map.owned(m, GateKit.builtin_measure), Map.marks(m, GateKit.builtin_measure)), List.keep_if(GateMap.map_models, |e| Str.ends_with(e.name, " at ${GateKit.size_name(GateKit.default_size)}")))
-	dbg { at: 419, fails: List.take_first(fails, 12) }
-	fails == []
-}
+expect GateKit.failures(|m| GateKit.judge(Map.owned(m, GateKit.builtin_measure), Map.marks(m, GateKit.builtin_measure)), List.keep_if(GateMap.map_models, |e| Str.ends_with(e.name, " at ${GateKit.size_name(GateKit.default_size)}"))) == []
 
 # the map's card holds its lines inside it and apart, and stays inside the
 # map, at the default window in the brand faces and in the built-in face
-expect {
-	fails = GateKit.failures(|m| GateMap.card_judge(m, GateKit.measure), GateMap.card_models)
-	dbg { at: 423, fails: List.take_first(fails, 12) }
-	fails == []
-}
-expect {
-	fails = GateKit.failures(|m| GateMap.card_judge(m, GateKit.builtin_measure), GateMap.card_models)
-	dbg { at: 424, fails: List.take_first(fails, 12) }
-	fails == []
-}
+expect GateKit.failures(|m| GateMap.card_judge(m, GateKit.measure), GateMap.card_models) == []
+expect GateKit.failures(|m| GateMap.card_judge(m, GateKit.builtin_measure), GateMap.card_models) == []
 
 # the name models hold names in both faces, and the gate above judges them,
 # each placed name being among the boxes the view owns: the opening and
@@ -724,7 +708,6 @@ expect {
 		} else {
 			Bool.True
 		}
-	dbg { at: 695, sizes: List.map(List.concat(alone, GateKit.panel_sizes), |sz| { w: sz.w, closed: drawn(Bool.False, Pane.closed, GateKit.measure, Map.hint_for(10, Bool.True), sz.w), open: drawn(Bool.True, open, GateKit.measure, Map.hint_text(10), sz.w) }) }
 	List.all(
 		hints,
 		|t| Str.contains(t, zoom)
@@ -745,7 +728,6 @@ expect {
 	room = |w| Chrome.foot_room({ w, h: 600.0 })
 	drawn = |on, pane, w| Str.join_with(Chrome.foot_groups(on, pane, GateKit.measure, room(w), Map.above_hint), "   ")
 	open = { ..Pane.closed, open: Bool.True }
-	dbg { at: 727, sizes: List.map(GateKit.sizes, |sz| { w: sz.w, closed: drawn(Bool.False, Pane.closed, sz.w), open: drawn(Bool.True, open, sz.w) }) }
 	List.all(
 		GateKit.panel_sizes,
 		|sz| Str.contains(drawn(Bool.True, open, sz.w), "click a place to open")
