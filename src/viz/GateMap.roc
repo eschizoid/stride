@@ -763,3 +763,26 @@ expect {
 	r = Map.rect(base.win)
 	List.any(Map.scene(base, GateKit.measure), |p| p.item.text == Map.no_routes_text(NoGps, Bool.False) and (p.box.x - (r.x + Theme.card_pad)).abs() < 0.5)
 }
+
+# the routes mode names every sport whose colour its routes wear, once a
+# colour, and playback names the faint part not yet travelled before its
+# speed ramp
+expect {
+	base = GateMap.with_data({ ..GateKit.athlete_model(GateKit.first_athlete, GateKit.default_size), view: 10 }, GateMap.map_fixture)
+	keys = |m| List.map(Map.owned(m, GateKit.measure), |o| o.key)
+	items = Map.sport_items(base.map.data.routes)
+	!(List.is_empty(items))
+		and List.all(items, |i| List.contains(keys(base), "'${i.word}'"))
+		and List.all(items, |i| List.len(List.keep_if(items, |j| j.color == i.color)) == 1)
+		and List.contains(keys({ ..base, view: 12 }), "'${Map.ahead_text}'")
+		and !(List.contains(keys({ ..base, view: 11 }), "'${Map.ahead_text}'"))
+}
+
+# beside the coach panel the modes' titles take their own row under the
+# switch, at their size, and the map starts under it
+expect {
+	m = GateMap.with_data({ ..GateKit.athlete_model(GateKit.first_athlete, { w: 500.0, h: 566.0 }), view: 10 }, GateMap.map_fixture)
+	placed = Map.scene(m, GateKit.measure)
+	Map.title_below(500.0) and !(Map.title_below(1280.0))
+		and List.any(placed, |p| p.item.text == Map.title_text(10) and p.item.size == 15.0 and p.box.y + p.box.h <= (Map.rect(m.win)).y)
+}

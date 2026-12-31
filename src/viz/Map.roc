@@ -429,9 +429,9 @@ Map :: [].{
 	no_routes_text : Db.RouteGap, Bool -> Str
 	no_routes_text = |gap, agent|
 		match gap {
-			NothingSynced => "nothing synced yet - press U to sync, which fetches a GPS route per outdoor session"
-			Owed => "no GPS routes yet - press U to sync, which fetches one per outdoor session"
-			Unread => Say.coach_or(agent, "no GPS route would read - ask the coach to fetch them again", "no GPS route would read - `stride sync --all` asks for them again")
+			NothingSynced => "nothing synced yet - press U to sync, which fetches your sessions and their GPS routes"
+			Owed => "routes not fetched yet - press U to sync, which fetches each outdoor session's GPS route"
+			Unread => Say.coach_or(agent, "no GPS route could be read - ask the coach to fetch them again", "no GPS route could be read - `stride sync --all` fetches them again (it re-reads your whole Strava history)")
 			NoGps => "no GPS routes yet - indoor sessions carry none; an outdoor session recorded with GPS draws here"
 		}
 
@@ -453,9 +453,24 @@ Map :: [].{
 		}
 
 	# the map's rectangle: the panel between the title row and the hint row,
-	# starting where every card does and ending on the content's right edge
+	# starting where every card does and ending on the content's right edge;
+	# where the modes' titles take a row of their own under the switch
+	# (title_below), the map starts under that row
 	rect : { w : F32, h : F32 } -> Geo.Rect
-	rect = |win| { x: Theme.edge_l, y: 100.0, w: Theme.right_edge(win.w) - Theme.edge_l, h: win.h - 100.0 - 48.0 }
+	rect = |win| {
+		top = 100.0 + (if (title_below(win.w)) title_row else 0.0)
+		{ x: Theme.edge_l, y: top, w: Theme.right_edge(win.w) - Theme.edge_l, h: win.h - top - 48.0 }
+	}
+
+	# A mode's title shares the switch's row while the longest of the three
+	# fits there at a generous advance per character of its 15-point face,
+	# so no face measures it short of the row; else every mode's title takes
+	# a row of its own under the switch, at the same size, never dropped.
+	title_below : F32 -> Bool
+	title_below = |win_w| List.any([10, 11, 12], |v| title_x + U64.to_f32(Str.count_utf8_bytes(title_text(v))) * 8.6 > Theme.right_edge(win_w))
+
+	title_row : F32
+	title_row = 26.0
 
 	# The rectangle an opening fits the routes into: the map less the rows
 	# its overlays take at its top (the play clock) and its bottom (the key),
@@ -984,36 +999,70 @@ Map :: [].{
 	heat_key_n : U64
 	heat_key_n = 8
 
-	# A mode's key: the word at its low end, its swatches' colours low to
-	# high, and the word at its high end. Heat's samples the ramp the shader
-	# tone-maps through, playback's is the speed ramp's steps, slowest first.
-	Key : { lo : Str, steps : List(Color.Rgba), hi : Str }
+	# A mode's key: first its named swatches, each a colour and its word,
+	# then the word at a ramp's low end, the ramp's colours low to high and
+	# the word at its high end. Routes names each sport the map draws, by
+	# its colour; heat samples the ramp the shader tone-maps through;
+	# playback names the faint ink of the part not yet travelled, then the
+	# speed ramp's steps, slowest first.
+	Key : { items : List({ color : Color.Rgba, word : Str }), lo : Str, steps : List(Color.Rgba), hi : Str }
 
 	key_of : Ui.Model -> Try(Key, [NoKey])
 	key_of = |model|
 		if List.is_empty(model.map.data.routes) {
 			Err(NoKey)
 		} else if model.view == 11 {
-			Ok({ lo: "fewer passes", steps: List.map_with_index(List.repeat(0, heat_key_n), |_z, i| Motion.heat_rgba(U64.to_f32(i) / U64.to_f32(heat_key_n - 1))), hi: "more passes" })
+			Ok({ items: [], lo: "fewer passes", steps: List.map_with_index(List.repeat(0, heat_key_n), |_z, i| Motion.heat_rgba(U64.to_f32(i) / U64.to_f32(heat_key_n - 1))), hi: "more passes" })
 		} else if model.view == 12 {
-			Ok({ lo: "slower", steps: List.map_with_index(Theme.speed_ramp, |_c, i| Chart.color(Speed(i))), hi: "faster" })
+			Ok({ items: [{ color: Chart.color(Rug), word: ahead_text }], lo: "slower", steps: List.map_with_index(Theme.speed_ramp, |_c, i| Chart.color(Speed(i))), hi: "faster" })
 		} else {
-			Err(NoKey)
+			Ok({ items: sport_items(model.map.data.routes), lo: "", steps: [], hi: "" })
 		}
 
-	# the key's chip in the map's bottom-left corner, where its low word,
-	# its swatches and its high word start, and the row they sit on
-	key_chip : Ui.Model, Scene.Measure -> Try({ box : Labels.Rect, lo_x : F32, run : List(Labels.Rect), hi_x : F32, y : F32, key : Key }, [NoKey])
+	# the part of a route playback has not reached yet, as its key names it
+	ahead_text : Str
+	ahead_text = "still ahead"
+
+	# one key item a colour the routes wear, in the order the routes first
+	# wear it, named by the first sport that wears it
+	sport_items : List(Db.MapLine) -> List({ color : Color.Rgba, word : Str })
+	sport_items = |routes|
+		List.fold(
+			routes,
+			[],
+			|acc, l| {
+				c = Chart.color(route_role(l))
+				if (List.any(acc, |i| i.color == c)) acc else List.append(acc, { color: c, word: Sports.plain_name(Sports.canonical(l.session.sport)) })
+			},
+		)
+
+	# the key's chip in the map's bottom-left corner: its named swatches and
+	# their words, then its ramp's low word, swatches and high word, on one
+	# row; named swatches that would run past the map's right edge are left
+	# out, the ramp kept whole
+	key_chip : Ui.Model, Scene.Measure -> Try({ box : Labels.Rect, items : List({ swatch : Labels.Rect, word_x : F32, word : Str, color : Color.Rgba }), lo_x : F32, run : List(Labels.Rect), hi_x : F32, y : F32, key : Key }, [NoKey])
 	key_chip = |model, measure| {
 		key = key_of(model)?
 		r = rect(model.win)
 		y = r.y + r.h - 14.0 - 2.0 * chip_pad - 8.0
 		x = r.x + 8.0
-		run = Marks.swatch_run(Marks.key_after(x + chip_pad + measure(key.lo, 11.0, Data)), y + chip_pad, 11.0, List.len(key.steps))
-		hi_x = Marks.label_x(Marks.run_box(run))
-		w = hi_x + measure(key.hi, 11.0, Data) + chip_pad - x
-		box = { x, y, w, h: 14.0 + 2.0 * chip_pad }
-		if (under_list(model, measure, box)) Err(NoKey) else Ok({ box, lo_x: x + chip_pad, run, hi_x, y: y + chip_pad, key })
+		ramp_w = if (key.lo == "") 0.0 else measure(key.lo, 11.0, Data) + Theme.group_gap + U64.to_f32(List.len(key.steps)) * 16.0 + measure(key.hi, 11.0, Data) + Theme.group_gap
+		placed = List.fold(
+			key.items,
+			{ at: x + chip_pad, out: [] },
+			|acc, it| {
+				sw = Marks.swatch_box(acc.at, y + chip_pad, 11.0)
+				word_x = Marks.label_x(sw)
+				end = word_x + measure(it.word, 11.0, Data)
+				if (end + ramp_w + chip_pad > r.x + r.w - 8.0 and !(List.is_empty(acc.out))) acc else { at: end + Theme.group_gap, out: List.append(acc.out, { swatch: sw, word_x, word: it.word, color: it.color }) }
+			},
+		)
+		lo_x = placed.at
+		run = if (key.lo == "") [] else Marks.swatch_run(Marks.key_after(lo_x + measure(key.lo, 11.0, Data)), y + chip_pad, 11.0, List.len(key.steps))
+		hi_x = if (key.lo == "") lo_x else Marks.label_x(Marks.run_box(run))
+		right = if (key.lo == "") (placed.at - Theme.group_gap) else hi_x + measure(key.hi, 11.0, Data)
+		box = { x, y, w: right + chip_pad - x, h: 14.0 + 2.0 * chip_pad }
+		if (under_list(model, measure, box) or (List.is_empty(placed.out) and key.lo == "")) Err(NoKey) else Ok({ box, items: placed.out, lo_x, run, hi_x, y: y + chip_pad, key })
 	}
 
 	# every overlay chip the view draws over the picture
@@ -1037,7 +1086,7 @@ Map :: [].{
 		backings = if (List.is_empty(model.map.data.routes)) [] else List.join(List.map(overlay_chips(model, measure), |b| Marks.round(b, Theme.chip_r, Color.with_alpha(Theme.panel, Theme.a_backing))))
 		swatches =
 			match key_chip(model, measure) {
-				Ok(k) => List.join(List.map2(k.run, k.key.steps, Marks.swatch_bar))
+				Ok(k) => List.concat(List.join(List.map(k.items, |i| Marks.swatch_bar(i.swatch, i.color))), List.join(List.map2(k.run, k.key.steps, Marks.swatch_bar)))
 				Err(_) => []
 			}
 		List.concat(backings, swatches)
@@ -1712,16 +1761,17 @@ Map :: [].{
 				(Ok(_), Ok(it)) => [fix(fitted(model, measure, it), r.x + corner_in, r.y + corner_in, Left, r)]
 				(Ok(_), Err(_)) => if (model.view == 12) [fix(Scene.data(clock_text(Motion.play_time(model.map.play.secs, longest(model))), 12.0, Theme.ink_muted), r.x + corner_in, r.y + corner_in, Left, r)] else []
 			}
-		# the title gives way where its row cannot hold it between the chips
-		# and the content's right edge
+		# the title on the switch's row, or on its own row under the switch
+		# where the modes' titles do not fit beside it (title_below), at its
+		# size, never dropped
 		tx = title_at(model)
-		title_fits = tx + measure(title_text(model.view), 15.0, Prose) <= Theme.right_edge(model.win.w)
+		title_fits = !(title_below(model.win.w)) and tx + measure(title_text(model.view), 15.0, Prose) <= Theme.right_edge(model.win.w)
 		List.join([
-			if (title_fits) [fix(Scene.prose(title_text(model.view), 15.0, Theme.ink_muted), tx, 70.0, Left, panel)] else [],
+			if (title_fits) [fix(Scene.prose(title_text(model.view), 15.0, Theme.ink_muted), tx, 70.0, Left, panel)] else [fix(Scene.prose(title_text(model.view), 15.0, Theme.ink_muted), Theme.edge_l, 70.0 + title_row, Left, panel)],
 			Chrome.foot(model, measure, hint_line(model)),
 			corner,
 			match key_chip(model, measure) {
-				Ok(k) => [fix(Scene.data(k.key.lo, 11.0, Theme.ink_muted), k.lo_x, k.y, Left, r), fix(Scene.data(k.key.hi, 11.0, Theme.ink_muted), k.hi_x, k.y, Left, r)]
+				Ok(k) => List.concat(List.map(k.items, |i| fix(Scene.data(i.word, 11.0, Theme.ink_muted), i.word_x, k.y, Left, r)), if (k.key.lo == "") [] else [fix(Scene.data(k.key.lo, 11.0, Theme.ink_muted), k.lo_x, k.y, Left, r), fix(Scene.data(k.key.hi, 11.0, Theme.ink_muted), k.hi_x, k.y, Left, r)])
 				Err(_) => []
 			},
 			chip_texts(model, measure),
