@@ -421,7 +421,7 @@ expect {
 			|f| {
 				texts = List.map(Board.owned(f.model, measure), |o| o.key)
 				List.is_empty(Board.shown_proj(f.model))
-					and List.any(texts, |t| GateKit.opens(t, Board.no_forecast_text))
+					and List.any(texts, |t| GateKit.opens(t, Board.key_said(Chrome.answers(f.model), Board.no_forecast_text)))
 					and !(List.any(texts, |t| GateKit.opens(t, Board.no_plan_text)))
 			},
 		)

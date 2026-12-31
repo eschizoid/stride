@@ -334,7 +334,7 @@ Shapes :: [].{
 	board_fixtures : List(Fixture)
 	board_fixtures = {
 		a = GateKit.first_athlete
-		List.join(
+		series = List.join(
 			List.map(
 				board_series,
 				|s| List.join(
@@ -351,7 +351,26 @@ Shapes :: [].{
 				),
 			),
 		)
+		List.concat(series, failed_projection_fixtures)
 	}
+
+	# a plan lies ahead and its projection could not be read, so the key
+	# says the forecast failed and names its step; on a Full view and on the
+	# narrowest share beside the coach panel
+	failed_projection_fixtures : List(Fixture)
+	failed_projection_fixtures = {
+		a = GateKit.first_athlete
+		List.map(
+			List.keep_if(GateKit.sizes, |sz| Theme.full(sz.w) or GateKit.size_name(sz) == failed_projection_beside),
+			|sz| {
+				m = GateBoard.board_model(GateKit.athlete_model(a, sz), a, 0, 30, 2)
+				{ name: "form with a failed projection at ${GateKit.size_name(sz)}", model: { ..m, board: { ..m.board, proj: [], proj_check: [], ev_tile_proj: [], proj_keys: List.map([30.U64, 60, 90], |r| { r, t: GateBoard.txt(Board.key_text("2026-11-19", []), 11.0) }) } }, empty: "" }
+			},
+		)
+	}
+
+	failed_projection_beside : Str
+	failed_projection_beside = "500x566"
 
 	# ── the lifts tab ───────────────────────────────────────────────────────
 	# a lift whose daily estimates stand in the same ratio to its heaviest
@@ -927,6 +946,18 @@ expect {
 # Beside a coach agent no text the window draws names a stride command,
 # over every shape: each step reads in the coach's words (core Say).
 expect Shapes.failures(|f| List.keep_oks(Shapes.owned_of({ ..f.model, coach: { ..f.model.coach, on: Bool.True, found: Bool.True, agents: { claude: Bool.True, codex: Bool.False, agy: Bool.False } } }, GateKit.measure), |o| if (Say.names_command(o.key)) Ok("${o.key} names a stride command beside a coach") else Err(Clean)), Shapes.fixtures) == []
+
+# A failed projection is among the shapes on a Full view and beside the
+# coach panel, and its key draws the coach's words beside a coach agent and
+# the terminal step without one.
+expect {
+	failed = Shapes.failed_projection_fixtures
+	coached = |m| { ..m, coach: { ..m.coach, on: Bool.True, found: Bool.True, agents: { claude: Bool.True, codex: Bool.False, agy: Bool.False } } }
+	draws = |m, t| List.any(Shapes.owned_of(m, GateKit.measure), |o| GateKit.opens(o.key, t))
+	List.any(failed, |f| Theme.full(f.model.win.w))
+		and List.any(failed, |f| GateKit.size_name({ w: f.model.win.w, h: f.model.win.h }) == Shapes.failed_projection_beside)
+		and List.all(failed, |f| draws(coached(f.model), "the forecast could not be worked out - ask the coach why") and draws(f.model, "the forecast could not be worked out - in a terminal: stride project shows why"))
+}
 
 # One pass over every shape in the window's face: the label gate (no two
 # texts overlap, none leaves its region or covers a shape but its own, the

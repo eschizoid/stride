@@ -626,8 +626,19 @@ Board :: [].{
 	no_plan_text : Str
 	no_plan_text = "no sessions planned ahead, so the chart draws no forecast"
 
+	# a plan lies ahead and its projection could not be read: the terminal's
+	# text, with the coach's words for a window beside a coach agent
 	no_forecast_text : Str
-	no_forecast_text = "the forecast could not be worked out - run stride project to see why"
+	no_forecast_text = "the forecast could not be worked out - `stride project` shows why"
+
+	no_forecast_coach : Str
+	no_forecast_coach = "the forecast could not be worked out - ask the coach why"
+
+	# the projection's key as the window says it: the failed forecast's step
+	# in the coach's words beside a coach agent and as a terminal step
+	# without one (core Say); any other key unchanged
+	key_said : Bool, Str -> Str
+	key_said = |agent, s| if (s == no_forecast_text) Say.coach_or(agent, no_forecast_coach, no_forecast_text) else s
 
 	# the projected stretch of one series as the draw-in has reached it:
 	# from the latest measured day through each projected day whose segment
@@ -700,7 +711,7 @@ Board :: [].{
 			Warn => if (model.board.ev_warn_found) wrap(model.board.ev_warn) else []
 			Key =>
 				match List.first(List.keep_if(model.board.proj_keys, |k| k.r == model.range)) {
-					Ok(k) => wrap(k.t)
+					Ok(k) => wrap({ ..k.t, s: key_said(Chrome.answers(model), k.t.s) })
 					Err(_) => []
 				}
 			Check =>
@@ -1661,7 +1672,14 @@ expect Board.key_text("", Board.drawn(Board.plan_span(month, ""), 90)) == "no se
 # a plan whose projection could not be read draws no forecast either, and
 # the key says the forecast failed rather than that no plan exists; a plan
 # drawn names its days
-expect Board.key_text("2026-12-31", []) == "the forecast could not be worked out - run stride project to see why"
+expect Board.key_text("2026-12-31", []) == "the forecast could not be worked out - `stride project` shows why"
+
+# the failed forecast's key names its step in the coach's words beside a
+# coach agent and as a terminal step without one; every other key is left
+# as the engine's words
+expect Board.key_said(Bool.True, Board.no_forecast_text) == "the forecast could not be worked out - ask the coach why"
+	and Board.key_said(Bool.False, Board.no_forecast_text) == "the forecast could not be worked out - in a terminal: stride project shows why"
+	and Board.key_said(Bool.True, Board.no_plan_text) == Board.no_plan_text
 expect Board.key_text("2026-12-31", Board.drawn(Board.plan_span(month, "2026-12-31"), 30)) == "dashed: projected - 3 from targets, 4 from your recent training"
 
 # a plan that starts later is drawn from the walk's first day, the days
