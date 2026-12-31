@@ -463,11 +463,11 @@ Curve :: [].{
 
 	# What the curve shows and why, never what would move it (ADR 0012): no
 	# curve when no best is in the window; a curve level at every duration,
-	# or level from its shortest rung on, says no effort went past that best
-	# over those durations; a duration with no best says the window holds
-	# none there; with an earlier window to compare, how many of the durations
-	# the table lists (table_rows) fell against it, or that nothing fell; with
-	# none, that there is nothing to compare with.
+	# or level from its shortest rung on, as its values are written, says no
+	# effort went past that best over those durations; a duration with no best
+	# says the window holds none there; with an earlier window to compare, how
+	# many of the durations the table lists (table_rows) fell against it, or
+	# that nothing fell; with none, that there is nothing to compare with.
 	suggestion : Str, [Metric, Imperial], I64, List(Best) -> Str
 	suggestion = |curve, units, days, bs| {
 		noun = effort_noun(curve)
@@ -476,10 +476,10 @@ Curve :: [].{
 		present = List.keep_if(bs, |b| b.now > 0)
 		missing = List.keep_if(bs, |b| b.now <= 0)
 		first = List.first(bs) ?? { secs: 0, now: 0, prev: 0 }
-		level = List.fold(bs, { run: [], open: Bool.True }, |st, b| if (st.open and b.now > 0 and b.now == first.now) { run: List.append(st.run, b), open: Bool.True } else { ..st, open: Bool.False })
+		shown = v_text(curve, units, first.now)
+		level = List.fold(bs, { run: [], open: Bool.True }, |st, b| if (st.open and b.now > 0 and v_text(curve, units, b.now) == shown) { run: List.append(st.run, b), open: Bool.True } else { ..st, open: Bool.False })
 		last = List.last(level.run) ?? first
 		span = range_words(first.secs, last.secs)
-		shown = v_text(curve, units, first.now)
 		if List.is_empty(present) {
 			"No ${noun} ${window} was recorded with ${if (pace) "its distance" else "a power meter"}, so this window has no curve."
 		} else if List.len(level.run) >= 2 and List.len(level.run) == List.len(bs) {
@@ -2661,6 +2661,7 @@ expect {
 # says the window holds none there; a curve read as it is says what it shows.
 expect {
 	held = [{ secs: 300, now: 1.557, prev: 1.557 }, { secs: 600, now: 1.549, prev: 1.549 }, { secs: 1200, now: 1.541, prev: 1.541 }]
+	watts = [{ secs: 300, now: 255, prev: 255 }, { secs: 600, now: 248, prev: 248 }, { secs: 1200, now: 233, prev: 233 }]
 	fell = [{ secs: 300, now: 1.4, prev: 1.557 }, { secs: 600, now: 1.549, prev: 1.549 }, { secs: 1200, now: 1.541, prev: 1.541 }]
 	gap = [{ secs: 300, now: 1.557, prev: 1.524 }, { secs: 600, now: 1.549, prev: 1.52 }, { secs: 1200, now: 0, prev: 1.515 }]
 	walk = "These bests come from easy walks: the curve shows the pace your easy walks hold at each duration, not a limit."
@@ -2668,7 +2669,7 @@ expect {
 		and Curve.advice_text("pace:Walk", Metric, 90, fell, "easy_untold") == walk
 		and Curve.advice_text("Ride", Metric, 90, held, "easy") == "These bests come from easy rides: the curve shows the power your easy rides hold at each duration, not a limit."
 		and Curve.advice_text("pace:Walk", Metric, 90, gap, "easy") == "No 20-minute walk in the last 90 days holds a best, so the curve has none there."
-		and Curve.advice_text("Ride", Metric, 90, held, "compare") == "Nothing fell against the 90 days before."
+		and Curve.advice_text("Ride", Metric, 90, watts, "compare") == "Nothing fell against the 90 days before."
 }
 
 # the empty line wraps inside the content's right edge, never past it
@@ -2678,11 +2679,12 @@ expect Curve.none_room(980.0) == Theme.right_edge(980.0) - Theme.edge_l and Them
 # card leaves out is never counted; a largest change several rows share
 # names how many share it rather than one of them; a new athlete's flat
 # pace is said once; and nothing is said to have fallen with nothing
-# earlier to compare.
+# earlier to compare. Bests that read the same are level, whatever the last
+# digits a division left them.
 expect {
 	ride = [{ secs: 5, now: 277, prev: 312 }, { secs: 15, now: 277, prev: 312 }, { secs: 30, now: 277, prev: 312 }, { secs: 60, now: 277, prev: 312 }, { secs: 300, now: 277, prev: 312 }, { secs: 600, now: 277, prev: 251 }, { secs: 900, now: 270, prev: 251 }, { secs: 1200, now: 260, prev: 251 }, { secs: 3600, now: 191, prev: 202 }]
 	said = Curve.head_text("Ride", Metric, 90, ride, "compare", Db.no_eff)
-	flat = [{ secs: 300, now: 2.174, prev: 0 }, { secs: 600, now: 2.174, prev: 0 }, { secs: 1200, now: 2.174, prev: 0 }]
+	flat = [{ secs: 300, now: 2.1740000000000006, prev: 0 }, { secs: 600, now: 2.1740000000000006, prev: 0 }, { secs: 1200, now: 2.174, prev: 0 }]
 	said == "Your power is down at 6 of 8 durations: 11% at each from 5 seconds to 5 minutes, and 5% at 60 minutes. It is up at 10 minutes, 277 W against 251 W, and at 20 minutes, by 4%."
 		and Str.starts_with(Curve.headline("pace:Run", Metric, 90, flat), "Nothing in the 90 days before to compare with: your best pace is ")
 		and Str.ends_with(Curve.headline("pace:Run", Metric, 90, flat), " at every duration from 5 minutes to 20 minutes.")
