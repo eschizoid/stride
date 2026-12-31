@@ -74,8 +74,8 @@ Board :: [].{
 			{ x: Theme.edge_l + U64.to_f32(i % 2) * (hw + tile_gap), w: hw, row: i // 2 }
 		}
 
-	tile_text_x : F32, U64 -> F32
-	tile_text_x = |win_w, i| (tile_span(win_w, i)).x + tile_pad
+	tile_text_x : Ui.Model, U64 -> F32
+	tile_text_x = |model, i| (tile_box(model, i)).x + tile_pad
 
 	# the row's top: where content starts under the chip row, and under the
 	# verdict's own row when a narrow window stacks it (head_drop)
@@ -85,14 +85,18 @@ Board :: [].{
 	tiles_top : Ui.Model -> F32
 	tiles_top = |model| tile_top + head_drop(model)
 
-	# the cards in two rows: a Narrow view's four, once the series holds a day
+	# the cards in two rows below Full, once the series holds a day
 	two_rows : Ui.Model -> Bool
-	two_rows = |model| !(List.is_empty(model.data)) and Theme.narrow(model.win.w)
+	two_rows = |model| !(List.is_empty(model.data)) and narrow(model.win.w) and !(compact(model))
 
 	tile_box : Ui.Model, U64 -> Labels.Rect
 	tile_box = |model, i| {
 		# the event card alone, before the series holds a day, spans the row
-		s = if (List.is_empty(model.data) and narrow(model.win.w) and i == 3) { x: Theme.edge_l, w: content_w(model.win.w), row: 0 } else tile_span(model.win.w, i)
+		w3 = (content_w(model.win.w) - 2.0 * tile_gap) / 3.0
+		s =
+			if (List.is_empty(model.data) and narrow(model.win.w) and i == 3) { x: Theme.edge_l, w: content_w(model.win.w), row: 0 }
+			else if (compact(model)) { x: Theme.edge_l + U64.to_f32(i) * (w3 + tile_gap), w: w3, row: 0 }
+			else tile_span(model.win.w, i)
 		h = tile_h(model)
 		row = if (two_rows(model)) s.row else 0
 		{ x: s.x, y: tiles_top(model) + U64.to_f32(row) * (h + tile_gap), w: s.w, h }
@@ -106,7 +110,7 @@ Board :: [].{
 	# a day to read them from, since a 0.0 there would stand for "nothing
 	# yet"; the event card always
 	tiles_shown : Ui.Model -> List(U64)
-	tiles_shown = |model| if (List.is_empty(model.data)) [3] else [0, 1, 2, 3]
+	tiles_shown = |model| if (List.is_empty(model.data)) [3] else if (compact(model)) [0, 1, 2] else [0, 1, 2, 3]
 
 	# the width a line of the event tile may take: the card at the narrowest
 	# window, less its padding each side. The window cuts the event's lines
@@ -123,28 +127,35 @@ Board :: [].{
 		Err(_) => ""
 	}
 
-	# the event tile's line for a name and a suffix, cut to ev_room by the
-	# font's pure measure, which reads the same glyph metrics the host draws
-	# from. The heading face is proportional, so no fixed advance holds for
-	# every name: the cut shortens two columns at a time from the name's
-	# length, capped at 64, until the line fits, and yields the narrowest
-	# try when none does, so an overflow is visible rather than silent
+	# the event tile's line for a name and a suffix, whole: the tile wraps
+	# it at a word to its card (ev_drawn), never cutting it
 	ev_line : Text.Font, Str, Str, F32 -> Str
-	ev_line = |font, name, suffix, size| {
-		n = U64.min(Str.count_utf8_bytes(name), 64)
-		fits = |line| font.measure({ text: line, size, spacing: Text.default_spacing }).width <= ev_room
-		steps = List.map_with_index(List.repeat({}, n / 2 + 1), |_, i| n - 2 * i)
-		res = List.fold(
-			steps,
-			{ line: "", done: Bool.False },
-			|st, cols|
-				if (st.done) st
-				else {
-					line = "${ev_title(name, cols)}${suffix}"
-					{ line, done: fits(line) }
+	ev_line = |_font, name, suffix, _size| "${name}${suffix}"
+
+	# The event tile's lines as its card draws them: each of ev_stack's
+	# lines whole where it fits the card's room, else wrapped at a word to
+	# it (Wrap.to_room), so no line is cut and the card grows to hold them.
+	EvLine : { item : Scene.Item, size : F32, c : Color.Rgba }
+
+	ev_drawn : Ui.Model -> List(EvLine)
+	ev_drawn = |model| {
+		m = Scene.measure_of(model)
+		room = (tile_span(model.win.w, 3)).w - 2.0 * tile_pad
+		List.join(
+			List.map(
+				ev_stack(model),
+				|l| {
+					# the tile's step when no event is planned, in the coach's words
+					# where an agent can answer and as a terminal step without one
+					said = if (l.t.s == no_event_sub) Say.coach_or(Chrome.answers(model), no_event_coach, no_event_sub) else l.t.s
+					if said == l.t.s and m(l.t.s, l.t.size, Prose) <= room {
+						[{ item: Scene.txt(l.t, Prose, l.c), size: l.t.size, c: l.c }]
+					} else {
+						List.map(Wrap.to_room(m, said, l.t.size, Prose, room), |s| { item: Scene.prose(s, l.t.size, l.c), size: l.t.size, c: l.c })
+					}
 				},
+			),
 		)
-		res.line
 	}
 
 	# the room between two lines of a card's text, one gap between every
@@ -192,7 +203,7 @@ Board :: [].{
 	tile_h : Ui.Model -> F32
 	tile_h = |model| {
 		kpi = if (List.is_empty(model.data)) 0.0 else stack_h([kpi_size, cap_size])
-		ev = stack_h(List.map(ev_stack(model), |l| l.t.size))
+		ev = stack_h(List.map(ev_drawn(model), |l| l.size))
 		2.0 * tile_pad + F32.max(kpi, ev)
 	}
 
@@ -231,9 +242,17 @@ Board :: [].{
 	# The legend, a key row (Marks.key_row) from the card's inner left edge:
 	# each line the board draws in its colour, then the daily load's bars as
 	# a square in the bars' own faint ink, so the rug under the zero line
-	# never reads as negative form.
+	# never reads as negative form, and, while the plot outlines a day whose
+	# sessions have no load yet (unloaded_bars), that outline, named in the
+	# words of the note on those sessions.
 	legend : List({ name : Str, line : Bool, c : Color.Rgba })
 	legend = [{ name: "Fitness", line: Bool.True, c: Theme.ctl_c }, { name: "Fatigue", line: Bool.True, c: Theme.atl_c }, { name: "Form (above 0 = fresh)", line: Bool.True, c: Theme.tsb_c }, { name: "daily load", line: Bool.False, c: Color.with_alpha(Theme.ink_faint, Theme.a_rug) }]
+
+	unloaded_item : { name : Str, line : Bool, c : Color.Rgba }
+	unloaded_item = { name: "no load yet", line: Bool.False, c: Color.with_alpha(Theme.ink_faint, Theme.a_dim) }
+
+	legend_of : Ui.Model -> List({ name : Str, line : Bool, c : Color.Rgba })
+	legend_of = |model| if (plotted(model) and !(List.is_empty(unloaded_bars(model, geom(model))))) List.append(legend, unloaded_item) else legend
 
 	# the legend names the lines the board draws, so a board that draws no
 	# plot carries none
@@ -244,13 +263,22 @@ Board :: [].{
 	legend_keys = |model| {
 		inner = Marks.room(chart_card(model))
 		m = Scene.measure_of(model)
-		Marks.key_row(|t| m(t, Marks.key_size, Prose), inner.x, inner.y, List.map(legend, |l| { name: l.name, line: l.line }))
+		Marks.key_row_in(|t| m(t, Marks.key_size, Prose), inner.x, inner.y, inner.x + inner.w, List.map(legend_of(model), |l| { name: l.name, line: l.line }))
+	}
+
+	# the legend's height, its rows as the card's width wraps them
+	legend_h : Ui.Model -> F32
+	legend_h = |model| {
+		m = Scene.measure_of(model)
+		x = Theme.edge_l + Theme.card_pad
+		ks = Marks.key_row_in(|t| m(t, Marks.key_size, Prose), x, 0.0, Theme.edge_l + content_w(model.win.w) - Theme.card_pad, List.map(legend_of(model), |l| { name: l.name, line: l.line }))
+		List.fold(ks, legend_size, |a, k| F32.max(a, k.y + legend_size))
 	}
 
 	legend_marks : Ui.Model -> List(Marks.Shape)
 	legend_marks = |model|
 		if legend_shown(model) {
-			List.join(List.map2(legend, legend_keys(model), |l, k| if (l.line) Marks.swatch_line(k.mark.x, k.mark.y, l.c) else Marks.swatch_bar(k.mark, l.c)))
+			List.join(List.map2(legend_of(model), legend_keys(model), |l, k| if (l.line) Marks.swatch_line(k.mark.x, k.mark.y, l.c) else if (l.name == unloaded_item.name) Marks.bar_outline({ x: k.mark.x, y: k.mark.y, w: Theme.swatch, h: Theme.swatch }, l.c) else Marks.swatch_bar(k.mark, l.c)))
 		} else {
 			[]
 		}
@@ -266,30 +294,24 @@ Board :: [].{
 	boxes : Ui.Model -> List(Labels.Mark)
 	boxes = |model| List.append(List.map(tiles_shown(model), |i| Marks.tile("tile ${U64.to_str(i + 1)}", tile_box(model, i))), Marks.figure("chart", chart_card(model)))
 
-	# the event name in at most two lines of ev_room: words packed greedily
-	# by the font's measure into the first line, the rest into the second.
-	# ev_line cuts a word wider than a line, and a second line that does not
-	# fit, so either ends in "..." and can break mid-word
+	# the event name in lines of ev_room: whole words packed greedily by the
+	# font's measure, as many lines as the name needs, never cut; a word
+	# wider than a line stands on a line of its own
 	ev_lines : Text.Font, Str, F32 -> List(Str)
 	ev_lines = |font, name, size| {
 		fits = |line| font.measure({ text: line, size, spacing: Text.default_spacing }).width <= ev_room
 		st = List.fold(
-			Str.split_on(name, " "),
-			{ line: "", rest: [], full: Bool.False },
-			|acc, w|
-				if (acc.full) { ..acc, rest: List.append(acc.rest, w) }
-				else {
-					cand = if (acc.line == "") w else "${acc.line} ${w}"
-					if (fits(cand)) { ..acc, line: cand }
-					else if (acc.line == "") { ..acc, line: w, full: Bool.True }
-					else { ..acc, rest: [w], full: Bool.True }
-				},
+			List.keep_if(Str.split_on(name, " "), |w| w != ""),
+			{ done: [], line: "" },
+			|acc, w| {
+				cand = if (acc.line == "") w else "${acc.line} ${w}"
+				if (acc.line == "" or fits(cand)) { ..acc, line: cand } else { done: List.append(acc.done, acc.line), line: w }
+			},
 		)
-		first = if (fits(st.line)) st.line else ev_line(font, st.line, "", size)
-		if (List.is_empty(st.rest)) [first] else [first, ev_line(font, Str.join_with(st.rest, " "), "", size)]
+		if (st.line == "") st.done else List.append(st.done, st.line)
 	}
 
-	# the event name in one line at 14, or two at 12 when it needs them
+	# the event name in one line at 14, or in the lines it needs at 12
 	ev_name : Text.Font, Str -> { lines : List(Str), size : F32 }
 	ev_name = |font, name| {
 		l14 = ev_lines(font, name, 14.0)
@@ -358,7 +380,7 @@ Board :: [].{
 	stale_text : List(Str) -> Str
 	stale_text = |days|
 		match List.last(days) {
-			Ok(ld) => "data as of ${ld} - `stride analyze` refreshes it"
+			Ok(ld) => "data as of ${ld} - `stride analyze`"
 			Err(_) => ""
 		}
 
@@ -367,7 +389,7 @@ Board :: [].{
 	stale_said : Ui.Model -> Str
 	stale_said = |model|
 		match List.last(model.days) {
-			Ok(ld) => Say.coach_or(model.coach.on, "data as of ${ld} - ask the coach to refresh it", stale_text(model.days))
+			Ok(ld) => Say.coach_or(Chrome.answers(model), "data as of ${ld} - ask the coach to refresh", stale_text(model.days))
 			Err(_) => ""
 		}
 
@@ -444,7 +466,7 @@ Board :: [].{
 		data = List.concat(measured, List.map(proj, proj_point))
 		days = List.concat(List.take_last(model.days, take), List.map(proj, |d| d.day))
 		card = chart_card(model)
-		top = card.y + Theme.card_pad + legend_size + legend_gap + key_band(model)
+		top = card.y + Theme.card_pad + legend_h(model) + legend_gap + key_band(model)
 		left = Theme.pad_l + Theme.card_pad
 		{ data, days, n: List.len(data), meas: take, off: List.len(model.data) - take, lo: lo_of(data), hi: hi_of(data), left, top, pw: model.win.w - left - Theme.pad_r - Theme.card_pad, ph: F32.max(0.0, card.y + card.h - Theme.card_pad - date_row - top) }
 	}
@@ -659,10 +681,10 @@ Board :: [].{
 	key_row : F32
 	key_row = 18.0
 
-	KeyNote : [Warn, Key, Check, Fam, Filled]
+	KeyNote : [Warn, Key, Check, Fam, Unloaded, Filled, Seed]
 
 	key_notes : List(KeyNote)
-	key_notes = [Warn, Key, Check, Fam, Filled]
+	key_notes = [Warn, Unloaded, Filled, Seed, Key, Check, Fam]
 
 	# the band's width, key_left to card_right
 	key_room : F32 -> F32
@@ -687,12 +709,66 @@ Board :: [].{
 					_ => []
 				}
 			Fam => if (Load.split_shown(range_parts(model))) Wrap.items(m, fam_items(range_parts(model)), fam_size, Prose, room) else []
-			Filled => if (note_text(model) == "") [] else Wrap.to_room(m, note_text(model), 11.0, Prose, room)
+			Unloaded => if (unloaded_text(model) == "") [] else Wrap.to_room(m, unloaded_text(model), 11.0, Prose, room)
+			Filled => if (filled_text(model) == "") [] else Wrap.to_room(m, filled_text(model), 11.0, Prose, room)
+			Seed => if (seed_text(model) == "") [] else Wrap.to_room(m, seed_text(model), 11.0, Prose, room)
 		}
 	}
 
+	# The plot keeps at least plot_least. On a window too short for every
+	# note and the tiles two to a row, the band's notes give way first:
+	# past band_most lines they drop from the end, and a last line counts
+	# them (more_notes). If the plot is still short, a Narrow view's tiles
+	# go back to one row, the three numbers, the event tile dropped; the
+	# plot's event marker still names the event.
+	plot_least : F32
+	plot_least = 140
+
+	band_most : U64
+	band_most = 2
+
+	# the plot's height for a band of `lines` lines, the tiles one row or
+	# as many as the width lays them
+	plot_h_for : Ui.Model, U64, Bool -> F32
+	plot_h_for = |model, lines, one_row| {
+		rows = if (one_row or List.is_empty(model.data) or !(narrow(model.win.w))) 1.0 else 2.0
+		card_y = tiles_top(model) + rows * tile_h(model) + (rows - 1.0) * tile_gap + Theme.card_gap
+		band = if (lines == 0) 0.0 else U64.to_f32(lines) * key_row + 6.0
+		model.win.h - Theme.card_floor - Theme.card_pad - date_row - (card_y + Theme.card_pad + legend_h(model) + legend_gap + band)
+	}
+
+	all_lines : Ui.Model -> U64
+	all_lines = |model| List.fold(key_notes, 0, |a, n| a + List.len(key_lines(model, n)))
+
+	# whether the band holds only band_most lines and a count
+	capped : Ui.Model -> Bool
+	capped = |model| all_lines(model) > band_most and plot_h_for(model, all_lines(model), Bool.False) < plot_least
+
+	# whether a Narrow view's tiles stand in one row
+	compact : Ui.Model -> Bool
+	compact = |model| Theme.narrow(model.win.w) and !(List.is_empty(model.data)) and plot_h_for(model, key_rows(model), Bool.False) < plot_least
+
+	# a note's lines as the band draws them: all of them, or while the band
+	# is capped those within its first band_most lines
+	shown_lines : Ui.Model, KeyNote -> List(Str)
+	shown_lines = |model, note|
+		if capped(model) {
+			before = List.take_first(key_notes, (List.find_first_index(key_notes, |n| n == note)) ?? 0)
+			used = List.fold(before, 0, |a, n| a + List.len(key_lines(model, n)))
+			List.take_first(key_lines(model, note), if (used >= band_most) 0 else band_most - used)
+		} else {
+			key_lines(model, note)
+		}
+
+	# the notes the band leaves out, each counted once
+	dropped : Ui.Model -> U64
+	dropped = |model| List.count_if(key_notes, |n| List.len(shown_lines(model, n)) < List.len(key_lines(model, n)))
+
+	more_notes : U64 -> Str
+	more_notes = |n| if (n == 1) "1 more note - make the window taller" else "${U64.to_str(n)} more notes - make the window taller"
+
 	key_rows : Ui.Model -> U64
-	key_rows = |model| List.fold(key_notes, 0, |a, n| a + List.len(key_lines(model, n)))
+	key_rows = |model| List.fold(key_notes, 0, |a, n| a + List.len(shown_lines(model, n))) + (if (dropped(model) > 0) 1 else 0)
 
 	# the forecast check's rows: one when the board draws a projection and
 	# the check has a line, else none
@@ -707,7 +783,7 @@ Board :: [].{
 	key_row_y : Ui.Model, Geom, KeyNote -> F32
 	key_row_y = |model, g, note| {
 		before = List.take_first(key_notes, (List.find_first_index(key_notes, |n| n == note)) ?? 0)
-		lines = List.fold(before, 0, |a, n| a + List.len(key_lines(model, n)))
+		lines = List.fold(before, 0, |a, n| a + List.len(shown_lines(model, n)))
 		g.top - key_band(model) + 3.0 + U64.to_f32(lines) * key_row
 	}
 
@@ -765,6 +841,43 @@ Board :: [].{
 	# labels its first drawn week by. A board with no plot writes none.
 	seed_text : Ui.Model -> Str
 	seed_text = |model| if (plotted(model)) Chrome.seed_note(model.seed, U64.to_i64_wrap(model.range)) else ""
+
+	# The note the board writes when the days it plots hold sessions the
+	# engine scored with no load yet (Db.DaySessions, the read day_notes
+	# comes from): how many of the plotted sessions, and the step that gives
+	# them one, in the coach's words when the window offers the coach
+	# (Say.step). The days themselves carry an outline (unloaded_bars). A
+	# board with no plot writes none.
+	unloaded_text : Ui.Model -> Str
+	unloaded_text = |model| {
+		plotted_days = List.take_last(model.days, U64.min(model.range, List.len(model.data)))
+		match (List.first(plotted_days), List.last(plotted_days)) {
+			(Ok(from), Ok(to)) if plotted(model) => {
+				in_range = List.keep_if(model.day_counts, |d| !(earlier(d.day, from)) and !(earlier(to, d.day)))
+				unloaded_note(List.fold(in_range, 0, |a, d| a + d.sessions), List.fold(in_range, 0, |a, d| a + d.unscored), model.coach.on)
+			}
+			_ => ""
+		}
+	}
+
+	# `unscored` of `sessions` with no load yet, said with the step that
+	# scores them; "" when every session has a load
+	unloaded_note : I64, I64, Bool -> Str
+	unloaded_note = |sessions, unscored, agent| {
+		many = unscored > 1
+		said =
+			if (unscored <= 0) ""
+			else if (unscored == sessions and many) "your ${unscored.to_str()} sessions have no load yet"
+			else if (unscored == sessions) "your session has no load yet"
+			else "${unscored.to_str()} of your ${sessions.to_str()} sessions ${if (many) "have" else "has"} no load yet"
+		if (Str.is_empty(said)) "" else Say.step(agent, "${said} - ${Say.rate_step(many)}")
+	}
+
+	expect unloaded_note(3, 2, Bool.True) == "2 of your 3 sessions have no load yet - rate how hard they felt on Strava, or tell the coach"
+		and unloaded_note(3, 1, Bool.True) == "1 of your 3 sessions has no load yet - rate how hard it felt on Strava, or tell the coach"
+		and unloaded_note(2, 2, Bool.False) == "your 2 sessions have no load yet - rate how hard they felt on Strava, or in a terminal: stride rate <id> <1-10>"
+		and unloaded_note(1, 1, Bool.True) == "your session has no load yet - rate how hard it felt on Strava, or tell the coach"
+		and unloaded_note(3, 0, Bool.True) == ""
 
 	# the key band's last row: the filled sessions' note and the seeded
 	# start's label, each when it has something to say
@@ -889,7 +1002,8 @@ Board :: [].{
 	range_control = |model| {
 		row = title(model)
 		x = (List.first(row.xs)) ?? Theme.edge_l
-		Segmented.down(Segmented.from(x, Theme.range_labels, Segmented.index_of(Theme.range_labels, "${U64.to_str(model.range)}d")), row.y - Theme.chip_top)
+		y = (List.first(row.ys)) ?? row.y
+		Segmented.down(Segmented.from(x, Theme.range_labels, Segmented.index_of(Theme.range_labels, "${U64.to_str(model.range)}d")), y - Theme.chip_top)
 	}
 
 	head_drop : Ui.Model -> F32
@@ -906,7 +1020,7 @@ Board :: [].{
 	verdict_box : Ui.Model -> Labels.Rect
 	verdict_box = |model| {
 		row = title(model)
-		{ x: (List.get(row.xs, 1)) ?? Theme.status_x(model.win.w), y: row.y, w: Theme.status_w, h: Theme.chip_bottom - Theme.chip_top }
+		{ x: (List.get(row.xs, 1)) ?? Theme.status_x(model.win.w), y: (List.get(row.ys, 1)) ?? row.y, w: Theme.status_w, h: Theme.chip_bottom - Theme.chip_top }
 	}
 
 	# the zero rule's caption spots: along the rule just above it, at its
@@ -1106,8 +1220,8 @@ Board :: [].{
 				|k, i| {
 					tb = tile_box(model, i)
 					[
-						fix(Scene.prepared(k.v, kpi_value(model.data, k.sel), kpi_size, Data, Theme.ink), tile_text_x(win_w, i), tb.y + tile_pad, Left, tb),
-						fix(if (tb.w >= kpi_full_w) Scene.prepared(k.cap, kpi_caption(k.sel), cap_size, Prose, ink_faint) else Scene.prose(kpi_short(k.sel), cap_size, ink_faint), tile_text_x(win_w, i), tb.y + tb.h - tile_pad - cap_size, Left, tb),
+						fix(Scene.prepared(k.v, kpi_value(model.data, k.sel), kpi_size, Data, Theme.ink), tile_text_x(model, i), tb.y + tile_pad, Left, tb),
+						fix(if (tb.w >= kpi_full_w) Scene.prepared(k.cap, kpi_caption(k.sel), cap_size, Prose, ink_faint) else Scene.prose(kpi_short(k.sel), cap_size, ink_faint), tile_text_x(model, i), tb.y + tb.h - tile_pad - cap_size, Left, tb),
 					]
 				},
 			),
@@ -1115,19 +1229,9 @@ Board :: [].{
 		# the event tile: its lines stacked tile_line_gap apart from the
 		# card's top padding (ev_stack)
 		ev_box = tile_box(model, 3)
-		ev_x = tile_text_x(win_w, 3)
-		stack = ev_stack(model)
-		# a line wider than the card, as a face wider than the one that cut it
-		# at load may draw it, is cut again after its last word that fits
-		ev_room_at = ev_box.w - 2.0 * tile_pad
-		# the tile's step when no event is planned, in the coach's words beside
-		# a coach agent and as a terminal step without one (no_event_sub)
-		ev_said = |t| if (t.s == no_event_sub) Say.coach_or(model.coach.on, no_event_coach, no_event_sub) else t.s
-		ev_fit = |t| {
-			s = ev_said(t)
-			if (s == t.s and measure(t.s, t.size, Prose) <= ev_room_at) Scene.txt(t, Prose, Theme.ink) else if (measure(s, t.size, Prose) <= ev_room_at) { ..Scene.txt(t, Prose, Theme.ink), text: s, prep: Fresh } else { ..Scene.txt(t, Prose, Theme.ink), text: cut_words(measure, Str.split_on(s, " "), t.size, ev_room_at), prep: Fresh }
-		}
-		ev_tile = if (List.contains(tiles_shown(model), 3)) List.map2(stack, stack_tops(ev_box.y + tile_pad, List.map(stack, |l| l.t.size)), |l, y| fix({ ..ev_fit(l.t), color: l.c }, ev_x, y, Left, ev_box)) else []
+		ev_x = tile_text_x(model, 3)
+		stack = ev_drawn(model)
+		ev_tile = if (List.contains(tiles_shown(model), 3)) List.map2(stack, stack_tops(ev_box.y + tile_pad, List.map(stack, |l| l.size)), |l, y| fix({ ..l.item, color: l.c }, ev_x, y, Left, ev_box)) else []
 		chips = Segmented.texts(range_of(model), measure, List.map(model.subs, |s| s.chip))
 		# the subtitle, the view's title line, names the range and the series'
 		# last day, so a board with no day carries none; a narrow window,
@@ -1135,7 +1239,7 @@ Board :: [].{
 		sub = Chrome.title_texts(measure, win_w, title(model), panel)
 		# a key note's lines, each at the spots `spots` gives for its top
 		kb0 = key_box(model, g)
-		note_at = |note, size, color, spots, prio| List.map_with_index(key_lines(model, note), |l, i| Scene.kept(measure, Scene.prose(l, size, color), spots(key_row_y(model, g, note) + U64.to_f32(i) * key_row), prio, kb0))
+		note_at = |note, size, color, spots, prio| List.map_with_index(shown_lines(model, note), |l, i| Scene.kept(measure, Scene.prose(l, size, color), spots(key_row_y(model, g, note) + U64.to_f32(i) * key_row), prio, kb0))
 		right_first = |y| [{ x: card_right(model.win.w), y, align: Right }, { x: g.left + 6.0, y, align: Left }]
 		# an event the database could not read says so on the key band's first
 		# row, right first: the header rows belong to the pills and chips
@@ -1151,10 +1255,10 @@ Board :: [].{
 			if model.has_error {
 				said(Scene.txt(model.status, Prose, Theme.alarm_c))
 			} else if Chrome.unscored(model) {
-				said(Scene.prose(Chrome.no_scored_text(model.coach.on), 16.0, ink_muted))
+				said(Scene.prose(Chrome.no_scored_text(Chrome.answers(model)), 16.0, ink_muted))
 			} else {
 				match Chart.state(List.len(model.data), 2) {
-					Empty => said(Scene.prose(Chrome.first_run_text(model.coach.on), 16.0, ink_muted))
+					Empty => said(Scene.prose(Chrome.first_run_text(Chrome.answers(model)), 16.0, ink_muted))
 					Sparse => said(Scene.prose(one_day_text, 16.0, ink_muted))
 					# the footer shares its row with the stale note, its hints ending
 					# foot_gap short of it
@@ -1202,7 +1306,7 @@ Board :: [].{
 		ends = Chart.end_texts(measure, end_values(g), { edge: card_right(model.win.w), past: g.left + g.pw + 8.0, outer: card.x + card.w }, prio_end, card)
 		# a key note's lines, each at the spots `spots` gives for its top
 		kb0 = key_box(model, g)
-		note_at = |note, size, color, spots, prio| List.map_with_index(key_lines(model, note), |l, i| Scene.kept(measure, Scene.prose(l, size, color), spots(key_row_y(model, g, note) + U64.to_f32(i) * key_row), prio, kb0))
+		note_at = |note, size, color, spots, prio| List.map_with_index(shown_lines(model, note), |l, i| Scene.kept(measure, Scene.prose(l, size, color), spots(key_row_y(model, g, note) + U64.to_f32(i) * key_row), prio, kb0))
 		right_first = |y| [{ x: card_right(model.win.w), y, align: Right }, { x: g.left + 6.0, y, align: Left }]
 		# the projection's key in the band over the plot, naming the days the
 		# range being viewed draws: just past the last measured day, else the
@@ -1228,7 +1332,11 @@ Board :: [].{
 		# the filled sessions' note and the seeded start's label (note_text) on
 		# the band's last rows, at the content's right edge, else from the
 		# plot's left
+		unloaded = note_at(Unloaded, 11.0, ink_faint, right_first, prio_check)
 		filled = note_at(Filled, 11.0, ink_faint, right_first, prio_check)
+		seed = note_at(Seed, 11.0, ink_faint, right_first, prio_check)
+		# the count of the notes a short window leaves out, on the band's last line
+		counted = if (dropped(model) > 0) [Scene.kept(measure, Scene.prose(more_notes(dropped(model)), 11.0, ink_faint), right_first(g.top - key_band(model) + 3.0 + U64.to_f32(key_rows(model) - 1) * key_row), prio_check, kb0)] else []
 		# the event marker's name beside its dashed line, left first. ev_idx
 		# indexes the full series, so it shifts by the days the range cut,
 		# and an event past the days the range draws has no marker.
@@ -1239,7 +1347,7 @@ Board :: [].{
 			} else {
 				[]
 			}
-		List.join([ylabels, dates, ends, key, check, filled, sports, event])
+		List.join([ylabels, dates, ends, key, check, unloaded, filled, seed, sports, counted, event])
 	}
 
 	# what the board's labels keep off: the chrome, the chips, the tiles and
@@ -1375,7 +1483,7 @@ Board :: [].{
 
 # the tile row spans the content's two edges at every width, its text
 # tile_pad inside each card
-expect List.all([980.0, 1470.0, 2560.0], |w| (Board.tile_x(w, 0) - Theme.edge_l).abs() < 0.01 and (Board.tile_x(w, 3) + Board.tile_w(w) - Theme.right_edge(w)).abs() < 0.01 and List.all([0.U64, 1, 2, 3], |i| Board.tile_text_x(w, i) - Board.tile_x(w, i) == Board.tile_pad))
+expect List.all([980.0, 1470.0, 2560.0], |w| (Board.tile_x(w, 0) - Theme.edge_l).abs() < 0.01 and (Board.tile_x(w, 3) + Board.tile_w(w) - Theme.right_edge(w)).abs() < 0.01 and List.all([0.U64, 1, 2, 3], |i| (Board.tile_span(w, i)).x + Board.tile_pad - Board.tile_x(w, i) == Board.tile_pad))
 # an event line cut to ev_room fits the narrowest card, and a stack's lines
 # stand one gap apart, its height their sizes and the gaps between them
 expect (Board.ev_room + 2.0 * Board.tile_pad - Board.tile_w(980.0)).abs() < 0.01
@@ -1385,29 +1493,23 @@ expect (Board.ev_room + 2.0 * Board.tile_pad - Board.tile_w(980.0)).abs() < 0.01
 expect Board.ev_title("Tour de Chi (62/100/150mi options)", 28) == "Tour de Chi (62/100/150mi..."
 expect Board.ev_title("no event planned", 28) == "no event planned"
 
-# the line is cut by the font's own measure: on the stub font (one unit per
-# glyph per unit of size, one unit between) a long name ends in "...", a
-# short name passes whole, a suffix survives the cut and the line still fits
-# ev_room, and one long word is cut inside the room
-expect Board.ev_line(Text.font_stub, "Tour de Chi (62/100/150mi options)", "", 10.0) == "Tour de Chi..."
-expect Board.ev_line(Text.font_stub, "no event planned", "", 10.0) == "no event planned"
-expect {
-	line = Board.ev_line(Text.font_stub, "Tour de Chi (62/100/150mi options)", " done, 3d ago", 10.0)
-	Str.ends_with(line, " done, 3d ago") and Text.font_stub.measure({ text: line, size: 10.0, spacing: Text.default_spacing }).width <= Board.ev_room
-}
-expect {
-	word = Board.ev_line(Text.font_stub, "Supercalifragilisticexpialidocious", "", 10.0)
-	Str.ends_with(word, "...") and Text.font_stub.measure({ text: word, size: 10.0, spacing: Text.default_spacing }).width <= Board.ev_room
-}
+# the event tile's line keeps its name and its suffix whole; the tile
+# wraps it to its card
+expect Board.ev_line(Text.font_stub, "Tour de Chi (62/100/150mi options)", "", 10.0) == "Tour de Chi (62/100/150mi options)"
+expect Board.ev_line(Text.font_stub, "Tour de Chi (62/100/150mi options)", " done, 3d ago", 10.0) == "Tour de Chi (62/100/150mi options) done, 3d ago"
 
-# a name that fits stays one line; a longer one packs whole words into two
-# lines, each within ev_room, and only overflow past the second ends in "..."
+# a name that fits stays one line; a longer one packs whole words into the
+# lines it needs, each within ev_room, and none ends in three dots
 expect Board.ev_lines(Text.font_stub, "no event planned", 10.0) == ["no event planned"]
 expect {
 	ls = Board.ev_lines(Text.font_stub, "Tour de Chi (62/100/150mi options)", 10.0)
-	List.len(ls) == 2 and List.all(ls, |l| Text.font_stub.measure({ text: l, size: 10.0, spacing: Text.default_spacing }).width <= Board.ev_room)
+	List.len(ls) >= 2 and Str.join_with(ls, " ") == "Tour de Chi (62/100/150mi options)" and List.all(ls, |l| Text.font_stub.measure({ text: l, size: 10.0, spacing: Text.default_spacing }).width <= Board.ev_room)
 }
-expect Str.ends_with(Str.join_with(Board.ev_lines(Text.font_stub, "one two three four five six seven eight nine ten eleven twelve thirteen", 10.0), " "), "...")
+expect {
+	name = "one two three four five six seven eight nine ten eleven twelve thirteen"
+	ls = Board.ev_lines(Text.font_stub, name, 10.0)
+	Str.join_with(ls, " ") == name and !(List.any(ls, |l| Str.ends_with(l, "...")))
+}
 
 # the projection names where it ends - the event only when the projection
 # reaches it - and how much of it was estimated from the athlete's history

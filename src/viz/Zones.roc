@@ -210,7 +210,7 @@ Zones :: [].{
 		est = estimate_text(shown_zones(model))
 		u = List.fold(weeks, 0, |a, w| a + w.unjudged_s)
 		sports = model.weeks.basis.unjudged_sports
-		agent = model.coach.on
+		agent = Chrome.answers(model)
 		short = if (u > 0) "${unknown_short(u)}. ${settle(sports, agent)} a heart-rate strap on one hard session settles the two months after it." else ""
 		shorter = if (u > 0) "${unknown_short(u)}. ${settle_short(sports, agent)}" else ""
 		List.concat(
@@ -413,7 +413,7 @@ Zones :: [].{
 		no_hr = List.fold(model.weeks.zones, 0, |a, w| a + w.no_hr_s)
 		unjudged = List.fold(model.weeks.zones, 0, |a, w| a + w.unjudged_s)
 		match model.weeks.hr_zones {
-			_ if unjudged > 0 => Chrome.empty_line(model, unjudged_empty(unjudged, model.weeks.basis.unjudged_sports, model.coach.on))
+			_ if unjudged > 0 => Chrome.empty_line(model, unjudged_empty(unjudged, model.weeks.basis.unjudged_sports, Chrome.answers(model)))
 			NotSet => Chrome.empty_line(model, "no easy, moderate or hard time in the last 12 weeks - no heart-rate zones set, so a session with power or pace fills it")
 			_ if model.weeks.basis.avg_only > 0 => Chrome.empty_line(model, avg_only_text)
 			_ if no_hr > 0 => Chrome.empty_line(model, no_hr_empty(no_hr))

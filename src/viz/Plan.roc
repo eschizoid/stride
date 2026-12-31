@@ -210,7 +210,7 @@ Plan :: [].{
 	today_card = |model| {
 		plan = model.plan.rows
 		win_w = model.win.w
-		none = if (Chrome.first_run(model)) Chrome.first_run_text(model.coach.on) else no_plan_said(model.coach.on)
+		none = if (Chrome.first_run(model)) Chrome.first_run_text(Chrome.answers(model)) else no_plan_said(Chrome.answers(model))
 		blank = { day: "", wi: -1, typ: "", detail: none, rationale: "", status: "open", reason: "", today: Bool.False, past: Bool.False, done_day: "", act_name: "", act_secs: 0, act_load: 0, act_load_known: Bool.False, sub_id: 0, sub_name: "", tgt_reps: 0, tgt_dur_s: 0, tgt_watts: 0.0, tgt_lit: "", tgt_res: "", det_reps: 0, det_dur_s: 0, det_watts: 0.0, day_load_known: Bool.False, day_load: 0.0 }
 		today = List.fold(plan, blank, |acc, p| if (p.today and kind_of(p) != Unlinked) p else acc)
 		outcome = result_text(today)
@@ -542,8 +542,8 @@ Plan :: [].{
 	# a coach agent, and as a terminal step without one (core Say)
 	strip_said : Ui.Model -> Str
 	strip_said = |model| {
-		s = strip_text(model.plan.week_tss, model.coach.on)
-		if (s == unscored_week_text) Say.coach_or(model.coach.on, "this week's load is not scored yet - ask the coach to score your activities, then press R", s) else s
+		s = strip_text(model.plan.week_tss, Chrome.answers(model))
+		if (s == unscored_week_text) Say.coach_or(Chrome.answers(model), "this week's load is not scored yet - ask the coach to score your activities, then press R", s) else s
 	}
 
 	# The pip under the pointer says its day and what its shade means, in the

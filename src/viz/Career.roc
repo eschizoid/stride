@@ -157,10 +157,9 @@ Career :: [].{
 	# family's own units - and, for the kilometre family, the ATHLETE's
 	# units. Power reads as watts; pace converts the stored SPEED to time
 	# over the family's distance, which is what an athlete in that sport
-	# actually says. The km family goes through Units.pace_from_speed - the
-	# same body the CLI renders with, so the two surfaces cannot disagree on
-	# a label by a rounding mode or a constant - and the fixed-distance
-	# families round the same way beside it.
+	# actually says, through core Units.sport_pace on the very speed analyze
+	# stored (spine_speed), the body the CLI renders with, so the two
+	# surfaces cannot disagree on a label.
 	# Tonnage is mass lifted in a month (kg, from strength_sets): under a
 	# tonne it reads as whole kg, above as tonnes to one decimal - integer
 	# arithmetic on the tenths-of-kg value, so no float rounding mode can
@@ -177,15 +176,7 @@ Career :: [].{
 				"${I64.to_str(tenths_t // 10)}.${I64.to_str(tenths_t % 10)}t"
 			}
 		}
-		else {
-			spd = I64.to_f64(v) / I64.to_f64(Db.spine_scale(kind))
-			if fam == "Rowing" or fam == "Swim" {
-				u = Sports.pace_unit(fam)
-				if (spd <= 0.0) "-" else Fmt.pace(I64.to_f64(u.dist_m) / spd)
-			} else {
-				Units.pace_from_speed(units, spd)
-			}
-		}
+		else Units.sport_pace(units, fam, spine_speed(v))
 
 	# career_totals groups by sport_type; the composition bar wants FAMILIES,
 	# so members are merged on Sports.canonical and the result re-sorted
@@ -807,6 +798,10 @@ Career :: [].{
 
 	# a pace spine value, a speed at its kind's resolution, as seconds over
 	# m metres; 0 for no speed
+	# a pace spine value as the speed in m/s it holds, exactly (Db.spine_scale)
+	spine_speed : I64 -> F64
+	spine_speed = |v| I64.to_f64(v) / I64.to_f64(Db.spine_scale("pace"))
+
 	spine_secs : I64, F32 -> F32
 	spine_secs = |v, m| if (v <= 0) 0.0 else m * I64.to_f32(Db.spine_scale("pace")) / I64.to_f32(v)
 
@@ -1241,7 +1236,7 @@ Career :: [].{
 	# it: in the coach's words beside a coach agent, else with its command
 	# read as a step in a terminal (core Say.step)
 	why_parts : Ui.Model, Str -> { why : Str, next : Str }
-	why_parts = |model, fam| (List.first(List.keep_if(model.career.why, |w| w.fam == fam))).map_ok(|w| { why: Say.step(model.coach.on, w.why), next: Say.step(model.coach.on, w.next) }).ok_or({ why: "", next: "" })
+	why_parts = |model, fam| (List.first(List.keep_if(model.career.why, |w| w.fam == fam))).map_ok(|w| { why: Say.step(Chrome.answers(model), w.why), next: Say.step(Chrome.answers(model), w.next) }).ok_or({ why: "", next: "" })
 
 	# The panel's note in at most `room` lines of `cols`. A note that is the
 	# engine's reason and what sets one, too long for the panel, keeps what
@@ -2086,10 +2081,10 @@ Career :: [].{
 		said = |s| List.map_with_index(Wrap.to_width(s, g.plot_r - room.x, |t| measure(t, 14.0, Data)), |ln, i| fix(Scene.data(ln, 14.0, ink_muted), room.x, room.y + U64.to_f32(i) * 18.0, Left, lone))
 		body =
 			if g.n == 0 {
-				said(Chrome.first_run_text(model.coach.on))
+				said(Chrome.first_run_text(Chrome.answers(model)))
 			} else if g.n < 2 and CareerRaces.is_races(g.cur.kind) {
 				# the race times need no month axis, so one month shows its table
-				List.join([tile_texts(model, g, measure), legend_texts_of(model, g, measure), CareerRaces.texts(measure, { units: model.units, bests: model.career.races, word: page_word(g.cur), narrow: Theme.narrow(win_w), agent: model.coach.on, x0: room.x, x1: room.x + room.w, top: room.y, bot: room.y + room.h }, lone)])
+				List.join([tile_texts(model, g, measure), legend_texts_of(model, g, measure), CareerRaces.texts(measure, { units: model.units, bests: model.career.races, word: page_word(g.cur), narrow: Theme.narrow(win_w), agent: Chrome.answers(model), x0: room.x, x1: room.x + room.w, top: room.y, bot: room.y + room.h }, lone)])
 			} else if g.n < 2 {
 				List.join([tile_texts(model, g, measure), legend_texts_of(model, g, measure), said(one_month_text)])
 			} else {
@@ -2351,7 +2346,7 @@ Career :: [].{
 		# the race times page writes its table where the panels stand
 		if CareerRaces.is_races(g.cur.kind) {
 			inner = Marks.room(card)
-			races = CareerRaces.texts(measure, { units, bests: model.career.races, word, narrow: Theme.narrow(win_w), agent: model.coach.on, x0: g.plot_l, x1: g.plot_r, top: inner.y, bot: inner.y + inner.h }, card)
+			races = CareerRaces.texts(measure, { units, bests: model.career.races, word, narrow: Theme.narrow(win_w), agent: Chrome.answers(model), x0: g.plot_l, x1: g.plot_r, top: inner.y, bot: inner.y + inner.h }, card)
 			List.join([card_texts, races, legend_texts])
 		} else {
 			List.join([card_texts, titles, no_share, grid, unscored, filled, seeded, note, milestone_texts, stale, tests, years, legend_texts])
@@ -2757,7 +2752,9 @@ expect {
 expect {
 	rows = Career.panels_of(980.0, 600.0, Career.comp_h_of(1, Career.legend_pitch), Bool.True, 1, Bool.False)
 	short = Career.th_reach(rows.p2b - rows.p2t)
-	labels = |m, fmin, fmax, h| List.map(Career.pace_marks(Career.pace_axis_of(m, fmin, fmax, h)), |t| t.label)
+	# the fixtures name speeds in whole millimetres per second
+	mm = |x| Db.spine_value("pace", I64.to_f64(x) / 1000.0)
+	labels = |m, fmin, fmax, h| List.map(Career.pace_marks(Career.pace_axis_of(m, mm(fmin), mm(fmax), h)), |t| t.label)
 	labels(500.0, 2564, 3571, short) == ["3:15", "2:45", "2:15"]
 		and labels(1000.0, 3311, 4065, short) == ["5:00", "4:30", "4:00"]
 		and labels(1000.0, 3572, 3800, short) == ["4:40", "4:30", "4:20"]
@@ -2765,7 +2762,7 @@ expect {
 		and labels(500.0, 2564, 3571, 200.0) == ["3:30", "3:00", "2:30", "2:00"]
 		and labels(Career.pace_m_of(Metric, "pace", "Rowing"), 2564, 3571, short) == labels(500.0, 2564, 3571, short)
 		and Career.pace_m_of(Metric, "power", "Ride") == 0.0
-		and List.is_empty(Career.pace_marks(Career.pace_axis_of(0.0, 2564, 3571, short)))
+		and List.is_empty(Career.pace_marks(Career.pace_axis_of(0.0, mm(2564), mm(3571), short)))
 }
 
 # every pace threshold axis, flat or wide, in every family's distance, on
@@ -2779,14 +2776,15 @@ expect {
 	rows = Career.panels_of(980.0, 600.0, Career.comp_h_of(1, Career.legend_pitch), Bool.True, 1, Bool.False)
 	short = Career.th_reach(rows.p2b - rows.p2t)
 	cases = [{ m: 500.0, lo: 2564, hi: 3571 }, { m: 500.0, lo: 3546, hi: 3571 }, { m: 500.0, lo: 3500, hi: 3500 }, { m: 1000.0, lo: 3311, hi: 4065 }, { m: 1000.0, lo: 3000, hi: 3000 }, { m: 1609.344, lo: 2500, hi: 3200 }, { m: 100.0, lo: 1149, hi: 1408 }, { m: 100.0, lo: 880, hi: 881 }, { m: 1000.0, lo: 2200, hi: 4500 }]
+	mm = |x| Db.spine_value("pace", I64.to_f64(x) / 1000.0)
 	ok = |c, h| {
-		ax = Career.pace_axis_of(c.m, c.lo, c.hi, h)
+		ax = Career.pace_axis_of(c.m, mm(c.lo), mm(c.hi), h)
 		ts = Career.pace_marks(ax)
 		qs = List.map(ts, |t| t.q)
 		n = List.len(ts)
 		gaps = List.map2(List.drop_first(qs, 1), List.drop_last(qs, 1), |a, b| a - b)
 		first_gap = (List.first(gaps)) ?? 0.0
-		q = |v| Career.pace_q(ax, Career.spine_secs(v, c.m))
+		q = |v| Career.pace_q(ax, Career.spine_secs(mm(v), c.m))
 		n >= 3 and n <= Chart.pace_most(h)
 			and List.all(ts, |t| List.count_if(ts, |o| o.label == t.label) == 1)
 			and ((List.first(qs)) ?? 1.0).abs() < 0.001 and (((List.last(qs)) ?? 0.0) - 1.0).abs() < 0.001
@@ -2794,7 +2792,7 @@ expect {
 			and q(c.hi) <= 0.951 and q(c.lo) >= -0.051
 	}
 	List.all(cases, |c| ok(c, short) and ok(c, 200.0) and ok(c, 400.0))
-		and List.all(cases, |c| List.len(Career.pace_marks(Career.pace_axis_of(c.m, c.lo, c.hi, short))) == 3)
+		and List.all(cases, |c| List.len(Career.pace_marks(Career.pace_axis_of(c.m, mm(c.lo), mm(c.hi), short))) == 3)
 }
 
 # the hours axis stands on round steps from a zero baseline, at most three
@@ -2815,7 +2813,7 @@ expect {
 
 # a threshold pace reads with its unit spaced after it, in a sentence and
 # in the panel's title
-expect Career.thr_words(Metric, 3571, "pace", "Rowing") == "2:20 /500m" and Career.strip_title(Metric, { fam: "Rowing", kind: "pace", rows: [] }) == "threshold pace /500m - rowing" and Career.thr_words(Imperial, 3000, "pace", "Run") == "8:56 /mi"
+expect Career.thr_words(Metric, Db.spine_value("pace", 3.571), "pace", "Rowing") == "2:20 /500m" and Career.strip_title(Metric, { fam: "Rowing", kind: "pace", rows: [] }) == "threshold pace /500m - rowing" and Career.thr_words(Imperial, Db.spine_value("pace", 3.0), "pace", "Run") == "8:56 /mi"
 
 # walking, hiking and yoga have no threshold to test for: their pages say
 # so in the threshold panel, with no effort suggested, while the tested
@@ -2879,4 +2877,20 @@ expect {
 		and (List.last(got)).map_ok(|s| s.sessions) == Ok(43)
 		and (List.last(names)).map_ok(|n| Str.starts_with(n, "other (") and Str.contains(n, "soccer")) == Ok(Bool.True)
 		and Career.strip_segments([{ sport: "Ride", sessions: 500 }, { sport: "Soccer", sessions: 20 }]) == [{ sport: "Ride", sessions: 500 }, { sport: "Soccer", sessions: 20 }]
+}
+
+# Every pace threshold the career page prints reads as the terminal prints
+# it for the same stored speed (core Units.sport_pace), through the spine's
+# own storage (Db.spine_value): 2:00 to 20:00 a kilometre and a mile, 1:00
+# to 4:00 per 100 m and 1:20 to 3:30 per 500 m, every twentieth of a second
+expect {
+	sweep = |from_s, to_s| List.map_with_index(List.repeat({}, I64.to_u64_wrap((to_s - from_s) * 20 + 1)), |_u, i| I64.to_f64(from_s) + U64.to_f64(i) / 20.0)
+	agree = |units, fam, secs| {
+		speed = (Units.pace_basis(units, fam)).m / secs
+		Career.spine_label(units, Db.spine_value("pace", speed), "pace", fam) == Units.sport_pace(units, fam, speed)
+	}
+	List.all(sweep(120, 1200), |s| agree(Metric, "Run", s))
+		and List.all(sweep(120, 1200), |s| agree(Imperial, "Run", s))
+		and List.all(sweep(60, 240), |s| agree(Metric, "Swim", s))
+		and List.all(sweep(80, 210), |s| agree(Imperial, "Rowing", s))
 }

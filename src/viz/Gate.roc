@@ -337,9 +337,9 @@ expect {
 		|f| {
 			board = |m| Board.owned({ ..m, font: f.font }, f.measure)
 			career = |m| Career.owned({ ..m, font: f.font }, f.measure)
-			List.all(boards("form with no data"), |e| says(board(e.model), Chrome.first_run_text(e.model.coach.on)))
+			List.all(boards("form with no data"), |e| says(board(e.model), Chrome.first_run_text(Chrome.answers(e.model))))
 				and List.all(boards("form with one day"), |e| says(board(e.model), Board.one_day_text) and !(says(board(e.model), Board.empty_text)))
-				and List.all(careers("empty career"), |e| says(career(e.model), Chrome.first_run_text(e.model.coach.on)))
+				and List.all(careers("empty career"), |e| says(career(e.model), Chrome.first_run_text(Chrome.answers(e.model))))
 				and List.all(careers("one ride career"), |e| says(career(e.model), Career.one_month_text) and !(says(career(e.model), Career.empty_text)))
 		},
 	)
@@ -493,13 +493,13 @@ expect {
 }
 
 # The filled note, on every view that writes it. Three walks and a hike
-# filled at the usual effort on the board's last days, a lift scored from
-# scaled heart rate among them, and a walk filled in September: the board
-# counts every sport between the first and last day its range draws, the
-# career page counts its own family over the whole arc, the load mode
-# counts from its first drawn week, a lift from scaled heart rate beside
-# sessions at the usual effort is one count naming both, and each writes
-# nothing when it holds none.
+# filled at the usual load for their sport on the board's last days, a lift
+# scored from scaled heart rate among them, and a walk filled in September:
+# the board counts every sport between the first and last day its range
+# draws, the career page counts its own family over the whole arc, the load
+# mode counts from its first drawn week, a lift from scaled heart rate
+# beside sessions at the usual load is one count naming both, and each
+# writes nothing when it holds none.
 gate_filled : List(Db.Filled)
 gate_filled = [{ sport: "Walk", day: "2026-09-01", scaled: False }, { sport: "Walk", day: "2026-11-10", scaled: False }, { sport: "Walk", day: "2026-11-10", scaled: False }, { sport: "WeightTraining", day: "2026-11-11", scaled: True }, { sport: "Walk", day: "2026-11-11", scaled: False }, { sport: "Hike", day: "2026-11-12", scaled: False }]
 
@@ -538,15 +538,15 @@ expect {
 		|sz| {
 			at = |r, filled| { ..GateBoard.board_model_in(GateKit.prose_font, GateKit.athlete_model(a, sz), a, 0, r, 0), filled }
 			says = |m, note| List.any(Board.owned(m, GateKit.measure), |o| Str.contains(o.key, note))
-			Board.filled_text(at(30, gate_filled)) == "includes 5 sessions scored from your usual effort or ratings"
-				and Board.filled_text(at(90, gate_filled)) == "includes 6 sessions scored from your usual effort or ratings"
-				and says(at(30, gate_filled), if (Theme.narrow(sz.w)) "includes 5" else "includes 5 sessions scored from your usual effort or ratings")
+			Board.filled_text(at(30, gate_filled)) == "includes 5 sessions scored from your usual load for the sport, or from your ratings"
+				and Board.filled_text(at(90, gate_filled)) == "includes 6 sessions scored from your usual load for the sport, or from your ratings"
+				and says(at(30, gate_filled), if (Theme.narrow(sz.w)) "includes 5" else "includes 5 sessions scored from your usual load for the sport, or from your ratings")
 				and Board.filled_text(at(30, gate_scaled)) == "includes 1 session scored from heart rate and your ratings"
 				and says(at(30, gate_scaled), if (Theme.narrow(sz.w)) "includes 1" else "includes 1 session scored from heart rate and your ratings")
 				and Board.filled_text(at(30, [{ sport: "Walk", day: "2026-09-01", scaled: False }])) == ""
 				and Board.filled_text(at(30, [])) == ""
-				and !(says(at(30, []), "usual effort")) and !(says(at(30, []), "your ratings"))
-				and List.all(List.keep_if(Board.owned(at(30, gate_filled), GateKit.measure), |o| Str.contains(o.key, "usual effort")), |o| o.box.y + o.box.h <= (Board.geom(at(30, gate_filled))).top + 0.5)
+				and !(says(at(30, []), "usual load")) and !(says(at(30, []), "your ratings"))
+				and List.all(List.keep_if(Board.owned(at(30, gate_filled), GateKit.measure), |o| Str.contains(o.key, "usual load")), |o| o.box.y + o.box.h <= (Board.geom(at(30, gate_filled))).top + 0.5)
 		},
 	)
 }
@@ -554,13 +554,13 @@ expect {
 expect {
 	m = { ..GateKit.athlete_model(GateKit.first_athlete, { w: 1280.0, h: 800.0 }), filled: gate_filled }
 	page = |fam| { fam, kind: Career.no_trend, rows: [] }
-	Career.filled_text(m, page("Walk")) == "includes 5 walking sessions scored from your usual effort"
+	Career.filled_text(m, page("Walk")) == "includes 5 walking sessions scored from your usual load for the sport"
 		and Career.filled_text(m, page("WeightTraining")) == "includes 1 ${Career.sport_word("WeightTraining")} session scored from heart rate and your ratings"
 		and Career.filled_text(m, page("Run")) == ""
-		and Career.filled_text(m, page("")) == "includes 6 sessions scored from your usual effort or ratings"
+		and Career.filled_text(m, page("")) == "includes 6 sessions scored from your usual load for the sport, or from your ratings"
 		and Career.filled_text({ ..m, filled: [] }, page("Walk")) == ""
 		and List.all(List.keep_if(GateCareer.career_models, |f| Str.contains(f.name, "with filled sessions")), |f| List.any(Career.owned(f.model, GateKit.measure), |o| GateKit.opens(o.key, Career.filled_text(f.model, Career.spine_at(f.model.career.spines, f.model.career.spine_idx)))))
-		and !(List.any(List.keep_if(GateCareer.career_models, |f| !(Str.contains(f.name, "with filled sessions"))), |f| List.any(Career.owned(f.model, GateKit.measure), |o| Str.contains(o.key, "usual effort") or Str.contains(o.key, "your ratings"))))
+		and !(List.any(List.keep_if(GateCareer.career_models, |f| !(Str.contains(f.name, "with filled sessions"))), |f| List.any(Career.owned(f.model, GateKit.measure), |o| Str.contains(o.key, "usual load") or Str.contains(o.key, "your ratings"))))
 }
 
 expect {
@@ -570,13 +570,13 @@ expect {
 			Ok(b) => b.w.wk
 			Err(_) => ""
 		}
-	Ramp.filled_text({ ..base, filled: gate_filled }) == "includes 6 sessions scored from your usual effort or ratings"
-		and Ramp.filled_text({ ..base, filled: [{ sport: "Walk", day: first_wk, scaled: False }, { sport: "Walk", day: "2026-08-01", scaled: False }] }) == "includes 1 session scored from your usual effort"
+	Ramp.filled_text({ ..base, filled: gate_filled }) == "includes 6 sessions scored from your usual load for the sport, or from your ratings"
+		and Ramp.filled_text({ ..base, filled: [{ sport: "Walk", day: first_wk, scaled: False }, { sport: "Walk", day: "2026-08-01", scaled: False }] }) == "includes 1 session scored from your usual load for the sport"
 		and Ramp.filled_text({ ..base, filled: gate_scaled }) == "includes 1 session scored from heart rate and your ratings"
 		and Ramp.filled_text({ ..base, filled: [] }) == ""
 		and Ramp.filled_text({ ..base, filled: gate_filled, weeks: { ..base.weeks, ramp: [] } }) == ""
-		and List.any(Ramp.owned({ ..base, filled: gate_filled }, GateKit.measure), |o| Str.contains(o.key, "includes 6 sessions scored from your usual effort or ratings"))
-		and !(List.any(Ramp.owned(base, GateKit.measure), |o| Str.contains(o.key, "usual effort") or Str.contains(o.key, "your ratings")))
+		and List.any(Ramp.owned({ ..base, filled: gate_filled }, GateKit.measure), |o| Str.contains(o.key, "includes 6 sessions scored from your usual load for the sport, or from your ratings"))
+		and !(List.any(Ramp.owned(base, GateKit.measure), |o| Str.contains(o.key, "usual load") or Str.contains(o.key, "your ratings")))
 }
 
 # A seeded start (Chrome.seed_note) labels the load mode's note row while

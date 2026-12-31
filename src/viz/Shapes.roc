@@ -4,6 +4,7 @@ import core.Say
 import "fixtures/doctor-beginner.json" as doctor_beginner : Str
 import "fixtures/doctor-indoor-runner.json" as doctor_indoor_runner : Str
 import "fixtures/doctor-new.json" as doctor_new : Str
+import "fixtures/doctor-awaiting.json" as doctor_awaiting : Str
 import "fixtures/doctor-nopower.json" as doctor_nopower : Str
 import "fixtures/doctor-phone-runner.json" as doctor_phone_runner : Str
 import "fixtures/doctor-easy-swimmer.json" as doctor_easy_swimmer : Str
@@ -243,7 +244,10 @@ Shapes :: [].{
 		n = List.len(ms)
 		fam_k = |fam| List.find_first_index(s.sports, |sp| sp.sport == fam) ?? 0
 		row = |fam, v, i| { month: (List.get(ms, i)) ?? "", load: if (List.contains(s.rest, i)) 0 else 600 + U64.to_i64_wrap((i * 37) % 400), spine_v: v, fit: fit_at(s, fam_k(fam), i), partial: i + 1 == n }
-		spines = List.map(s.spines, |sp| { fam: sp.fam, kind: sp.kind, rows: List.map_with_index(sp.vals, |v, i| row(sp.fam, v, i)) })
+		# a pace spine's fixture values are whole millimetres per second, held
+		# at the spine's own resolution (Db.spine_value)
+		at_scale = |kind, v| if (kind == "pace" and v > 0) Db.spine_value("pace", I64.to_f64(v) / 1000.0) else v
+		spines = List.map(s.spines, |sp| { fam: sp.fam, kind: sp.kind, rows: List.map_with_index(sp.vals, |v, i| row(sp.fam, at_scale(sp.kind, v), i)) })
 		base = GateKit.athlete_model(athlete_of(s), sz)
 		works = career_works(s)
 		races = career_races(s)
@@ -506,7 +510,7 @@ Shapes :: [].{
 			{ name: "swimmer", a: { name: "swimmer", units: Metric, sports: [{ sport: "Swim", sessions: 90 }] }, key: "pace:Swim", days: 90, edit: keep },
 			{ name: "easy swimmer", a: { name: "easy swimmer", units: Metric, sports: [{ sport: "Swim", sessions: 47 }] }, key: "pace:Swim", days: 90, edit: |m| { ..m, curve: { ..m.curve, prs: List.map(m.curve.prs, |pr| { ..pr, w: 0 }), pts: [], prev: [], unbested: 47 } } },
 			{ name: "gym only", a: { name: "gym only", units: Metric, sports: [{ sport: "WeightTraining", sessions: 65 }] }, key: Db.no_curve, days: 90, edit: |m| { ..m, curve: { ..m.curve, keys: { power: [], pace: [], settings: [] }, prs: List.map(m.curve.prs, |pr| { ..pr, w: 0 }), pts: [], prev: [] } } },
-			{ name: "flat", a: ride("flat"), key: "Ride", days: 90, edit: |m| { ..m, curve: { ..m.curve, pts: List.map(m.curve.prs, |pr| { dur_s: pr.secs, watts: I64.to_f32(pr.w) }), prev: List.map(m.curve.prs, |pr| { dur_s: pr.secs, watts: I64.to_f32(pr.w) }) } } },
+			{ name: "flat", a: ride("flat"), key: "Ride", days: 90, edit: |m| { ..m, curve: { ..m.curve, pts: List.map(m.curve.prs, |pr| { dur_s: pr.secs, watts: I64.to_f64(pr.w) }), prev: List.map(m.curve.prs, |pr| { dur_s: pr.secs, watts: I64.to_f64(pr.w) }) } } },
 			{ name: "long break", a: ride("long break"), key: "Ride", days: 30, edit: |m| { ..m, curve: { ..m.curve, pts: [] } } },
 			{ name: "long history", a: { name: "long history", units: Metric, sports: [{ sport: "Ride", sessions: 420 }, { sport: "Run", sessions: 300 }, { sport: "Rowing", sessions: 120 }] }, key: "Ride", days: 60, edit: keep },
 			{ name: "beginner", a: ride("beginner"), key: "Ride", days: 90, edit: |m| { ..m, curve: { ..m.curve, info: { ..m.curve.info, thr: 0.0, test: none, from_test: Bool.False, eff: { known: Bool.True, delta_pct: 6.2, name: "indoor cycling", lens: "power", reason: "" }, bests: "easy" } } } },
@@ -582,6 +586,7 @@ Shapes :: [].{
 		{ name: "beginner", json: doctor_beginner, empty: "" },
 		{ name: "indoor-runner", json: doctor_indoor_runner, empty: "" },
 		{ name: "new", json: doctor_new, empty: "" },
+		{ name: "awaiting streams", json: doctor_awaiting, empty: "" },
 		{ name: "nopower", json: doctor_nopower, empty: "" },
 		{ name: "phone-runner", json: doctor_phone_runner, empty: "" },
 		{ name: "easy-swimmer", json: doctor_easy_swimmer, empty: "" },
@@ -892,7 +897,7 @@ expect {
 
 # Beside a coach agent no text the window draws names a stride command,
 # over every shape: each step reads in the coach's words (core Say).
-expect Shapes.failures(|f| List.keep_oks(Shapes.owned_of({ ..f.model, coach: { ..f.model.coach, on: Bool.True } }, GateKit.measure), |o| if (Say.names_command(o.key)) Ok("${o.key} names a stride command beside a coach") else Err(Clean)), Shapes.fixtures) == []
+expect Shapes.failures(|f| List.keep_oks(Shapes.owned_of({ ..f.model, coach: { ..f.model.coach, on: Bool.True, found: Bool.True } }, GateKit.measure), |o| if (Say.names_command(o.key)) Ok("${o.key} names a stride command beside a coach") else Err(Clean)), Shapes.fixtures) == []
 
 # the label gate over every shape: no two texts overlap, none leaves its
 # region or covers a shape but its own, and the wording rule holds
@@ -1017,7 +1022,7 @@ expect {
 		and List.all(
 			widest,
 			|f|
-				match Db.spoken(f.model.coach.on, f.model.health.read) {
+				match Db.spoken(Chrome.answers(f.model), f.model.health.read) {
 					Read(d) => {
 						absent = List.keep_if((Health.area_of(d, "THRESHOLDS")).items, |i| !(Str.is_empty(i.reason_code)))
 						!(List.is_empty(absent))
@@ -1286,20 +1291,13 @@ expect {
 	List.all(models, |m| List.all([GateKit.measure, GateKit.builtin_measure], |face| List.all(Strength.scene(m, face), |p| !(Str.ends_with(p.item.text, "...")) and !(Str.ends_with(p.item.text, "…")))))
 }
 
+# A sentence names the coach only where an agent can answer: the panel on
+# with no agent found, or with the shell chosen, reads as having none
 expect {
-	uniq = |xs| List.take_first(List.fold(xs, [], |acc, s| if (List.contains(acc, s)) acc else List.append(acc, s)), 12)
-	board = GateKit.failures(|m| GateKit.judge(Board.owned(m, GateKit.measure), Board.marks(m)), GateBoard.board_models)
-	shapes = Shapes.failures(|f| GateKit.judge(Shapes.owned_of(f.model, GateKit.measure), Shapes.marks_of(f.model, GateKit.measure)), Shapes.fixtures)
-	cmodels = List.keep_if(List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models]), |f| Curve.has_records(f.model))
-	cut = List.keep_oks(cmodels, |f| (List.first(List.keep_if(Curve.scene(f.model, GateKit.measure), |p| Str.ends_with(p.item.text, "...")))).map_ok(|p| "${f.name}: ${p.item.text}"))
-	many = List.keep_oks(cmodels, |f| if (List.len((Curve.story(f.model, GateKit.measure)).said.bullets) > 2) Ok("${f.name}: ${Str.join_with((Curve.story(f.model, GateKit.measure)).said.bullets, " | ")}") else Err(No))
-	state_of = |e| (List.first(List.keep_if(GateEmpty.empty_states, |s| Str.contains(e.name, " with ${s} at ")))) ?? ""
-	says = |e, t| GateKit.writes(GateEmpty.view_owned(e.model, GateKit.measure), t)
-	wrong = List.keep_oks(GateEmpty.empty_models, |e| if (GateEmpty.empty_line_for(e.model.view, state_of(e)) == "" or says(e, GateEmpty.empty_line_for(e.model.view, state_of(e)))) Err(No) else Ok("${e.name}: want ${GateEmpty.empty_line_for(e.model.view, state_of(e))}; has ${Str.join_with(List.map(GateEmpty.view_owned(e.model, GateKit.measure), |o| o.key), " ")}"))
-	dbg uniq(board)
-	dbg uniq(shapes)
-	dbg uniq(cut)
-	dbg uniq(many)
-	dbg List.take_first(wrong, 4)
-	Bool.True
+	m = GateKit.athlete_model(GateKit.first_athlete, GateKit.default_size)
+	on = { ..m, coach: { ..m.coach, on: Bool.True, found: Bool.True } }
+	st = on.settings.stored
+	shell = { ..on, settings: { ..on.settings, stored: { ..st, values: List.append(st.values, { key: "coach_agent", value: "shell" }) } } }
+	Chrome.answers(on) and !(Chrome.answers({ ..on, coach: { ..on.coach, found: Bool.False } })) and !(Chrome.answers(shell)) and !(Chrome.answers({ ..on, coach: { ..on.coach, on: Bool.False } }))
+		and Chrome.first_run_text(Chrome.answers(shell)) == Chrome.first_run_text(Bool.False)
 }

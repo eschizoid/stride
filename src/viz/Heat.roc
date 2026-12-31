@@ -405,7 +405,7 @@ Heat :: [].{
 	# the grid's line while no day is scored: the first run while no activity
 	# exists, else the analyze that scores the ones on record
 	empty_text : Ui.Model -> Str
-	empty_text = |model| Chrome.empty_line(model, Chrome.no_scored_text(model.coach.on))
+	empty_text = |model| Chrome.empty_line(model, Chrome.no_scored_text(Chrome.answers(model)))
 
 	texts : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
 	texts = |model, measure| {

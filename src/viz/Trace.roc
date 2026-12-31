@@ -550,7 +550,7 @@ Trace :: [].{
 	note_rows : Ui.Model, Scene.Measure -> List(BestsNote.Row)
 	note_rows = |model, measure|
 		if wbal_unknown(model) {
-			reason_rows(measure, Say.step_marked(model.coach.on, model.trace.wbal.why), (chart_box(model, measure)).w - 2.0 * Theme.card_pad)
+			said_rows(measure, Chrome.answers(model), model.trace.wbal.why, (chart_box(model, measure)).w - 2.0 * Theme.card_pad)
 		} else {
 			[]
 		}
@@ -558,6 +558,12 @@ Trace :: [].{
 	# the engine's reason as a note's rows `w` wide, its status in the key
 	reason_rows : Scene.Measure, Str, F32 -> List(BestsNote.Row)
 	reason_rows = |measure, why, w| BestsNote.rows(measure, { status: "", tone: Unused, bullets: reason_bullets(why), data: "" }, w, All)
+
+	# reason_rows as the view says them: each command clause in the coach's
+	# words beside a coach agent, and a command left read as a terminal step
+	# (core Say), its backticks kept for the data face
+	said_rows : Scene.Measure, Bool, Str, F32 -> List(BestsNote.Row)
+	said_rows = |measure, agent, why, w| BestsNote.rows(measure, { status: "", tone: Unused, bullets: List.map(reason_bullets(if (agent) Say.for_coach(why) else why), Say.in_terminal_marked), data: "" }, w, All)
 
 	# The engine's reason as bullets: the words before its first "; " and
 	# those after, each a sentence as a note's bullet says it.
@@ -700,8 +706,8 @@ Trace :: [].{
 	# footer offers no key the control does not.
 	hint_for : List(Layer) -> Str
 	hint_for = |ls| {
-		layer_keys = if (List.is_empty(ls)) "" else "   ${Str.join_with(List.map(ls, layer_key), "/")}  ${if (List.len(ls) == 1) "layer" else "layers"}"
-		"[ / ]  older/newer   X  sport filter   shift+[ / ]  compare   C  clear${layer_keys}   wheel/drag/0  zoom/pan/reset   TAB  ${Chrome.tab_word(2)}"
+		layer_keys = if (List.is_empty(ls)) "" else "   ${Str.join_with(List.map(ls, layer_key), "/")} ${if (List.len(ls) == 1) "layer" else "layers"}"
+		"[ / ] older/newer   X sport filter   shift+[ / ] compare   C clear${layer_keys}   wheel/drag/0 zoom/pan/reset   TAB ${Chrome.tab_word(2)}"
 	}
 
 	# the footer with every layer's key, the widest it is drawn
@@ -910,7 +916,7 @@ Trace :: [].{
 	# the plot's line while the picker holds no session: the first run
 	# while the database holds no activity, else the stream that fills it
 	empty_text : Ui.Model -> Str
-	empty_text = |model| if (Chrome.first_run(model)) Chrome.first_run_text(model.coach.on) else no_stream_text
+	empty_text = |model| if (Chrome.first_run(model)) Chrome.first_run_text(Chrome.answers(model)) else no_stream_text
 
 	no_stream_text : Str
 	no_stream_text = "no session with a recorded stream yet - a ride, run or swim synced with its power, pace or heart rate fills it"
@@ -1062,7 +1068,7 @@ Trace :: [].{
 		ws = title_items(model, measure)
 		named = sel_name(model) != "" and List.len(ws) == List.len(offered(model)).min(1) + 1
 		match List.last(row.xs) {
-			Ok(x) if named => Ok({ x, y: row.y + (Theme.chip_bottom - Theme.chip_top - name_size) / 2.0 })
+			Ok(x) if named => Ok({ x, y: ((List.last(row.ys)) ?? row.y) + (Theme.chip_bottom - Theme.chip_top - name_size) / 2.0 })
 			_ => Err(Left)
 		}
 	}
@@ -1072,7 +1078,7 @@ Trace :: [].{
 		ls = offered(model)
 		row = title(model, measure)
 		x = (List.first(row.xs)) ?? Theme.edge_l
-		Segmented.down(Segmented.toggles(x, List.map(ls, layer_label), List.map(ls, |l| layer_on(model.trace.layers, l))), row.y - Theme.chip_top)
+		Segmented.down(Segmented.toggles(x, List.map(ls, layer_label), List.map(ls, |l| layer_on(model.trace.layers, l))), ((List.first(row.ys)) ?? row.y) - Theme.chip_top)
 	}
 
 	# the layer whose segment is under (x, y)

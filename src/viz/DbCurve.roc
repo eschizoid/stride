@@ -8,9 +8,14 @@ DbCurve :: [].{
 	# The power view's queries, each beside its row decoder: the curves and
 	# their ladders, the bests, and the fit the engine computes.
 
-	CurvePt : { dur_s : I64, watts : F32 }
+	# a curve's best at one duration: whole watts, or a speed in m/s exactly
+	# as analyze stored it, so a pace prints from the engine's own F64 (core
+	# Units.sport_pace) and reads as the terminal reads it
+	CurvePt : { dur_s : I64, watts : F64 }
 
-	Fit : { cp : F32, w_prime : F32, r2 : F32, points : F32, ok : Bool }
+	# `cp` is critical power in watts or critical speed in m/s, read as the
+	# engine printed it, so a critical pace reads as the terminal's
+	Fit : { cp : F64, w_prime : F32, r2 : F32, points : F32, ok : Bool }
 	# a marked test in force for the curve's family (ADR 0020): its threshold
 	# in the fit's own units (watts, or a speed in m/s), 0 when none is
 	TestAnchor : { value : F32, kind : Str, date : Str }
@@ -21,18 +26,26 @@ DbCurve :: [].{
 
 	# The ladder a curve key reads. A family head reads the power ladder by
 	# family, in watts; a pace key reads the speed ladder by exact sport
-	# type, in millimetres per second, so both curves travel through the
-	# same integer rungs. The view and column names are this module's own
-	# literals, so splicing them is safe; the key itself is always bound.
-	Ladder : { view : Str, rungs : Str, val : Str, keycol : Str, key : Str, setting : Str }
+	# type. `best` is a duration's best as the curve carries it: whole watts,
+	# rounded as the engine prints them, or the speed in m/s as stored, never
+	# a rounded copy, since a pace read from a speed rounded to the
+	# millimetre per second can print a second off the engine's. `val` is the
+	# record book's value, in watts or millimetres per second, which it reads
+	# only for whether a rung has ever had a best. The view and column names
+	# are this module's own literals, so splicing them is safe; the key
+	# itself is always bound.
+	Ladder : { view : Str, rungs : Str, val : Str, best : Str, keycol : Str, key : Str, setting : Str }
+
+	power_best : Str
+	power_best = "CAST(ROUND(MAX(watts)) AS REAL)"
 
 	ladder_of : Str -> Ladder
 	ladder_of = |curve|
 		match Bus.curve_key(curve) {
-			Pace(sp) => { view: "activity_pace_ladder", rungs: "pace_ladder_rungs", val: "speed * 1000.0", keycol: "sport_type", key: sp, setting: Bus.curve_setting(curve) }
+			Pace(sp) => { view: "activity_pace_ladder", rungs: "pace_ladder_rungs", val: "speed * 1000.0", best: "CAST(MAX(speed) AS REAL)", keycol: "sport_type", key: sp, setting: Bus.curve_setting(curve) }
 			Power(fam) =>
-				if (fam == "Rowing" and Bus.curve_setting(curve) == "water") ({ view: "activity_power_ladder", rungs: "power_ladder_rungs", val: "watts", keycol: "sport_family", key: Sports.on_water_population, setting: "" })
-				else { view: "activity_power_ladder", rungs: "power_ladder_rungs", val: "watts", keycol: "sport_family", key: fam, setting: Bus.curve_setting(curve) }
+				if (fam == "Rowing" and Bus.curve_setting(curve) == "water") ({ view: "activity_power_ladder", rungs: "power_ladder_rungs", val: "watts", best: power_best, keycol: "sport_family", key: Sports.on_water_population, setting: "" })
+				else { view: "activity_power_ladder", rungs: "power_ladder_rungs", val: "watts", best: power_best, keycol: "sport_family", key: fam, setting: Bus.curve_setting(curve) }
 		}
 
 	expect ladder_of("pace:Run").view == "activity_pace_ladder" and ladder_of("pace:Run").key == "Run" and ladder_of("pace:Run").keycol == "sport_type"
@@ -46,22 +59,21 @@ DbCurve :: [].{
 
 	# The curve: the window's best per rung off the key's ladder view, and
 	# the same over the window before it, [2N days ago, N days ago), which
-	# each row's change is measured from. CAST(ROUND(..)) because a bare CAST
-	# truncates and would print the whole row a unit low. A rung with no
-	# effort in a window emits no row there, which the view reads as no
-	# best. today_mod is the athlete's today as a sqlite modifier
+	# each row's change is measured from, each as the ladder's `best` carries
+	# it. A rung with no effort in a window emits no row there, which the
+	# view reads as no best. today_mod is the athlete's today as a sqlite modifier
 	# (today_mod!), which the windows' days count back from.
 	load_curve! : Sqlite.Database, I64, Str, Str => List(CurvePt)
 	load_curve! = |db, days, today_mod, curve| {
 		lad = ladder_of(curve)
-		q = "SELECT secs AS d, CAST(ROUND(MAX(${lad.val})) AS INTEGER) AS p FROM ${lad.view} WHERE ${lad.keycol} = :fam${set_sql} AND start_local >= date('now', '${today_mod}', '-' || :d || ' days') GROUP BY secs ORDER BY secs"
+		q = "SELECT secs AS d, ${lad.best} AS p FROM ${lad.view} WHERE ${lad.keycol} = :fam${set_sql} AND start_local >= date('now', '${today_mod}', '-' || :d || ' days') GROUP BY secs ORDER BY secs"
 		curve_rows(db.query!(q, [{ name: ":d", value: Integer(days) }, { name: ":fam", value: String(lad.key) }, { name: ":set", value: String(lad.setting) }]))
 	}
 
 	load_curve_prev! : Sqlite.Database, I64, Str, Str => List(CurvePt)
 	load_curve_prev! = |db, days, today_mod, curve| {
 		lad = ladder_of(curve)
-		q = "SELECT secs AS d, CAST(ROUND(MAX(${lad.val})) AS INTEGER) AS p FROM ${lad.view} WHERE ${lad.keycol} = :fam${set_sql} AND start_local >= date('now', '${today_mod}', '-' || :d2 || ' days') AND start_local < date('now', '${today_mod}', '-' || :d || ' days') GROUP BY secs ORDER BY secs"
+		q = "SELECT secs AS d, ${lad.best} AS p FROM ${lad.view} WHERE ${lad.keycol} = :fam${set_sql} AND start_local >= date('now', '${today_mod}', '-' || :d2 || ' days') AND start_local < date('now', '${today_mod}', '-' || :d || ' days') GROUP BY secs ORDER BY secs"
 		curve_rows(db.query!(q, [{ name: ":d", value: Integer(days) }, { name: ":d2", value: Integer(days * 2) }, { name: ":fam", value: String(lad.key) }, { name: ":set", value: String(lad.setting) }]))
 	}
 
@@ -74,8 +86,8 @@ DbCurve :: [].{
 					rows,
 					|r| {
 						d = r.i64("d") ? |_| BadRow
-						p = r.i64("p") ? |_| BadRow
-						Ok({ dur_s: d, watts: I64.to_f32(p) })
+						p = r.f64("p") ? |_| BadRow
+						Ok({ dur_s: d, watts: p })
 					},
 				)
 		}
@@ -338,7 +350,7 @@ DbCurve :: [].{
 	# heart rate judged none of (its source `unjudged`), never true from a
 	# `stride` that predates the source; `told_words` then carry doctor's
 	# words for it and what settles it (Curve.unjudged_words_of).
-	FitRead : { fit : Fit, test : TestAnchor, thr : F32, thr_known : Bool, from_test : Bool, why : Str, next : Str, eff : CurveEff, bests : Str, easy_only : Bool, span_note : Str, other_place : I64, told : Bool, told_words : List(Str), tell : Bool, unjudged : Bool, due : Due }
+	FitRead : { fit : Fit, test : TestAnchor, thr : F64, thr_known : Bool, from_test : Bool, why : Str, next : Str, eff : CurveEff, bests : Str, easy_only : Bool, span_note : Str, other_place : I64, told : Bool, told_words : List(Str), tell : Bool, unjudged : Bool, due : Due }
 
 	# The engine's answer to whether a new test is due for the curve's
 	# threshold (`test_due`, with its code, reason and next step), over the
@@ -356,12 +368,17 @@ DbCurve :: [].{
 			Ok(v) => v
 			Err(_) => -1.0
 		}
-		cp = num(if (pace) "cs" else "cp")
+		# the threshold and the critical power or speed keep the engine's F64
+		num64 = |key| match F64.from_str(DbKit.json_number(out, key)) {
+			Ok(v) => v
+			Err(_) => -1.0
+		}
+		cp = num64(if (pace) "cs" else "cp")
 		wp = num(if (pace) "d_prime" else "w_prime")
 		r2 = num("fit_r2")
 		fp = num("fit_points")
 		tv = num("test_value")
-		thr = num(if (pace) "threshold_speed" else "ftp_w")
+		thr = num64(if (pace) "threshold_speed" else "ftp_w")
 		{
 			fit: { cp, w_prime: wp, r2, points: fp, ok: cp >= 0.0 and wp >= 0.0 and r2 >= 0.0 and fp >= 0.0 },
 			test: { value: if (tv > 0.0) tv else 0.0, kind: DbKit.json_string(out, "test_kind"), date: DbKit.json_string(out, "test_date") },

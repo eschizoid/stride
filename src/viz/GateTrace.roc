@@ -7,6 +7,7 @@ import core.WorkShare
 import core.WPrime
 import BestsNote
 import Chart
+import Chrome
 import Db
 import GateKit
 import Labels
@@ -534,25 +535,29 @@ expect {
 }
 
 # The heart-rate axis is at the plot's right while heart rate is drawn:
-# round ticks from the trace's own steps, the unit on the top one, each
-# label starting right of the plot, and none while heart rate is off
+# round ticks over the trace's own beats, from its lowest rounded down to
+# 25, the unit on the top one, each label starting right of the plot, and
+# none while heart rate is off
 expect {
 	cmp = GateTrace.traced(layer_model(0, 1), |t| { ..t, hr: List.map_with_index(List.repeat({}, 800), |_u, i| 100.0 + U64.to_f32(i % 61)) })
 	g = Trace.geom(cmp, GateKit.measure)
 	ts = Trace.hr_ticks(cmp, g)
 	placed = Trace.scene(cmp, GateKit.measure)
 	right = List.keep_if(placed, |p| p.box.x >= g.left + g.pw)
-	List.map(ts, |t| t.label) == ["50", "100", "150 bpm"]
-		and List.all(["50", "100", "150 bpm"], |l| List.any(right, |p| p.item.text == l))
-		and !(List.any(Trace.scene({ ..cmp, trace: { ..cmp.trace, layers: { blocks: Bool.True, hr: Bool.False, wbal: Bool.False } } }, GateKit.measure), |p| p.item.text == "150 bpm"))
+	labels = List.map(ts, |t| t.label)
+	top = (List.last(labels)) ?? ""
+	List.len(labels) >= 2 and Str.ends_with(top, " bpm") and List.all(ts, |t| t.v > 100.0 and t.v < 176.0)
+		and List.all(labels, |l| List.any(right, |p| p.item.text == l))
+		and !(List.any(Trace.scene({ ..cmp, trace: { ..cmp.trace, layers: { blocks: Bool.True, hr: Bool.False, wbal: Bool.False } } }, GateKit.measure), |p| p.item.text == top))
 }
 
-# the footer's keys, every layer's among them, end inside the panel at the
-# smallest window in the brand face and the face the window falls back to
+# the footer's hints, every layer's among them, fit the content's width at
+# the default window in the brand face and the face the window falls back
+# to, each hint its key and its words one space apart
 expect {
-	edge = (GateKit.athlete_model(layer_athlete, GateKit.default_size)).win.w - 16.0
-	List.all([GateKit.measure, GateKit.builtin_measure], |m| 36.0 + m(Trace.hint_text, 13.0, Prose) <= edge)
-		and Str.contains(Trace.hint_text, "   B/H/W  layers   ")
+	m0 = GateKit.athlete_model(layer_athlete, GateKit.default_size)
+	List.all([GateKit.measure, GateKit.builtin_measure], |m| Chrome.foot_span(m, Chrome.foot_groups(Bool.False, m0.pane, m, Chrome.foot_room(m0.win), Trace.hint_text)) <= Chrome.foot_room(m0.win))
+		and Str.contains(Trace.hint_text, "   B/H/W layers   ")
 }
 
 # The footer names a layer's key only while that layer's segment shows, so
@@ -562,14 +567,14 @@ expect {
 # lifting session, whose trace is heart rate and which offers no layer,
 # names none
 expect {
-	foot = |m| List.keep_if(List.map(Trace.scene(m, GateKit.measure), |p| p.item.text), |t| Str.starts_with(t, "[ / ]"))
-	names = |m, k| List.any(foot(m), |t| Str.contains(t, "   ${k}  "))
+	foot = |m| List.keep_if(List.map(Trace.scene(m, GateKit.measure), |p| p.item.text), |t| Str.ends_with(t, " layers") or Str.ends_with(t, " layer") or Str.starts_with(t, "[ / ]"))
+	names = |m, k| List.any(foot(m), |t| Str.starts_with(t, "${k} layer"))
 	ride = layer_model(0, 0)
 	lift = layer_model(3, 0)
 	names(ride, "B/H/W") and names({ ..ride, trace: { ..ride.trace, hr: [] } }, "B/W") and names({ ..ride, trace: { ..ride.trace, segs: [] } }, "H/W")
 		and names(layer_model(2, 0), "B/H")
-		and foot(lift) == [Trace.hint_for([])] and !(List.any(foot(lift), |t| Str.contains(t, "layer")))
-		and Str.contains(Trace.hint_for([WBal]), "   W  layer   ")
+		and foot(lift) == ["[ / ] older/newer"] and !(List.any(foot(lift), |t| Str.contains(t, "layer")))
+		and Str.contains(Trace.hint_for([WBal]), "   W layer   ")
 }
 
 beside_of : Chart.Series -> Try(List(Labels.Pt), [Other])
@@ -676,7 +681,7 @@ expect {
 	rows = Trace.note_rows(gone, GateKit.measure)
 	!(Trace.wbal_drawn(gone)) and !(List.contains(List.map(ss, series_kind), "beside"))
 		and List.map(keys, |k| k.text) == ["power (W, left)", "W′ balance: not known"] and gold
-		and List.map(rows, row_texts) == [["No fit stood before this ride."], ["A marked test would set one,", "stride mark <id> cp3-12"]]
+		and List.map(rows, row_texts) == [["No fit stood before this ride."], ["A marked test would set one, in a terminal:", "stride mark <id> cp3-12"]]
 		and List.all(rows, opens_bullet)
 		and faces("No fit stood before this ride.") == [Prose] and faces("stride mark <id> cp3-12") == [Data]
 		and !(List.any(placed, |p| p.item.color == Theme.gold_c))
@@ -942,7 +947,7 @@ expect List.all(
 		w = (Trace.work_shown(m)) ?? { sport: "", view: WorkShare.view(GateTrace.no_reading.stored) }
 		parts = Trace.work_parts(m.units, w.sport, w.view)
 		pieces = Trace.work_pieces(m, GateKit.measure)
-		words = |s| List.keep_if(Str.split_on(s, " "), |x| x != "" and x != "·")
+		words = |s| List.keep_if(Str.split_on(s, " "), |x| x != "" and x != "·" and x != "-")
 		card = Marks.room(Trace.chart_box(m, GateKit.measure))
 		g = Trace.geom(m, GateKit.measure)
 		texts = List.keep_if(Trace.scene(m, GateKit.measure), |p| List.any(pieces, |pc| pc.text == p.item.text))
@@ -983,7 +988,7 @@ expect {
 			m = f.model
 			parts = Trace.cadence_parts(m)
 			pieces = Trace.cadence_pieces(m, GateKit.measure)
-			words = |s| List.keep_if(Str.split_on(s, " "), |x| x != "" and x != "·")
+			words = |s| List.keep_if(Str.split_on(s, " "), |x| x != "" and x != "·" and x != "-")
 			card = Marks.room(Trace.chart_box(m, GateKit.measure))
 			g = Trace.geom(m, GateKit.measure)
 			top = Trace.cadence_top(m, GateKit.measure)
