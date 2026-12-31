@@ -252,9 +252,9 @@ GateBoard :: [].{
 												} else {
 													List.join([
 														if (List.contains(texts, "'${day}'")) [] else ["the card does not name its day"],
-														# a plot too short for a line under the card's rows, as a Narrow
-														# view's may be, leaves the note out
-														if (Board.note_room(g) == 0 or List.any(texts, |t| t != "''" and Str.starts_with("'${note}'", Str.drop_suffix(t, "'")))) [] else ["the card does not carry the day's note"],
+														# a note the card cannot hold whole, under its rows on the plot it
+														# stands on, is left out
+														if (List.is_empty(Board.day_note_lines(g, note)) or List.any(texts, |t| t != "''" and Str.starts_with("'${note}'", Str.drop_suffix(t, "'")))) [] else ["the card does not carry the day's note"],
 													])
 												}
 											List.map(

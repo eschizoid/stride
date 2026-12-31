@@ -1036,7 +1036,9 @@ Curve :: [].{
 		under = if (wide or top + chart_low + cards_gap + need_of(under0) <= bottom) under0 else card_rows(bs, advice, note_ws, content - 2.0 * inset, Bool.True)
 		stacked = !wide
 		ls = if (stacked) under else beside
-		one_h = card_head + ((List.first(ls)).map_ok(|l| l.h) ?? table_pitch) + Scroll.more_room + card_foot
+		# a card shows one row only with both its counts, as when scrolled to
+		# its end
+		one_h = card_head + ((List.first(ls)).map_ok(|l| l.h) ?? table_pitch) + 2.0 * Scroll.more_room + card_foot
 		gone =
 			if (!stacked or top + chart_need(key_stack, top) + cards_gap + one_h <= bottom) Drawn
 			else if (top + hidden_h + cards_gap + one_h <= bottom) Curve
@@ -1049,9 +1051,10 @@ Curve :: [].{
 		now_x = prev_x - prev_w - col_gap
 		cols = { name_x: side.x + inset, now_x, prev_x, chg_x }
 		head_y = side.y + 44.0
-		# the rows the card shows: all of them where they fit; else the
-		# threshold's section (the rule and the note) keeps its place at the
-		# card's foot, and the rows above it scroll from the athlete's offset
+		# the rows the card shows: all of them where they fit; else, where
+		# three rows and both counts still fit above it, the threshold's
+		# section (the rule and the note) keeps its place at the card's foot,
+		# and the rows above it scroll from the athlete's offset
 		# in the room left by the lines that count the rows hidden above and
 		# below (Scroll.more_room), whole rows only
 		body_top = head_y + table_pitch
@@ -1059,7 +1062,7 @@ Curve :: [].{
 		fits = Scroll.px_total(List.map(ls, |l| l.h)) <= room_all
 		section = if (fits) [] else List.keep_if(ls, in_section)
 		section_h = Scroll.px_total(List.map(section, |l| l.h))
-		keeps = !(fits) and room_all - section_h >= table_pitch + Scroll.more_room
+		keeps = !(fits) and room_all - section_h >= 3.0 * table_pitch + 2.0 * Scroll.more_room
 		kept = if (keeps) section else []
 		rows_of = if (keeps) List.drop_if(ls, in_section) else ls
 		heights = List.map(rows_of, |l| l.h)

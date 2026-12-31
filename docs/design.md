@@ -375,7 +375,7 @@ The parts every page has are drawn by one helper each, so the pages line up:
 the views it holds, at every gate size and in both faces, no text stands past the content's edges, none ends in three
 dots, no line opens with a unit its number left behind, every count of hidden rows stands inside a card, the title row's
 controls end on the right edge and its lead starts on the left, and cards side by side share a bottom edge where both
-end their columns or both go on. Its own expects prove each check by a scene that breaks it.
+end their columns or both stand over one card. Its own expects prove each check by a scene that breaks it.
 
 ## Reference designs
 

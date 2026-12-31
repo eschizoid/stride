@@ -1048,6 +1048,15 @@ Board :: [].{
 	note_room : Geom -> U64
 	note_room = |g| F32.floor_to_u64_try((g.ph - tip_full) / 14.0) ?? 0
 
+	# The day's note on its card: whole, in up to four lines and no more than
+	# a short plot holds under the rows, or left out where it does not fit
+	# whole, as every note is.
+	day_note_lines : Geom, Str -> List(Str)
+	day_note_lines = |g, note| {
+		lines = Wrap.wrap(note, Wrap.cols_for(F32.min(240.0, g.pw) - 20.0, 6.7))
+		if (List.len(lines) <= U64.min(4, note_room(g))) lines else []
+	}
+
 	# the day card's height with its four rows and no note, and a row's pitch
 	tip_full : F32
 	tip_full = 116
@@ -1065,11 +1074,7 @@ Board :: [].{
 		note_lines =
 			match planned {
 				Ok(_) => []
-				# up to four lines, and no more than a short plot holds under the rows
-				Err(_) => {
-					room_lines = note_room(g)
-					if (room_lines == 0) [] else Wrap.fit(Db.note_for(model.day_notes, day), Wrap.cols_for(tip_w - 20.0, 6.7), U64.min(4, room_lines))
-				}
+				Err(_) => day_note_lines(g, Db.note_for(model.day_notes, day))
 			}
 		# on a plot too short for the whole card, the card keeps the three
 		# readings and leaves the load row out
