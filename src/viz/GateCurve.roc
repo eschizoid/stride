@@ -540,3 +540,30 @@ expect {
 	keep = List.keep_if(List.join([GateCurve.curve_models, GateCurve.story_models]), |f| Curve.has_records(f.model) and Chrome.keeps_charts(f.model.win))
 	!(List.is_empty(keep)) and GateKit.all_named(keep, |f| (Curve.story(f.model, GateKit.measure)).plot.h >= 100.0 - 0.5)
 }
+
+# Every row of a scrolling bests card can be read: from each offset the
+# card takes, at the views' shares beside the coach panel, it shows at
+# least one whole row, a note's tall one too, unless the card has given way
+expect {
+	beside = List.map(
+		List.keep_if(List.concat(GateCurve.curve_models, GateCurve.story_models), |f| f.model.win.w <= 500.0 and f.model.curve.shown.days == 90 and Curve.has_records(f.model)),
+		|f| f,
+	)
+	blank = List.keep_if(
+		beside,
+		|f| {
+			s = Curve.story(f.model, GateKit.measure)
+			s.hidden != Both
+				and List.any(
+					List.map_with_index(List.repeat({}, s.scroll.total), |_, i| i),
+					|i| (Curve.story({ ..f.model, curve: { ..f.model.curve, bests_off: i } }, GateKit.measure)).scroll.shown == 0,
+				)
+		},
+	)
+	if List.is_empty(blank) {
+		!(List.is_empty(beside))
+	} else {
+		dbg List.map(List.take_first(blank, 20), |f| f.name)
+		Bool.False
+	}
+}
