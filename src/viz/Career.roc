@@ -1448,56 +1448,34 @@ Career :: [].{
 	tiles_bottom : Ui.Model -> F32
 	tiles_bottom = |model| CareerTiles.tiles_bottom_of(one_line(model))
 
-	# the character sheet's chips, ending on x1 (sheet_end): level and tier
-	# with the XP bar, and the streak beside them, each only with hours on
-	# record and a streak running
-	level_box : F32 -> Labels.Rect
-	level_box = |x1| { x: x1 - level_w, y: 62.0, w: level_w, h: 26.0 }
-
-	# the level chip holds "level 2 - 52 h trained" and its XP bar at its right
-	level_w : F32
-	level_w = 250.0
-
-	streak_box : F32 -> Labels.Rect
-	streak_box = |x1| { x: x1 - level_w - 10.0 - streak_w, y: 62.0, w: streak_w, h: 26.0 }
-
-	# the streak chip holds its flame and "22 weeks in a row"
-	streak_w : F32
-	streak_w = 150.0
-
-	# the streak said in words
-	streak_text : I64 -> Str
-	streak_text = |weeks| if (weeks == 1) "1 week in a row" else "${I64.to_str(weeks)} weeks in a row"
-
-	# where the streak text starts, right of the flame; the draw site and the
-	# expect that keeps the flame clear of the text both read it
-	streak_text_x : F32 -> F32
-	streak_text_x = |x1| streak_box(x1).x + 26.0
-
-	# the flame's square at the chip's left, ending before streak_text_x
-	flame_box : F32 -> Labels.Rect
-	flame_box = |x1| {
-		sb = streak_box(x1)
-		{ x: sb.x + 5.0, y: sb.y + 4.0, w: 18.0, h: 18.0 }
+	# The lead on the header row, from the content's left edge: the
+	# subtitle, else the page's word alone ("walking"), the first that ends
+	# by sheet_end, group_gap short of the kind switch; where neither does,
+	# the word alone, whole. A lead is never cut.
+	lead_of : Ui.Model, Scene.Measure -> Str
+	lead_of = |model, measure| {
+		cur = spine_at(model.career.spines, model.career.spine_idx)
+		forms = if (cur.fam == "") [subtitle(model)] else [subtitle(model), page_word(cur)]
+		(List.find_first(forms, |t| Theme.edge_l + measure(t, 14.0, Data) <= sheet_end(model))) ?? ((List.last(forms)) ?? "")
 	}
 
-	# where the header row's left part ends: the subtitle's end
+	# where the header row's left part ends: the lead's end
 	head_end : Ui.Model, Scene.Measure -> F32
-	head_end = |model, measure| Theme.edge_l + measure(subtitle(model), 14.0, Data)
+	head_end = |model, measure| Theme.edge_l + measure(lead_of(model, measure), 14.0, Data)
 
-	# The character sheet's chips stand on the header row between the
-	# subtitle and the kind switch, and yield to the subtitle: a chip shows
-	# only with sheet_gap of air after it, and the streak only beside a
-	# level chip. The
-	# rail's hover sheet carries the level, the tier and the streak either way.
+	# The character sheet's chips stand on the header row between the lead
+	# and the kind switch, and yield to the lead: a chip shows only where
+	# sheet_gap of air stands between the lead's end and it, and the streak
+	# only beside a level chip. The rail's hover sheet carries the level,
+	# the tier and the streak whether the chips show or not.
 	sheet_gap : F32
 	sheet_gap = 10.0
 
 	sheet : Ui.Model, Scene.Measure -> { level : Bool, streak : Bool }
 	sheet = |model, measure| {
 		end = head_end(model, measure)
-		level = Hud.total_hours(model.career_sports) > 0 and level_box(sheet_end(model)).x >= end + sheet_gap
-		{ level, streak: level and Hud.streak_weeks(model.heat) > 0 and streak_box(sheet_end(model)).x >= end + sheet_gap }
+		level = Hud.total_hours(model.career_sports) > 0 and CareerTiles.level_box(sheet_end(model)).x >= end + sheet_gap
+		{ level, streak: level and Hud.streak_weeks(model.heat) > 0 and CareerTiles.streak_box(sheet_end(model)).x >= end + sheet_gap }
 	}
 
 	# the fitness line's peak and its latest month, by month index and
@@ -1737,7 +1715,7 @@ Career :: [].{
 		if shown.level and shown.streak {
 			# Lucide's flame, in the streak's ice
 			match List.find_first(model.icons, |i| i.name == NavIcons.flame_file) {
-				Ok(i) => Marks.icon!(frame, i.tex, flame_box(sheet_end(model)), Theme.ember_c)
+				Ok(i) => Marks.icon!(frame, i.tex, CareerTiles.flame_box(sheet_end(model)), Theme.ember_c)
 				Err(_) => {}
 			}
 		}
@@ -1769,9 +1747,9 @@ Career :: [].{
 	sheet_shapes = |model, measure| {
 		chips = Segmented.shapes((kind_chips(model)).control, model.mouse_x, model.mouse_y)
 		shown = sheet(model, measure)
-		lb = level_box(sheet_end(model))
+		lb = CareerTiles.level_box(sheet_end(model))
 		level = if (shown.level) List.concat(Chrome.status_chip(lb, Theme.gold_c), Marks.gauge({ x: lb.x + lb.w - 76.0, y: 72.0, w: 66.0, h: Theme.gauge_h }, Hud.xp_frac(Hud.total_hours(model.career_sports)) * progress(model), Theme.gold_c)) else []
-		streak = if (shown.level and shown.streak) Chrome.status_chip(streak_box(sheet_end(model)), Theme.ember_c) else []
+		streak = if (shown.level and shown.streak) Chrome.status_chip(CareerTiles.streak_box(sheet_end(model)), Theme.ember_c) else []
 		List.join([chips, level, streak])
 	}
 
@@ -2143,16 +2121,16 @@ Career :: [].{
 		sheet_texts =
 			if shown.level {
 				lvl = Hud.level_of(Hud.total_hours(model.career_sports))
-				lb = level_box(sheet_end(model))
-				sb = streak_box(sheet_end(model))
+				lb = CareerTiles.level_box(sheet_end(model))
+				sb = CareerTiles.streak_box(sheet_end(model))
 				List.concat(
 					[fix(Scene.data("level ${I64.to_str(lvl)}", 13.0, Theme.gold_c), lb.x + 10.0, 68.0, Left, lb), fix(Scene.data("- ${Db.num_unit(Hud.total_hours(model.career_sports), "h")} trained", 11.0, ink_muted), lb.x + 66.0, 70.0, Left, lb)],
-					if (shown.streak) [fix(Scene.data(streak_text(Hud.streak_weeks(model.heat)), 11.0, Theme.ember_c), streak_text_x(sheet_end(model)), 70.0, Left, sb)] else [],
+					if (shown.streak) [fix(Scene.data(CareerTiles.streak_text(Hud.streak_weeks(model.heat)), 11.0, Theme.ember_c), CareerTiles.streak_text_x(sheet_end(model)), 70.0, Left, sb)] else [],
 				)
 			} else {
 				[]
 			}
-		head = List.concat([fix(Scene.data(subtitle(model), 14.0, ink_muted), 36.0, 70.0, Left, panel)], Chrome.foot(model, measure, hint_of(model)))
+		head = List.concat([fix(Scene.data(lead_of(model, measure), 14.0, ink_muted), Theme.edge_l, 70.0, Left, panel)], Chrome.foot(model, measure, hint_of(model)))
 		g = geom(model)
 		# a page with under two months writes its one line in the chart's
 		# card, wrapped to the plot's width
@@ -2490,7 +2468,7 @@ Career :: [].{
 		dot = |key, x, y, r| { key, box: { x: x - r, y: y - r, w: 2.0 * r, h: 2.0 * r } }
 		chips = Segmented.marks((kind_chips(model)).control)
 		shown = sheet(model, measure)
-		sheet_marks = List.concat(if (shown.level) [{ key: "the level chip", box: level_box(sheet_end(model)) }] else [], if (shown.streak) [{ key: "the streak chip", box: streak_box(sheet_end(model)) }] else [])
+		sheet_marks = List.concat(if (shown.level) [{ key: "the level chip", box: CareerTiles.level_box(sheet_end(model)) }] else [], if (shown.streak) [{ key: "the streak chip", box: CareerTiles.streak_box(sheet_end(model)) }] else [])
 		shapes = List.join([Chrome.marks(model), chips, sheet_marks, boxes(model)])
 		g = geom(model)
 		if g.n < 2 {
@@ -2529,17 +2507,6 @@ expect Career.spine_label(Metric, 8500, "tonnage", "WeightTraining") == "850kg"
 expect {
 	swim = |mps| Career.spine_label(Metric, Db.spine_value("pace", mps), "pace", "Swim")
 	swim(0.88) == "1:54" and swim(0.742) == "2:15" and swim(0.819) != swim(0.848) and Career.spine_label(Metric, Db.spine_value("power", 243.4), "power", "Ride") == "243W"
-}
-
-# the flame sits wholly inside the streak chip and ends before the streak
-# text starts
-expect {
-	sb = Career.streak_box(1400.0)
-	fb = Career.flame_box(1400.0)
-	fb.x >= sb.x
-		and fb.y >= sb.y
-		and fb.y + fb.h <= sb.y + sb.h
-		and fb.x + fb.w <= Career.streak_text_x(1400.0)
 }
 
 # members of one family merge and the segment carries the family head, so a

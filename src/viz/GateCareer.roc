@@ -987,6 +987,24 @@ expect {
 		and List.all(works, |e| !(List.any(Career.scene(e.model, GateKit.measure), |p| List.any(Str.split_on(p.item.text, " "), |w| w == "0%" or w == "100%"))))
 }
 
+# On every page of the beginner's career, in both faces, the lead drawn
+# is a whole form, the subtitle or the page's word alone, ending by the
+# sheet's end, short of the kind switch; the walks' pages, whose switch
+# has four parts, read "walking" alone on the narrowest window.
+expect {
+	whole = |e, face| {
+		lead = Career.lead_of(e.model, face)
+		cur = Career.spine_at(e.model.career.spines, e.model.career.spine_idx)
+		(lead == Career.subtitle(e.model) or lead == Career.page_word(cur))
+			and Career.head_end(e.model, face) <= Career.sheet_end(e.model)
+			and List.any(Career.scene(e.model, face), |p| p.item.text == lead)
+	}
+	four = List.keep_if(GateCareer.work_models, |e| List.len((Career.kind_chips(e.model)).control.segs) == 4 and e.model.win.w < 450.0)
+	List.all(GateCareer.work_models, |e| whole(e, GateKit.measure) and whole(e, GateKit.builtin_measure))
+		and !(List.is_empty(four))
+		and List.all(four, |e| Career.lead_of(e.model, GateKit.measure) == "walking" and Career.lead_of(e.model, GateKit.builtin_measure) == "walking")
+}
+
 # ── the race times ──────────────────────────────────────────────────────
 # the gate over every page of the careers with race times, at every size,
 # in the brand faces and in the built-in face, and one box per figure

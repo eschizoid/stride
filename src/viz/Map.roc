@@ -477,11 +477,12 @@ Map :: [].{
 	}
 
 	# A mode's title shares the switch's row from the content's left edge
-	# while the longest of the three fits there, short of the places' row
-	# where one is drawn (title_end), at a
-	# generous advance per character of its 15-point face, so no face
-	# measures it short of the row; else every mode's title takes a row of
-	# its own under the switch, at the same size, never dropped.
+	# (Theme.edge_l) while the longest of the three modes' titles ends
+	# group_gap short of the places' row where one is drawn, else of the
+	# switch (title_end), counted at a generous 8.6 per character of its
+	# 15-point face so that no face draws it longer than counted. Where it
+	# does not, every mode's title takes the row under the switch, at the
+	# same size; a title is never dropped for want of room.
 	title_low : Ui.Model -> Bool
 	title_low = |model| title_below_at(title_end(model))
 

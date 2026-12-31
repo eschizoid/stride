@@ -177,8 +177,8 @@ Ramp :: [].{
 	# The lead on the switch's row: the title, else its short form, in the
 	# first that shares the row with the switch; where neither does the
 	# title opens the note row (note_parts), so the row count never grows.
-	lead_of : Ui.Model -> Str
-	lead_of = |model| Chrome.lead_form(Scene.measure_of(model), model.win.w, [title_text, short_text], [Weeks.switch_w])
+	lead_of : Ui.Model, Scene.Measure -> Str
+	lead_of = |model, measure| Chrome.lead_form(measure, model.win.w, [title_text, short_text], [Weeks.switch_w])
 
 	hint_text : Str
 	hint_text = "zones / load modes   hover or click a week   TAB ${Chrome.tab_word(7)}   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
@@ -232,9 +232,9 @@ Ramp :: [].{
 	# room back (note_count).
 	Plot : { w : F32, h : F32, top : F32 }
 
-	plot : Ui.Model -> Plot
-	plot = |model| {
-		n = note_count(model)
+	plot : Ui.Model, Scene.Measure -> Plot
+	plot = |model, measure| {
+		n = note_count(model, measure)
 		last = if (n == 0) Weeks.key_y + key_h else Weeks.note_y + U64.to_f32(n - 1) * note_pitch + 10.0
 		{ w: model.win.w, h: model.win.h, top: last + Theme.row_gap }
 	}
@@ -244,8 +244,8 @@ Ramp :: [].{
 	key_h = 11.0
 
 	# the note's lines as the note row draws them
-	note_count : Ui.Model -> U64
-	note_count = |model| List.len(note_lines(model, |_t, _s, _f| 0.0))
+	note_count : Ui.Model, Scene.Measure -> U64
+	note_count = |model, measure| List.len(note_lines(model, measure))
 
 	# the room past a bar's end at either edge of the plot, for its chip
 	chip_room : F32
@@ -316,16 +316,21 @@ Ramp :: [].{
 		)
 	}
 
+	# the bars on the plot a face sizes: its lead's form decides the note's lines
+	bars_in : Ui.Model, Scene.Measure -> List(Bar)
+	bars_in = |model, measure| bars_of(Weeks.ramp_shown(model), plot(model, measure))
+
+	# the bars as the window's own faces lay them out
 	bars : Ui.Model -> List(Bar)
-	bars = |model| bars_of(Weeks.ramp_shown(model), plot(model))
+	bars = |model| bars_in(model, Scene.measure_of(model))
 
 	# the weeks the chart draws a bar for, read without its geometry, so the
 	# note that sizes the plot (plot) can name them
 	drawn_weeks : Ui.Model -> List(Db.RampWeek)
 	drawn_weeks = |model| List.keep_if(Weeks.ramp_shown(model), |w| !(before_history(w)))
 
-	drawn_bars : Ui.Model -> List(Bar)
-	drawn_bars = |model| List.keep_if(bars(model), |b| b.drawn)
+	drawn_bars : Ui.Model, Scene.Measure -> List(Bar)
+	drawn_bars = |model, measure| List.keep_if(bars_in(model, measure), |b| b.drawn)
 
 	# a bar grows down when its week lost fitness
 	down : Bar -> Bool
@@ -347,7 +352,7 @@ Ramp :: [].{
 	chipped : Ui.Model, Scene.Measure -> List(Bar)
 	chipped = |model, measure| {
 		named = named_cxs(model, measure)
-		List.keep_if(drawn_bars(model), |b| List.contains(named, b.cx))
+		List.keep_if(drawn_bars(model, measure), |b| List.contains(named, b.cx))
 	}
 
 	# where "so far" sits over the running week: over its chip on a gain,
@@ -377,7 +382,7 @@ Ramp :: [].{
 		wide = |r| { x: r.x - g / 2.0, y: r.y, w: r.w + g, h: r.h }
 		(
 			List.fold_rev(
-				bars(model),
+				bars_in(model, measure),
 				{ start: 1000000.0, chips: [], out: [] },
 				|b, acc| {
 					half = under(b) / 2.0
@@ -456,16 +461,16 @@ Ramp :: [].{
 	# the note row's text: the filled sessions' note, the estimated share
 	# and the seeded start's label, each when it has something to say, cut
 	# to one line of the card's room with three dots
-	note_text : Ui.Model -> Str
-	note_text = |model| note_joined(model)
+	note_text : Ui.Model, Scene.Measure -> Str
+	note_text = |model, measure| note_joined(model, measure)
 
-	note_joined : Ui.Model -> Str
-	note_joined = |model| Str.join_with(note_parts(model), " - ")
+	note_joined : Ui.Model, Scene.Measure -> Str
+	note_joined = |model, measure| Str.join_with(note_parts(model, measure), " - ")
 
 	# the notes in their order, the no-load note first, each one that has
 	# something to say
-	note_parts : Ui.Model -> List(Str)
-	note_parts = |model| List.keep_if([if (lead_of(model) == "") title_text else "", unscored_note(model), few_note(model), filled_text(model), estimated_text(model), seed_text(model)], |t| t != "")
+	note_parts : Ui.Model, Scene.Measure -> List(Str)
+	note_parts = |model, measure| List.keep_if([if (lead_of(model, measure) == "") title_text else "", unscored_note(model), few_note(model), filled_text(model), estimated_text(model), seed_text(model)], |t| t != "")
 
 	# Where the chart shows the last few weeks (Weeks.ramp_shown) it says
 	# so on the note row, after the no-load note.
@@ -486,10 +491,10 @@ Ramp :: [].{
 	# (unscored_short), and where that and the count still do, they take a
 	# third line. Never cut with three dots.
 	note_lines : Ui.Model, Scene.Measure -> List(Str)
-	note_lines = |model, _measure| {
+	note_lines = |model, measure| {
 		room = (span(model.win.w)).right - (Theme.edge_l + Theme.card_pad)
 		wide = |t, size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * size * note_advance
-		parts = note_parts(model)
+		parts = note_parts(model, measure)
 		n = List.len(parts)
 		lines_of = |ps, k| List.join(List.map(List.concat(List.take_first(ps, k), if (k < n) [Chrome.more_notes(n - k)] else []), |p| Wrap.to_room(wide, p, 10.0, Data, room)))
 		fitted = |ps| List.find_first(List.map(List.map_with_index(List.repeat({}, n), |_u, i| n - i), |k| lines_of(ps, k)), |ls| List.len(ls) <= 2)
@@ -537,7 +542,7 @@ Ramp :: [].{
 		ink_muted = Theme.ink_muted
 		ink_faint = Theme.ink_faint
 		fix = |it, x, y, align, region| Scene.fixed(measure, it, { x, y, align }, region)
-		lead = lead_of(model)
+		lead = lead_of(model, measure)
 		head = if (lead == "") [] else Chrome.title_texts(measure, win_w, Chrome.title_row(measure, win_w, lead, [Weeks.switch_w]), panel)
 		chart =
 			if !(charted(model)) {
@@ -546,7 +551,7 @@ Ramp :: [].{
 				List.map_with_index(lines, |l, i| fix(Scene.data(l, 14.0, ink_muted), inner.x, inner.y + U64.to_f32(i) * 18.0, Left, card))
 			} else {
 				s = scale_of(Weeks.ramp_shown(model))
-				ly = line_y(plot(model), s)
+				ly = line_y(plot(model, measure), s)
 				axis = (span(win_w)).left - Theme.tick_gap
 				# each reading in its tile: the value over its caption
 				readings_texts = List.join(
@@ -565,7 +570,7 @@ Ramp :: [].{
 				named = named_cxs(model, measure)
 				per_bar = List.join(
 					List.map(
-						bars(model),
+						bars_in(model, measure),
 						|b| {
 							cb = chip_box(b, measure)
 							l = look(b)
@@ -589,7 +594,7 @@ Ramp :: [].{
 						fix(Scene.data(week_row, 10.0, ink_muted), axis, Weeks.date_row(win_h), Right, card),
 						fix(Scene.data(load_row, 10.0, ink_muted), axis, Weeks.figure_row(win_h), Right, card),
 					],
-					Chart.tick_texts(measure, ticks(plot(model), s), value_box(plot(model)), 1, card),
+					Chart.tick_texts(measure, ticks(plot(model, measure), s), value_box(plot(model, measure)), 1, card),
 					focus_texts(model, measure),
 					List.map(key_row(measure, Weeks.ramp_shown(model), model.win.w), |k| fix(Scene.data(k.name, 10.0, ink_faint), k.text_x, Weeks.key_y, Left, card)),
 					List.map_with_index(note_lines(model, measure), |l, i| fix(Scene.data(l, 10.0, ink_faint), Theme.edge_l + Theme.card_pad, Weeks.note_y + U64.to_f32(i) * note_pitch, Left, card)),
@@ -625,9 +630,9 @@ Ramp :: [].{
 				Chrome.marks(model),
 				Weeks.chip_marks(model.win.w),
 				boxes(model, measure),
-				[{ key: "the holds-fitness line", box: line_box(plot(model), scale_of(Weeks.ramp_shown(model))) }],
+				[{ key: "the holds-fitness line", box: line_box(plot(model, measure), scale_of(Weeks.ramp_shown(model))) }],
 				List.map(key_row(measure, Weeks.ramp_shown(model), model.win.w), |k| { key: "the ${k.name} swatch", box: k.swatch }),
-				List.concat(List.map(drawn_bars(model), |b| { key: "the ${b.w.wk} bar", box: b.box }), List.map(chipped(model, measure), |b| { key: "the ${b.w.wk} change", box: chip_box(b, measure) })),
+				List.concat(List.map(drawn_bars(model, measure), |b| { key: "the ${b.w.wk} bar", box: b.box }), List.map(chipped(model, measure), |b| { key: "the ${b.w.wk} change", box: chip_box(b, measure) })),
 			])
 		} else {
 			List.join([Chrome.marks(model), Weeks.chip_marks(model.win.w), boxes(model, measure)])
@@ -653,7 +658,7 @@ Ramp :: [].{
 			List.join([
 				cards,
 				List.join(List.map(key_row(measure, Weeks.ramp_shown(model), model.win.w), |k| Marks.swatch_bar(k.swatch, k.color))),
-				Chart.shapes(series(Weeks.ramp_shown(model), plot(model), Weeks.focus_week(model))),
+				Chart.shapes(series(Weeks.ramp_shown(model), plot(model, measure), Weeks.focus_week(model))),
 			])
 		} else {
 			cards
