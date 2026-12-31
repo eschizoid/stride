@@ -374,7 +374,22 @@ expect List.all(Theme.tokens, |t| Str.contains(design_doc, "`${t.path}`")) and L
 expect {
 	window = List.map(Gate.sources, |f| f.name)
 	marked = List.map(Gate.marked, |f| f.name)
-	List.join(List.map(Gate.marked, |f| Marks.findings(f.name, f.src, window, marked))) == []
+	# each finding with its file and the first line that carries what it names
+	at_line = |f, msg| {
+		needle = (List.last(Str.split_on(msg, ": "))) ?? ""
+		lines = Str.split_on(f.src, "\n")
+		match List.find_first_index(lines, |l| !(Str.starts_with(Str.trim(l), "#")) and Str.contains(l, needle)) {
+			Ok(i) => "src/viz/${f.name}.roc:${U64.to_str(i + 1)}: ${msg}"
+			Err(_) => "src/viz/${f.name}.roc: ${msg}"
+		}
+	}
+	found = List.join(List.map(Gate.marked, |f| List.map(Marks.findings(f.name, f.src, window, marked), |m| at_line(f, m))))
+	if List.is_empty(found) {
+		Bool.True
+	} else {
+		dbg found
+		Bool.False
+	}
 }
 expect {
 	marked = List.map(Gate.marked, |f| f.name)

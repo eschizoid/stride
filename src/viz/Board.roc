@@ -370,7 +370,7 @@ Board :: [].{
 			if (k.none_yet) [{ name: if (at_step == 0) "no load yet" else "none yet", kind: Outline, gap: inner }] else [],
 			if (k.planned) [{ name: "planned", kind: Dashed, gap: inner }] else [],
 		])
-		List.concat(lines, if (at_step == 0 or List.is_empty(kinds)) kinds else List.prepend(kinds, { name: "load", kind: Word, gap: Theme.key_gap }))
+		List.concat(lines, if (at_step == 0 or List.is_empty(kinds)) kinds else List.prepend(kinds, { name: "load", kind: Word, gap: Marks.word_gap }))
 	}
 
 	# the key's items at a step from (x0, y0), an item that would pass the
@@ -1243,7 +1243,7 @@ Board :: [].{
 	}
 
 	# the zero rule's caption spots: along the rule just above it, at its
-	# right end, its left end, then stepping inward from the right; then
+	# left end, its right end, then stepping inward from the right; then
 	# just past the rule's right end; then, when the rule runs inside the
 	# load rug, the same row lifted in three steps to just above the
 	# tallest bar, which no bar reaches. The placer takes the first spot
@@ -1253,7 +1253,7 @@ Board :: [].{
 	zero_spots = |g| {
 		zy = y_at(g, 0.0)
 		right = g.left + g.pw - 6.0
-		along = |y| List.concat([{ x: right, y, align: Right }, { x: g.left + 6.0, y, align: Left }], List.map([1, 2, 3, 4, 5], |k| { x: right - g.pw * U64.to_f32(k) / 6.0, y, align: Right }))
+		along = |y| List.concat([{ x: g.left + 6.0, y, align: Left }, { x: right, y, align: Right }], List.map([1, 2, 3, 4, 5], |k| { x: right - g.pw * U64.to_f32(k) / 6.0, y, align: Right }))
 		lift = F32.max(0.0, zy - 16.0 - (g.top + g.ph * (1.0 - rug_share) - 13.0))
 		raised = if (lift > 0.0) List.join(List.map([1, 2, 3], |j| along(zy - 16.0 - lift * U64.to_f32(j) / 3.0))) else []
 		List.join([along(zy - 16.0), [{ x: g.left + g.pw + 8.0, y: zy - 6.0, align: Left }], raised])
@@ -1595,7 +1595,10 @@ Board :: [].{
 			} else {
 				[]
 			}
-		List.join([ylabels, dates, ends, key, check, filled, seed, sports, counted, event])
+		# the zero rule's caption, what form above it means, at the first of
+		# its spots (zero_spots) clear of the bars, the lines and the labels
+		zero = [Scene.kept(measure, Scene.prose(zero_text, 11.0, ink_faint), zero_spots(g), prio_zero, card)]
+		List.join([ylabels, dates, ends, key, check, filled, seed, sports, counted, event, zero])
 	}
 
 	# what the board's labels keep off: the chrome, the chips, the tiles and
@@ -1625,6 +1628,12 @@ Board :: [].{
 		if (plot_drawn(model)) List.concat(shapes, List.map(bars(geom(model)), |b| { key: if (b.planned) "the planned load bar on ${b.day}" else "the load bar on ${b.day}", box: b.box })) else shapes
 	}
 
+	# The zero rule's caption stands on a pill in the card's colour, 2
+	# points round its text, drawn over the series and under the text, so
+	# a line that crosses the caption never breaks its words.
+	backings : List(Labels.Placed(Scene.Item)) -> List(Labels.Rect)
+	backings = |placed| List.map(List.keep_if(placed, |p| p.item.text == zero_text), |p| { x: p.box.x - 2.0, y: p.box.y - 2.0, w: p.box.w + 4.0, h: p.box.h + 4.0 })
+
 	# The band and the tiles' row laid out once for a frame: the model with
 	# them held (StateBoard's laid), which every helper reads in place of
 	# laying them out again. A model the window keeps never holds them, so
@@ -1642,7 +1651,7 @@ Board :: [].{
 		model = laid(model0)
 		measure = Scene.measure_of(model)
 		placed = scene(model, measure)
-		Marks.draw!(frame, board_shapes(model))
+		Marks.draw!(frame, List.concat(board_shapes(model), List.join(List.map(backings(placed), |b| Marks.round(b, Theme.chip_r, Theme.card)))))
 		Scene.draw!(frame, model, placed)
 		# hover OR arrow-cursor: the selected day gets a crosshair and dots,
 		# and its values print in a card over everything
@@ -1804,23 +1813,23 @@ expect {
 		and Board.tile_lines("2027-06-26", "2026-12-15", plan_p, { ..event_p, ok: Bool.False }) == []
 }
 
-# the zero rule's caption keeps the right end of the rule unless a series
-# crosses it there and the left end is clear; a series along the whole rule
-# sends it past the rule's right end; a load bar under the right end sends
-# it left, and with both ends under bars it steps inward to the first clear
-# spot
+# the zero rule's caption keeps the left end of the rule unless a series
+# crosses it there and the right end is clear; a series along the whole
+# rule sends it past the rule's right end; a load bar under the left end
+# sends it right, and with both ends under bars it steps inward from the
+# right to the first clear spot
 expect {
 	g = { data: [], days: [], n: 30, meas: 30, off: 0, lo: -10.0, hi: 70.0, left: 64.0, top: 182.0, pw: 830.0, ph: 362.0 }
 	caption = { w: 55.0, h: 11.0, spots: List.map(Board.zero_spots(g), |a| { x: Labels.left_of(a.x, 55.0, a.align), y: a.y }), prio: 0, keep: Bool.True, region: { x: 16.0, y: 16.0, w: 948.0, h: 568.0 }, item: {} }
 	at = |obs| List.map(Labels.place([caption], obs), |p| p.box.x)
 	zy = Board.y_at(g, 0.0)
 	right_x = 64.0 + 830.0 - 6.0 - 55.0
-	across_right = { x0: right_x, y0: zy - 10.0, x1: 894.0, y1: zy - 10.0 }
+	across_left = { x0: 64.0, y0: zy - 10.0, x1: 140.0, y1: zy - 10.0 }
 	bar = |x| { x, y: zy - 30.0, w: 26.0, h: 400.0 }
-	at({ boxes: [], segs: [] }) == [right_x]
-		and at({ boxes: [], segs: [across_right] }) == [70.0]
+	at({ boxes: [], segs: [] }) == [70.0]
+		and at({ boxes: [], segs: [across_left] }) == [right_x]
 		and at({ boxes: [], segs: [{ x0: 64.0, y0: zy - 10.0, x1: 894.0, y1: zy - 10.0 }] }) == [902.0]
-		and at({ boxes: [bar(870.0)], segs: [] }) == [70.0]
+		and at({ boxes: [bar(60.0)], segs: [] }) == [right_x]
 		and at({ boxes: [bar(870.0), bar(80.0)], segs: [] }) == [64.0 + 830.0 - 6.0 - 830.0 / 6.0 - 55.0]
 }
 
@@ -1933,3 +1942,10 @@ expect Board.ev_short_of("2026-12-31", "Spring ride", 1, "", -1) == { lead: "1 d
 expect Board.ev_short_of("2026-11-12", "Spring ride", 0, "", -1) == { lead: "today", name: "Spring ride" }
 expect Board.ev_short_of("", "", 0, "Gravel day", 3) == { lead: "3 days ago", name: "Gravel day" }
 expect (Board.ev_short_of("", "", 0, "Gravel day", 9)).lead == "no event"
+
+# the zero rule's caption, and only it, stands on a pill 2 points round
+# its box
+expect {
+	at = |t, x| { box: { x, y: 100.0, w: 50.0, h: 11.0 }, region: { x: 0.0, y: 0.0, w: 999.0, h: 999.0 }, item: Scene.prose(t, 11.0, Theme.ink_faint) }
+	Board.backings([at("fresh above", 70.0), at("0", 40.0)]) == [{ x: 68.0, y: 98.0, w: 54.0, h: 15.0 }]
+}
