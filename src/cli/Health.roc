@@ -1499,8 +1499,8 @@ Health :: [].{
 				"no activities yet"
 			} else if verdict == "sound" {
 				again_said = if (again > 0) "; ${again.to_str()} to be scored again under stride's updated rules" else ""
-				if (c.conf_none == 0) "${c.activities.to_str()} activities, each dated and scored${again_said}"
-				else if (c.unanalyzed > 0 and c.conf_none == c.unanalyzed) "${c.activities.to_str()} activities, each dated; ${c.unanalyzed.to_str()} not scored yet, named under SCORING${again_said}"
+				if (c.conf_none == 0 and c.unanalyzed == 0) "${c.activities.to_str()} activities, each dated and scored${again_said}"
+				else if (c.unanalyzed > 0 and c.conf_none <= c.unanalyzed) "${c.activities.to_str()} activities, each dated; ${c.unanalyzed.to_str()} not scored yet, named under SCORING${again_said}"
 				else "${c.activities.to_str()} activities, each dated; ${c.conf_none.to_str()} unscored, named under SCORING${again_said}"
 			} else {
 				"${c.activities.to_str()} activities, ${found_count(List.keep_if(found, |f| f.v != "sound"))} to check"
@@ -2414,7 +2414,7 @@ expect (Health.data_area({ ..counts0, undateable: 1 })).state == "problem"
 # while it is unknown.
 expect {
 	tally = |total, unscored| { ..Scoring.no_tally, sessions: total, moving_time: total * 3600, unscored: { sessions: unscored, moving_time: unscored * 3600 } }
-	at = |unanalyzed, awaiting| { ..counts0, activities: 90, unanalyzed, awaiting, conf_none: unanalyzed, coverage: tally(90, unanalyzed) }
+	at = |unanalyzed, awaiting| { ..counts0, activities: 90, unanalyzed, awaiting, coverage: tally(90, unanalyzed) }
 	both = at(17, 20)
 	new_only = at(17, 17)
 	old_only = at(0, 17)
@@ -2424,6 +2424,7 @@ expect {
 	scoring = |c| Health.scoring_area(c)
 	items = |c| List.map((data(c)).items, |i| { value: i.value, evidence: i.evidence, next: i.next })
 	(data(new_only)).summary == "90 activities, each dated; 17 not scored yet, named under SCORING"
+		and (data({ ..new_only, conf_none: 17 })).summary == "90 activities, each dated; 17 not scored yet, named under SCORING"
 		and (data(new_only)).state == "sound"
 		and items(new_only) == []
 		and (scoring(new_only)).summary == "73 of 90 sessions scored; 17 not scored yet - `stride analyze`"
