@@ -1786,6 +1786,28 @@ Report :: [].{
 		}
 	}
 
+	# Whether heart rate judged a session's best at one rung of a critical
+	# power or speed fit, over the columns fit_hard_at_sql reads: the heart
+	# rate of the best's own window for the 5- and 10-minute rungs, the
+	# session's best 20 minutes for the 20-minute rung and a swim's, each
+	# recorded (NULL where the session carries too little heart rate to
+	# judge); a marked test is judged by being one.
+	fit_judged_at_sql : U64, [Power, Speed, Swim] -> Str
+	fit_judged_at_sql = |rung_s, signal| {
+		test = "t.activity_id IS NOT NULL"
+		twenty = "m.best_20min_z4_s IS NOT NULL"
+		rung = "m.best_${rung_s.to_str()}s"
+		if rung_s >= 1200 {
+			"(${twenty} OR ${test})"
+		} else {
+			match signal {
+				Power => "(${rung}_w_z5_s IS NOT NULL OR ${test})"
+				Speed => "(${rung}_speed_z5_s IS NOT NULL OR ${test})"
+				Swim => "(${twenty} OR ${test})"
+			}
+		}
+	}
+
 	# Whether one rung of a fit qualifies, inside an aggregate over sessions
 	# whose activity_metrics row is `m` and threshold_tests row `t` (LEFT
 	# JOINed): `carries` says the row holds a best at the rung of `rung_s`

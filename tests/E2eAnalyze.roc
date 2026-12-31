@@ -321,9 +321,11 @@ E2eAnalyze :: [].{
 		# core.Units conversion, the pace label helper or core's pace basis - a
 		# deleted call while the number beside it survives drops the count and fails
 		# loud - and `literals` is zero lines carrying a hardcoded metric unit string.
-		# Comment lines are skipped the same way as above.
-		viz_units_static = Str.trim(sh!("s=0; l=0; for f in src/viz/*.roc; do while read -r ln; do case \"$ln\" in \\#*) continue;; esac; case \"$ln\" in expect*) continue;; esac; case \"$ln\" in *'Units.dist_value('*|*'Units.dist_unit('*|*'Units.pace_from_speed('*|*'Units.pace_per_dist('*|*'pace_label_for('*|*'Units.pace_basis'*) s=$((s+1));; esac; case \"$ln\" in *'km\"'*|*'\" km'*|*'/km'*|*'min/km'*) l=$((l+1));; esac; done < $f; done; echo \"sites=$s literals=$l\""))
-		check!("the window names distance and pace units through core.Units, never a literal", viz_units_static == "sites=25 literals=0")?
+		# Comment lines are skipped, and so is every expect with its body: the expect
+		# line, the lines under it indented deeper, and a block's closing brace at
+		# the expect's own indent.
+		viz_units_static = Str.trim(sh!("awk 'FNR==1{skip=-1} {match($0,/^[ \\t]*/); ind=RLENGTH; t=substr($0,ind+1); if (skip>=0) {if (t==\"\" || ind>skip || (ind==skip && t==\"}\")) next; skip=-1}; if (t ~ /^#/) next; if (t ~ /^expect/) {skip=ind; next}; if (index(t,\"Units.dist_value(\") || index(t,\"Units.dist_unit(\") || index(t,\"Units.pace_from_speed(\") || index(t,\"Units.pace_per_dist(\") || index(t,\"Units.sport_pace(\") || index(t,\"pace_label_for(\") || index(t,\"Units.pace_basis\")) s++; if (index(t,\"km\\\"\") || index(t,\"\\\" km\") || index(t,\"/km\")) l++} END {print \"sites=\" s+0 \" literals=\" l+0}' src/viz/*.roc"))
+		check!("the window names distance and pace units through core.Units, never a literal", viz_units_static == "sites=23 literals=0")?
 		check!("coverage tiers discriminate (high and medium both live)", strjq!(ctx, ["summary"], ".data.last_28d.load_coverage | (.high_pct > 0) and (.medium_pct > 0)") == "true")?
 		check!("form coverage carries the 90d window", strjq!(ctx, ["summary"], ".data.form_coverage_90d | (.high_pct + .medium_pct + .low_pct == 100) and ((.known | type) == \"boolean\")") == "true")?
 		# with fixtures loaded TSB is known, so the enum arm is required here; the
