@@ -24,14 +24,16 @@ LiftStage :: [].{
 	# (LiftFacts). A lift with no movement shows its history here, its
 	# heaviest weight each day, or for a lift logged without a weight its most
 	# reps in a set each day or its longest hold, under plain words saying
-	# why no movement shows.
+	# why no movement shows. A lift shown by its closest movement
+	# (DemoCatalog.closest_for) has three lines at the card's top saying it
+	# is not the same lift, and the body's room starts under them.
 	#
 	# `demo_of` reads what the movement's state shows for the open lift,
 	# `demo_rect` gives the picture its room, and `chart_room` the history.
 
 	Demo : [NoDemo, Opening, Movement(Str), Unshown(Str)]
 
-	Stage : { box : Labels.Rect, room : Labels.Rect, lift : Str, demo : Demo, lay : Try(DemoStage.Lay, [NoBody]) }
+	Stage : { box : Labels.Rect, room : Labels.Rect, lift : Str, demo : Demo, lay : Try(DemoStage.Lay, [NoBody]), head : List(LiftPage.HeadLine) }
 
 	# the stage's card for this model (LiftPage.page)
 	rect : Ui.Model -> Labels.Rect
@@ -51,11 +53,19 @@ LiftStage :: [].{
 		lift = if (sub.exercise != "") sub.exercise else sub.lift
 		room = Marks.room(box)
 		demo = demo_of(model, sub)
+		head = match model.lifts.demo.shown {
+			Open(s, _) | Opening(s) if shows_body(demo) => LiftPage.closest_head(measure, s, room.w)
+			_ => []
+		}
+		# the body's card starts under the closest lines, so no word stands
+		# over the body and the band keeps its place at the card's foot
+		cut = LiftPage.head_h(head)
+		body_box = { ..box, y: box.y + cut, h: F32.max(0.0, box.h - cut) }
 		lay = match model.lifts.demo.shown {
-			Open(s, _) | Opening(s) if shows_body(demo) => Ok(DemoStage.lay(measure, box, model.lifts.demo, s, model.mouse_x, model.mouse_y))
+			Open(s, _) | Opening(s) if shows_body(demo) => Ok(DemoStage.lay(measure, body_box, model.lifts.demo, s, model.mouse_x, model.mouse_y))
 			_ => Err(NoBody)
 		}
-		{ box, room, lift, demo, lay }
+		{ box, room, lift, demo, lay, head }
 	}
 
 	# what the movement's state shows for a lift; a library that cannot be
@@ -150,10 +160,10 @@ LiftStage :: [].{
 	# rows round the plot: its title's, the gap a value label takes over the
 	# plot, and the months' row under it.
 	said_size : F32
-	said_size = 13
+	said_size = LiftPage.head_size
 
 	said_pitch : F32
-	said_pitch = 17
+	said_pitch = LiftPage.head_pitch
 
 	said_gap : F32
 	said_gap = 16
@@ -281,6 +291,7 @@ LiftStage :: [].{
 		region = d.st.box
 		r = d.st.room
 		at = |s, size, face, c, x, y| Scene.fixed(measure, { text: s, size, color: c, face, prep: Fresh }, { x, y, align: Left }, region)
+		head = List.map(d.st.head, |h| at(h.text, said_size, Prose, Theme.ink_muted, r.x, r.y + (said_pitch - said_size) / 2.0 + h.y))
 		words = List.map_with_index(d.words, |t, i| at(t, said_size, Prose, Theme.ink_muted, r.x, r.y + (said_pitch - said_size) / 2.0 + U64.to_f32(i) * said_pitch))
 		small = |text, y| List.map_with_index(Wrap.to_room(measure, text, chart_size, Data, r.w), |t, i| at(t, chart_size, Data, Theme.ink_faint, r.x, y + (title_pitch - chart_size) / 2.0 + U64.to_f32(i) * title_pitch))
 		title = if (d.title == "") [] else small(d.title, d.title_y)
@@ -289,7 +300,7 @@ LiftStage :: [].{
 			(Ok(p), Ok(s)) => plot_texts(measure, p, s, region)
 			_ => []
 		}
-		List.join([words, title, note, chart])
+		List.join([head, words, title, note, chart])
 	}
 
 	# the movement's words and chips, none while no movement shows

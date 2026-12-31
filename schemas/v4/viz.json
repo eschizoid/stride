@@ -243,7 +243,7 @@
           "properties": {
             "exercise": {
               "type": "string",
-              "description": "the catalogue exercise the body shows, which may be named apart from the lift (Goblet Squat shows as Dumbbell Goblet Squat); empty when no movement shows"
+              "description": "the catalogue exercise the body shows, which may be named apart from the lift (Goblet Squat shows as Dumbbell Goblet Squat); for a lift shown by its closest movement, that movement, which why names as not the same; empty when no movement shows"
             },
             "mistake": {
               "type": "string",
@@ -259,7 +259,7 @@
             },
             "why": {
               "type": "string",
-              "description": "why no movement shows, in the window's words (no 3D movement matches this lift for certain, the library could not be read); empty while one shows or opens"
+              "description": "why no movement shows, in the window's words (no 3D movement matches this lift for certain, the library could not be read); or, while a lift shows its closest movement, the stage's three lines joined by \"; \": no exact 3D movement for the lift, the closest in the library by its name, and what is not the same. Such a movement is never the lift itself. Empty while the lift's own movement shows or opens"
             }
           }
         }

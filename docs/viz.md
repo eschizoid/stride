@@ -534,17 +534,22 @@ muscles' relief returns when the mistake is cleared. The muscles and the lift's 
 (`LiftFacts`). The picture is drawn at the display's own pixels, up to twice across and down, laid into the stage
 smoothed. Every chip has a key, named in the footer: 1, 2 and 3 show a mistake (again, the muscles), W turns its form
 between wrong and right, SPACE pauses, the comma slows the clip to half and a quarter, B swaps the body; a drag over the
-body turns it and the wheel zooms; a chip click does what its key does. A lift the name table joins to no exercise keeps
-the stage for its chart and says so, and a library the window cannot read says why for every lift. `UpdateDemo` steps it
-and asks main.roc for the catalogue and the clip, each read on a task. The window reads the library in place from the
-folder a package's launcher names with `--demo=`, or from `assets/demo/data` under the launch directory in a checkout;
-`--check-demo` reads the catalogue, one clip, its equipment and its skin without drawing, says what it read and ends,
-which packaging runs on each package. The movement plays at 30 frames a second, at the window's full rate only while the
-body turns, zooms or eases to a mistake's view. It rests a minute after the last sign of life on the page, a key, a
-click, the pointer over the stage or a directive the window applied, focused or not, and the pause chip says so;
-minimised or on another tab it stops at once. Only frames at the asked rate, each after another, decide the lighter
-body, and none while a recording paces the window. A still window (`STRIDE_VIZ_STILL`) holds the first pose and waits
-for it before a capture. The modules:
+body turns it and the wheel zooms; a chip click does what its key does. A lift the name table joins to no exercise shows
+the closest movement a coach checked by hand for it (`DemoNames.closest_rows`, read through `ExerciseWords.closest`),
+under three lines at the stage's top, `no exact 3D movement for Supinated Row`,
+`closest in the library: Underhand Barbell Row` and `not the same: shown with a barbell`, the body's room starting under
+them; that movement shows no mistake, no mistake key and no wrong and right switch, a directive naming a mistake on it
+is refused by name, the numbers card lists its muscles by name with no bar, and the lift's own name stays the card's
+title. A lift with neither keeps the stage for its chart and says so, and a library the window cannot read says why for
+every lift. `UpdateDemo` steps it and asks main.roc for the catalogue and the clip, each read on a task. The window
+reads the library in place from the folder a package's launcher names with `--demo=`, or from `assets/demo/data` under
+the launch directory in a checkout; `--check-demo` reads the catalogue, one clip, its equipment and its skin without
+drawing, says what it read and ends, which packaging runs on each package. The movement plays at 30 frames a second, at
+the window's full rate only while the body turns, zooms or eases to a mistake's view. It rests a minute after the last
+sign of life on the page, a key, a click, the pointer over the stage or a directive the window applied, focused or not,
+and the pause chip says so; minimised or on another tab it stops at once. Only frames at the asked rate, each after
+another, decide the lighter body, and none while a recording paces the window. A still window (`STRIDE_VIZ_STILL`) holds
+the first pose and waits for it before a capture. The modules:
 
 - `DemoData` reads a body, a clip and a piece of equipment from their bytes. Every way a file can be missing, short or
   wrong is a stated reason (`DemoData.say`), never a crash. A joint's pivot and whether it carries its points in its own
@@ -570,7 +575,8 @@ for it before a capture. The modules:
 - `DemoCatalog` reads the catalogue, so any of its exercises opens by id or name, logged or not; `DemoNames`, in core,
   is stride's own table from a logged lift's name to the exercise surely the same, with spelling folded, and
   `ExerciseWords.catalogue_id` finds the rest by the exercise's own words in any order and by the weight a name leaves
-  out; a lift none of them finds shows no demo.
+  out; a lift none of them finds shows its closest movement where the hand list holds one, named as not the same, and
+  otherwise no demo.
 
 UpdateDemo passes DemoDraw a `DemoView.Ask` each frame: the stage's rectangle, the mistake shown and its form (wrong or
 right), the muscles coloured (all, one, or none), whether it plays, and the speed. `GateDemo` holds the modules to a
@@ -2424,8 +2430,9 @@ CREATE TABLE IF NOT EXISTS viz_focus (
 -- them (place, places), and while the lifts tab shows the lift open on it
 -- as logged (lift) and what its stage shows: the exercise the body does
 -- (demo), the mistake in view by its label and its form (demo_mistake,
--- demo_form), the muscle shown alone (demo_muscle), or why no movement
--- shows (demo_why)
+-- demo_form), the muscle shown alone (demo_muscle), and why no movement
+-- shows, or while a lift shows its closest movement the stage's three lines
+-- saying it is not the same lift (demo_why)
 SELECT view, range, cursor_day, trace_day, trace_id, ghost_day, ghost_id,
        detail_day, sport, family, curve_family, curve_short, map_id, weather,
        sync_state, sync_new, layers, pane, week, setting, text_size, place, places,
