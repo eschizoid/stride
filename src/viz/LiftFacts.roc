@@ -702,11 +702,12 @@ LiftFacts :: [].{
 					}
 				kept = kept_left.kept
 				left = kept_left.left
-				# The count stands a block gap under the last block kept, the gap
-				# that block keeps under itself counted in its height, its words
-				# wrapped; where the card's first block, always kept, leaves no
-				# room for them, the count alone.
-				kept_h = List.fold(kept_left.kept, 0.0, |acc, b| acc + b.h)
+				# The count stands a block gap under the last block kept, as each
+				# block stands a gap under the one before it (more_h reserves the
+				# gap and the lines), its words wrapped; where the card's first
+				# block, always kept, leaves no room for them, the count alone, on
+				# the room's last line.
+				kept_h = List.fold(kept_left.kept, 0.0, |acc, b| acc + b.h) + DemoStage.gap_between
 				wrapped = more_lines(measure, left, room.w)
 				said = if (kept_h + U64.to_f32(List.len(wrapped)) * small_pitch <= room.h + 0.01) wrapped else ["${U64.to_str(left)} more below"]
 				more_y = F32.min(room.y + kept_h, room.y + room.h - U64.to_f32(List.len(said)) * small_pitch)

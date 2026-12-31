@@ -364,12 +364,16 @@ GateLifts :: [].{
 # pounds with the list scrolled, with the find field open, with a lift that
 # has no weight open, as a beginner and in every tonnage state; and every
 # athlete who does not; all at every size, in both faces
-expect GateKit.failures(|m| GateKit.judge(Strength.owned(m, GateKit.measure), Strength.marks(m, GateKit.measure)), GateLifts.lifts_models) == []
+expect {
+	fails = GateKit.failures(|m| GateKit.judge(Strength.owned(m, GateKit.measure), Strength.marks(m, GateKit.measure)), GateLifts.lifts_models)
+	dbg List.take_first(fails, 12)
+	fails == []
+}
 expect {
 	# the page laid out in the face it is measured in, as the window lays it
 	# out in its own
 	in_face = |m0| {
-		m = { ..m0, font: GateKit.builtin_font }
+		m = GateKit.builtin_model(m0)
 		GateKit.judge(Strength.owned(m, GateKit.builtin_measure), Strength.marks(m, GateKit.builtin_measure))
 	}
 	fails = GateKit.failures(in_face, GateLifts.lifts_models)

@@ -380,6 +380,33 @@ LiftList :: [].{
 			_ => shown
 		}
 
+	# whether every entry shown is a heading
+	heads_only : List(Shown) -> Bool
+	heads_only = |shown|
+		!(List.is_empty(shown))
+			and List.all(
+				shown,
+				|s|
+					match s.item.kind {
+						Head(_, _) => Bool.True
+						_ => Bool.False
+					},
+			)
+
+	# the place of the first lift or pick at or after `from`
+	first_row : List(Entry), U64 -> Try(U64, [NoRow])
+	first_row = |es, from|
+		match List.find_first_index(
+			List.drop_first(es, from),
+			|e| match e {
+				Head(_, _, _, _) => Bool.False
+				_ => Bool.True
+			},
+		) {
+			Ok(k) => Ok(from + k)
+			Err(_) => Err(NoRow)
+		}
+
 	# The list on screen at the offset the state holds, clamped to its last
 	# offset. The clamp reads the list's foot, so only a frame that draws
 	# the list or scrolls it computes this.
@@ -393,11 +420,27 @@ LiftList :: [].{
 		es = all_entries(model)
 		over = outruns(measure, b.room, units, es, b.h)
 		last = last_of(measure, b.room, units, es, (rows_at({ top: b.top, h: b.h }, over, 1)).h)
-		off = U64.min(off0, last)
-		r = rows_at({ top: b.top, h: b.h }, over, off)
+		off_held = U64.min(off0, last)
+		at = |o| {
+			r = rows_at({ top: b.top, h: b.h }, over, o)
+			headless(shown_from(measure, b.room, units, es, o, r.top, r.h), o, List.len(es))
+		}
+		# where the room holds headings alone above rows they head, the list
+		# starts as low as brings the first of those rows in, as kept_off
+		# brings in the open one
+		held = at(off_held)
+		off =
+			if heads_only(held) and off_held + List.len(held) < List.len(es) {
+				match first_row(es, off_held) {
+					Ok(k) => U64.min(last, reach(measure, b.room, units, es, k, (rows_at({ top: b.top, h: b.h }, over, 1)).h))
+					Err(_) => off_held
+				}
+			} else {
+				off_held
+			}
 		bar_x = b.card.x + b.card.w - bar_inset - Theme.scroll_w
 		# a row's fill ends bar_gap short of the scrollbar where the list scrolls
-		shown = List.map(headless(shown_from(measure, b.room, units, es, off, r.top, r.h), off, List.len(es)), |s| if (over) { ..s, box: { ..s.box, w: F32.min(s.box.w, bar_x - bar_gap - s.box.x) } } else s)
+		shown = List.map(if (off == off_held) held else at(off), |s| if (over) { ..s, box: { ..s.box, w: F32.min(s.box.w, bar_x - bar_gap - s.box.x) } } else s)
 		{ card: b.card, room: b.room, field: b.field, shown, off, last, n_shown: List.len(shown), total: List.len(es), bar: { x: bar_x, top: b.top, bottom: b.top + b.h, hint_x: b.room.x }, units }
 	}
 
