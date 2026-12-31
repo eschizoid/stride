@@ -224,17 +224,11 @@ DbBoard :: [].{
 	Projection : { ok : Bool, ctl : F64, tsb : F64, considered : I64, projected : I64, days : List(ProjDay), unpriced : List(Str), check : ProjCheck }
 
 	# the dates of the payload's `unprojected` rows, read from its top level,
-	# where the series has been cut out; a row holds no nested array, so the
-	# first `]` closes the list
+	# where the series has been cut out (DbKit.json_rows)
 	unpriced_days : Str -> List(Str)
 	unpriced_days = |top|
 		match Str.split_on(top, "\"unprojected\":[") {
-			[_, rest] =>
-				match Str.split_first(rest, "]") {
-					Ok(s) => List.keep_if(List.map(Str.split_on(s.before, "},{"), |r| DbKit.json_string(r, "date")), |d| d != "")
-					Err(_) => []
-				}
-
+			[_, rest] => List.keep_if(List.map(DbKit.json_rows(rest), |r| DbKit.json_string(r, "date")), |d| d != "")
 			_ => []
 		}
 
@@ -395,4 +389,13 @@ expect {
 		and DbBoard.parse_projection(noweeks).ok
 		and none(DbBoard.parse_projection(notrun).check)
 		and none(DbBoard.parse_projection(doc("")).check)
+}
+
+# the days of sessions the plan could not price are read whole whatever a
+# target's words hold: brackets, braces, commas and escaped quotes
+expect {
+	top = "\"tsb\":1.0,\"unprojected\":[{\"date\":\"2026-11-27\",\"reason_code\":\"unpriced\",\"target_literal\":\"3x10 [Z2], then {easy},{easy}\"},{\"date\":\"2026-11-29\",\"reason_code\":\"unpriced\",\"target_literal\":\"\\\"hard\\\" ]\"}],\"z\":[1]"
+	DbBoard.unpriced_days(top) == ["2026-11-27", "2026-11-29"]
+		and DbBoard.unpriced_days("\"unprojected\":[],\"z\":[{\"date\":\"2026-11-30\"}]") == []
+		and DbBoard.unpriced_days("\"tsb\":1.0") == []
 }

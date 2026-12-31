@@ -524,6 +524,36 @@ DbKit :: [].{
 			_ => ""
 		}
 
+	# The objects of a JSON array, each as its own text, from the text that
+	# follows the array's `[` to the `]` that closes it. Braces and brackets
+	# inside a string, as a planned session's target can hold, close nothing.
+	json_rows : Str -> List(Str)
+	json_rows = |rest| {
+		read = List.fold(
+			Str.to_utf8(rest),
+			{ rows: [], cur: [], depth: 0.U64, text: Bool.False, esc: Bool.False, done: Bool.False },
+			|a, b|
+				if a.done {
+					a
+				} else if a.text {
+					{ ..a, cur: List.append(a.cur, b), esc: b == 92 and !(a.esc), text: a.esc or b != 34 }
+				} else if b == 93 and a.depth == 0 {
+					{ ..a, done: Bool.True }
+				} else if b == 123 {
+					{ ..a, cur: List.append(a.cur, b), depth: a.depth + 1 }
+				} else if b == 125 and a.depth <= 1 {
+					{ ..a, rows: List.append(a.rows, Str.from_utf8_lossy(List.append(a.cur, b))), cur: [], depth: 0 }
+				} else if b == 125 {
+					{ ..a, cur: List.append(a.cur, b), depth: a.depth - 1 }
+				} else if a.depth == 0 {
+					a
+				} else {
+					{ ..a, cur: List.append(a.cur, b), text: b == 34 }
+				},
+		)
+		if (read.done) read.rows else []
+	}
+
 	json_number : Str, Str -> Str
 	json_number = |doc, key|
 		match Str.split_on(doc, "\"${key}\":") {
