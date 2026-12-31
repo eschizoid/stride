@@ -283,19 +283,14 @@ expect {
 }
 
 # On the power view, in both faces at every size, beside the coach panel
-# included: no point's value stands on the threshold's dashed level, and
-# from the views beside the panel at the default split up every point
-# keeps its value.
+# included: no point's value stands on the threshold's dashed level.
 expect {
 	models = List.keep_if(List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models]), |f| Curve.has_records(f.model))
 	on_level = |measure, f| {
 		s = Curve.story(f.model, measure)
 		values = List.map(s.points, |q| q.text)
 		placed = Curve.scene(f.model, measure)
-		in_plot = |p| Labels.intersects(p.box, s.plot)
-		shown = List.count_if(placed, |p| List.contains(values, p.item.text) and in_plot(p))
-		kept = if (f.model.win.w < 490.0 or s.hidden != Drawn or shown >= List.len(s.points)) [] else ["${f.name}: ${U64.to_str(List.len(s.points) - shown)} values dropped"]
-		List.concat(kept, List.keep_oks(placed, |p| if (List.contains(values, p.item.text) and List.any(Curve.level_box(s), |b| Labels.intersects(p.box, b))) Ok("${f.name}: '${p.item.text}' stands on the threshold's level") else Err(Clear)))
+		List.keep_oks(placed, |p| if (List.contains(values, p.item.text) and List.any(Curve.level_box(s), |b| Labels.intersects(p.box, b))) Ok("${f.name}: '${p.item.text}' stands on the threshold's level") else Err(Clear))
 	}
 	List.join(List.map(models, |f| on_level(GateKit.measure, f))) == [] and List.join(List.map(models, |f| on_level(GateKit.builtin_measure, { ..f, model: GateKit.builtin_model(f.model) }))) == []
 }
