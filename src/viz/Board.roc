@@ -573,12 +573,15 @@ Board :: [].{
 	# many of the days to it carry no plan and are filled by the forecast,
 	# with those that have nothing to estimate from named, never hidden
 	# (ADR 0009). A projected day with no plan takes the recent daily load
-	# ("habit") or, with no recent training, nothing ("none").
+	# ("habit") or, with no recent training, nothing ("none"); a planned
+	# session the engine could not price is "none" too, and its day, one of
+	# `unpriced`, is no day without a plan.
 	event_lines : Db.Projection -> List(Str)
 	event_lines = |p| {
 		n = List.len(p.days)
-		unplanned = List.count_if(p.days, |d| d.source == "habit" or d.source == "none")
-		nothing = List.count_if(p.days, |d| d.source == "none")
+		free = List.drop_if(p.days, |d| List.contains(p.unpriced, d.day))
+		unplanned = List.count_if(free, |d| d.source == "habit" or d.source == "none")
+		nothing = List.count_if(free, |d| d.source == "none")
 		if (!p.ok) [] else List.concat([Load.projected_on(if (n == 0) "today" else "that day", p.ctl, p.tsb)], days_line(n, unplanned, nothing))
 	}
 
@@ -1913,22 +1916,22 @@ proj_day_of = |day, tss, known, source| { day, ctl: 1.0, atl: 1.0, tsb: 0.0, tss
 prose_plan : List(Db.ProjDay)
 prose_plan = List.concat(List.repeat(proj_day_of("2026-12-01", 60.0, Bool.True, "estimate"), 30), [proj_day_of("2026-12-02", 0.0, Bool.True, "rest"), proj_day_of("2026-12-03", 45.0, Bool.True, "habit")])
 
-expect Board.proj_lines("2026-11-08", "2027-06-26", { ok: Bool.True, ctl: 46.0, tsb: 14.3, considered: 4, projected: 1, days: prose_plan, check: NoCheck }) == ["11-08: fitness 46.0, form 14.3", "plan's last day, 31 days estimated"]
-expect Board.proj_lines("2027-06-26", "2027-06-26", { ok: Bool.True, ctl: 52.5, tsb: -3.2, considered: 2, projected: 2, days: [proj_day_of("2027-06-25", 80.0, Bool.True, "target"), proj_day_of("2027-06-26", 0.0, Bool.True, "rest")], check: NoCheck }) == ["06-26: fitness 52.5, form -3.2", "event day, all from targets"]
-expect Board.proj_lines("2027-06-26", "2027-06-26", { ok: Bool.True, ctl: 52.5, tsb: -3.2, considered: 2, projected: 0, days: [proj_day_of("2027-06-25", 0.0, Bool.False, "none"), proj_day_of("2027-06-26", 40.0, Bool.True, "habit")], check: NoCheck }) == ["06-26: fitness 52.5, form -3.2", "event day, 1 day with no estimate"]
-expect Board.proj_lines("2026-11-08", "2027-06-26", { ok: Bool.False, ctl: 0.0, tsb: 0.0, considered: 0, projected: 0, days: [], check: NoCheck }) == []
-expect Board.proj_lines("", "", { ok: Bool.True, ctl: 1.0, tsb: 1.0, considered: 1, projected: 1, days: [], check: NoCheck }) == []
+expect Board.proj_lines("2026-11-08", "2027-06-26", { ok: Bool.True, ctl: 46.0, tsb: 14.3, considered: 4, projected: 1, days: prose_plan, unpriced: [], check: NoCheck }) == ["11-08: fitness 46.0, form 14.3", "plan's last day, 31 days estimated"]
+expect Board.proj_lines("2027-06-26", "2027-06-26", { ok: Bool.True, ctl: 52.5, tsb: -3.2, considered: 2, projected: 2, days: [proj_day_of("2027-06-25", 80.0, Bool.True, "target"), proj_day_of("2027-06-26", 0.0, Bool.True, "rest")], unpriced: [], check: NoCheck }) == ["06-26: fitness 52.5, form -3.2", "event day, all from targets"]
+expect Board.proj_lines("2027-06-26", "2027-06-26", { ok: Bool.True, ctl: 52.5, tsb: -3.2, considered: 2, projected: 0, days: [proj_day_of("2027-06-25", 0.0, Bool.False, "none"), proj_day_of("2027-06-26", 40.0, Bool.True, "habit")], unpriced: [], check: NoCheck }) == ["06-26: fitness 52.5, form -3.2", "event day, 1 day with no estimate"]
+expect Board.proj_lines("2026-11-08", "2027-06-26", { ok: Bool.False, ctl: 0.0, tsb: 0.0, considered: 0, projected: 0, days: [], unpriced: [], check: NoCheck }) == []
+expect Board.proj_lines("", "", { ok: Bool.True, ctl: 1.0, tsb: 1.0, considered: 1, projected: 1, days: [], unpriced: [], check: NoCheck }) == []
 # the plan ending 2026-12-15 short of a June event reads the numbers `stride
 # project 2026-12-15` returns, in the text `stride events` prints beside
 # "plan's last day 2026-12-15" for them (pinned in the e2e suite)
-expect Board.proj_lines("2026-12-15", "2027-06-26", { ok: Bool.True, ctl: 54.94, tsb: 1.26, considered: 20, projected: 16, days: List.concat(List.repeat(proj_day_of("2026-12-01", 70.0, Bool.True, "target"), 16), List.repeat(proj_day_of("2026-12-02", 50.0, Bool.True, "estimate"), 4)), check: NoCheck }) == ["12-15: fitness 54.9, form 1.3", "plan's last day, 4 days estimated"]
+expect Board.proj_lines("2026-12-15", "2027-06-26", { ok: Bool.True, ctl: 54.94, tsb: 1.26, considered: 20, projected: 16, days: List.concat(List.repeat(proj_day_of("2026-12-01", 70.0, Bool.True, "target"), 16), List.repeat(proj_day_of("2026-12-02", 50.0, Bool.True, "estimate"), 4)), unpriced: [], check: NoCheck }) == ["12-15: fitness 54.9, form 1.3", "plan's last day, 4 days estimated"]
 
 # the event tile reads the projection to the event's own date when an event
 # is ahead, however far past the plot it lies, and the plan's last day when
 # none is
 expect {
-	plan_p = { ok: Bool.True, ctl: 54.94, tsb: 1.26, considered: 20, projected: 16, days: List.repeat(proj_day_of("2026-12-01", 70.0, Bool.True, "target"), 20), check: NoCheck }
-	event_p = { ok: Bool.True, ctl: 61.4, tsb: 3.6, considered: 20, projected: 16, days: List.concat(List.repeat(proj_day_of("2026-12-01", 70.0, Bool.True, "target"), 20), List.repeat(proj_day_of("2027-01-01", 45.0, Bool.True, "habit"), 192)), check: NoCheck }
+	plan_p = { ok: Bool.True, ctl: 54.94, tsb: 1.26, considered: 20, projected: 16, days: List.repeat(proj_day_of("2026-12-01", 70.0, Bool.True, "target"), 20), unpriced: [], check: NoCheck }
+	event_p = { ok: Bool.True, ctl: 61.4, tsb: 3.6, considered: 20, projected: 16, days: List.concat(List.repeat(proj_day_of("2026-12-01", 70.0, Bool.True, "target"), 20), List.repeat(proj_day_of("2027-01-01", 45.0, Bool.True, "habit"), 192)), unpriced: [], check: NoCheck }
 	Board.tile_lines("2027-06-26", "2026-12-15", plan_p, event_p) == ["that day: fitness 61.4, form 3.6", "192 of the 212 days have no plan; the forecast fills them"]
 		and Board.tile_lines("", "2026-12-15", plan_p, event_p) == ["12-15: fitness 54.9, form 1.3", "plan's last day, all from targets"]
 		and Board.tile_lines("2027-06-26", "2026-12-15", plan_p, { ..event_p, ok: Bool.False }) == []
@@ -1961,9 +1964,11 @@ expect Board.days_line(59, 57, 0) == ["57 of the 59 days have no plan; the forec
 	and Board.days_line(59, 57, 57) == ["57 of the 59 days have no plan and nothing to estimate them from"]
 
 # On the event's own day the card reads "today" over the projection, and
-# no days line.
-expect Board.event_lines({ ok: Bool.True, ctl: 23.64, tsb: 1.12, considered: 0, projected: 0, days: [], check: NoCheck }) == ["today: fitness 23.6, form 1.1"]
-	and Board.event_lines({ ok: Bool.True, ctl: 23.64, tsb: 1.12, considered: 2, projected: 2, days: [proj_day_of("2027-02-27", 80.0, Bool.True, "target"), proj_day_of("2027-02-28", 30.0, Bool.True, "habit")], check: NoCheck }) == ["that day: fitness 23.6, form 1.1", "1 of the 2 days has no plan; the forecast fills it"]
+# no days line; a planned session the engine could not price, which the
+# series marks with no load, is never counted as a day with no plan.
+expect Board.event_lines({ ok: Bool.True, ctl: 23.64, tsb: 1.12, considered: 0, projected: 0, days: [], unpriced: [], check: NoCheck }) == ["today: fitness 23.6, form 1.1"]
+	and Board.event_lines({ ok: Bool.True, ctl: 23.64, tsb: 1.12, considered: 2, projected: 2, days: [proj_day_of("2027-02-27", 80.0, Bool.True, "target"), proj_day_of("2027-02-28", 30.0, Bool.True, "habit")], unpriced: [], check: NoCheck }) == ["that day: fitness 23.6, form 1.1", "1 of the 2 days has no plan; the forecast fills it"]
+	and Board.event_lines({ ok: Bool.True, ctl: 23.64, tsb: 1.12, considered: 2, projected: 1, days: [proj_day_of("2027-02-26", 80.0, Bool.True, "target"), proj_day_of("2027-02-27", 0.0, Bool.False, "none"), proj_day_of("2027-02-28", 30.0, Bool.True, "habit")], unpriced: ["2027-02-27"], check: NoCheck }) == ["that day: fitness 23.6, form 1.1", "1 of the 3 days has no plan; the forecast fills it"]
 
 # the zero rule's caption keeps the left end of the rule unless a series
 # crosses it there and the right end is clear; a series along the whole

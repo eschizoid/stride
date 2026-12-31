@@ -117,9 +117,9 @@ GateBoard :: [].{
 		event = "${(List.first(GateKit.athlete_heads(a))) ?? "Ride"} championship, the long course with every hill"
 		name = Board.ev_name(face, event)
 		p = Text.Prepared.stub
-		projection = { ok: Bool.True, ctl: 54.2, tsb: -9.8, considered: 20, projected: 14, days: proj, check: NoCheck }
+		projection = { ok: Bool.True, ctl: 54.2, tsb: -9.8, considered: 20, projected: 14, days: proj, unpriced: [], check: NoCheck }
 		long_day = (List.get(long_proj_days, long_event_at - 1)) ?? ""
-		to_event = { ok: Bool.True, ctl: 61.4, tsb: 3.6, considered: 60, projected: 40, days: List.take_first(walk, long_event_at), check: NoCheck }
+		to_event = { ok: Bool.True, ctl: 61.4, tsb: 3.6, considered: 60, projected: 40, days: List.take_first(walk, long_event_at), unpriced: [], check: NoCheck }
 		{
 			..base,
 			view: 0,
