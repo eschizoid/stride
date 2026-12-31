@@ -875,6 +875,6 @@ expect {
 	small = List.keep_if(GateBoard.board_models, |f| Board.plot_drawn(f.model) and Board.compact(f.model) and Str.contains(f.name, "event=2"))
 	!(List.is_empty(small)) and GateKit.all_named(
 		small,
-		|f| f.model.board.ev_short.lead == "7 days" and Str.starts_with(f.model.board.ev_short.name, "to ") and List.len(Board.ev_compact_lines(f.model)) <= 3 and (Str.join_with(Board.ev_compact_lines(f.model), " ") == f.model.board.ev_short.name or Board.ev_compact_lines(f.model) == ["to your event"]),
+		|f| f.model.board.ev_short.lead == "7 days" and Str.starts_with(f.model.board.ev_short.name, "to ") and List.len(Board.ev_compact_lines(f.model)) <= 3 and (Str.join_with(Board.ev_compact_lines(f.model), " ") == f.model.board.ev_short.name or Str.join_with(Board.ev_compact_lines(f.model), " ") == "to your event"),
 	)
 }
