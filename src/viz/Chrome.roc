@@ -12,6 +12,7 @@ import NavIcons
 import Pane
 import Scene
 import Sync
+import StateCoach
 import Theme
 import Ui
 import Weeks
@@ -442,10 +443,18 @@ Chrome :: [].{
 	unscored : Ui.Model -> Bool
 	unscored = |model| !(first_run(model)) and List.is_empty(model.data)
 
+	# Whether a coach agent can answer what a sentence asks of it: the panel
+	# offered and the agent config coach_agent picks found on the PATH, never
+	# the shell (StateCoach.answers). Every sentence that names the coach
+	# reads this; the coach chip and the panel keep their own rule (core
+	# Bus.coach_offered).
+	answers : Ui.Model -> Bool
+	answers = |model| StateCoach.answers(model.coach, (List.first(List.keep_if(model.settings.stored.values, |v| v.key == "coach_agent"))).map_ok(|v| v.value) ?? "")
+
 	# what a view that reads scored days writes when it has nothing to draw:
 	# the first run, the analyze still owed, or the view's own missing kind
 	empty_line : Ui.Model, Str -> Str
-	empty_line = |model, own| if (first_run(model)) first_run_text(model.coach.on) else if (unscored(model)) no_scored_text(model.coach.on) else own
+	empty_line = |model, own| if (first_run(model)) first_run_text(answers(model)) else if (unscored(model)) no_scored_text(answers(model)) else own
 
 	# The note a view drawing load or fitness writes beside it when the
 	# sessions it draws include approximated ones (Db.Filled): the engine
@@ -464,11 +473,11 @@ Chrome :: [].{
 		if n == 0 {
 			""
 		} else if scaled == 0 {
-			"includes ${sessions} scored from your usual effort"
+			"includes ${sessions} scored from your usual load for the sport"
 		} else if scaled == n {
 			"includes ${sessions} scored from heart rate and your ratings"
 		} else {
-			"includes ${sessions} scored from your usual effort or ratings"
+			"includes ${sessions} scored from your usual load for the sport, or from your ratings"
 		}
 	}
 
@@ -950,19 +959,20 @@ expect {
 }
 
 # the filled note: nothing for none, one session in the singular, more in
-# the plural, the sport's word on a view of one sport, the usual effort and
-# the scaled heart rate each alone, and both as one count naming both
+# the plural, the sport's word on a view of one sport, the usual load for
+# the sport and the scaled heart rate each alone, and both as one count
+# naming both
 expect {
 	usual = |n| List.repeat({ sport: "Walk", day: "2026-11-10", scaled: False }, n)
 	scaled = |n| List.repeat({ sport: "WeightTraining", day: "2026-11-10", scaled: True }, n)
 	Chrome.filled_note([], "") == ""
 		and Chrome.filled_note([], "walking") == ""
-		and Chrome.filled_note(usual(1), "") == "includes 1 session scored from your usual effort"
-		and Chrome.filled_note(usual(35), "") == "includes 35 sessions scored from your usual effort"
-		and Chrome.filled_note(usual(34), "walking") == "includes 34 walking sessions scored from your usual effort"
+		and Chrome.filled_note(usual(1), "") == "includes 1 session scored from your usual load for the sport"
+		and Chrome.filled_note(usual(35), "") == "includes 35 sessions scored from your usual load for the sport"
+		and Chrome.filled_note(usual(34), "walking") == "includes 34 walking sessions scored from your usual load for the sport"
 		and Chrome.filled_note(scaled(1), "lifting") == "includes 1 lifting session scored from heart rate and your ratings"
 		and Chrome.filled_note(scaled(12), "") == "includes 12 sessions scored from heart rate and your ratings"
-		and Chrome.filled_note(List.concat(scaled(12), usual(1)), "") == "includes 13 sessions scored from your usual effort or ratings"
+		and Chrome.filled_note(List.concat(scaled(12), usual(1)), "") == "includes 13 sessions scored from your usual load for the sport, or from your ratings"
 }
 
 # filled sessions count between their bounds, both inclusive, and an empty
@@ -1002,4 +1012,15 @@ expect {
 	wide.xs == [Theme.right_edge(1470.0) - 324.0, Theme.right_edge(1470.0) - 200.0] and wide.y == Theme.chip_top and wide.drop == 0.0 and wide.lead == ["abc"]
 		and tight.y == Theme.chip_top + 36.0 and tight.drop == 36.0 and tight.xs == [Theme.right_edge(400.0) - 324.0, Theme.right_edge(400.0) - 200.0]
 		and List.len(alone.lead) == 2 and alone.drop == Theme.lead_pitch(400.0) and alone.xs == []
+}
+
+# The shared helpers hold at their edges: a title row with no lead and no
+# control drops nothing, a footer with no hint draws none, and an empty
+# key row lays out no item
+expect {
+	m = |t, _size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * 6.0
+	bare = Chrome.title_row(m, 980.0, "", [])
+	bare.lead == [] and bare.drop == 0.0 and bare.xs == []
+		and Chrome.foot_groups(Bool.False, Pane.closed, m, 900.0, "") == []
+		and Marks.key_row(|t| m(t, 13.0, Prose), 0.0, 0.0, []) == []
 }

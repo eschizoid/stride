@@ -415,12 +415,13 @@ DbBus :: [].{
 	}
 
 	# the coach corner: the newest directive (consumed or not), with its
-	# local time and, where it is not today, its day
-	load_bus_note! : Sqlite.Database => BusNote
-	load_bus_note! = |db| {
+	# time in the athlete's zone (DbKit.today_mod!) and, where it is not the
+	# athlete's today, its day
+	load_bus_note! : Sqlite.Database, Str => BusNote
+	load_bus_note! = |db, today_mod| {
 		ensure_bus!(db)
 		bus_note_from(
-			db.query!("SELECT CAST(CASE WHEN date(created_at, 'localtime') = date('now', 'localtime') THEN '' ELSE COALESCE(strftime('%m-%d', created_at, 'localtime'), '') END AS TEXT) AS dy, CAST(COALESCE(strftime('%H:%M', created_at, 'localtime'), '') AS TEXT) AS tm, CAST(COALESCE(view, -1) AS INTEGER) AS v, CAST(COALESCE(range, -1) AS INTEGER) AS rg, CAST(COALESCE(cursor_day, '') AS TEXT) AS cd FROM viz_directives ORDER BY id DESC LIMIT 1", []),
+			db.query!("SELECT CAST(CASE WHEN date(created_at, '${today_mod}') = date('now', '${today_mod}') THEN '' ELSE COALESCE(strftime('%m-%d', created_at, '${today_mod}'), '') END AS TEXT) AS dy, CAST(COALESCE(strftime('%H:%M', created_at, '${today_mod}'), '') AS TEXT) AS tm, CAST(COALESCE(view, -1) AS INTEGER) AS v, CAST(COALESCE(range, -1) AS INTEGER) AS rg, CAST(COALESCE(cursor_day, '') AS TEXT) AS cd FROM viz_directives ORDER BY id DESC LIMIT 1", []),
 			|r| {
 				day = match r.str("dy") {
 					Ok(x) => x

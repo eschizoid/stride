@@ -833,8 +833,9 @@ Chart :: [].{
 	value_texts = |measure, ss, segs, prio, region| value_texts_with(measure, ss, |_s| [], segs, prio, region)
 
 	# The value labels as value_texts places them, each with the spots
-	# `more` gives it after value_spots' own, weighed by the same rule: a
-	# chart whose line leaves a dot's height offers the room the line leaves.
+	# `more` gives it tried before value_spots' own, weighed by the same
+	# rule: a chart whose line leaves a dot's height offers the room the line
+	# leaves, first over the line.
 	value_texts_with : Scene.Measure, List(Stated), (Stated -> List(Scene.Anchor)), List(Labels.Seg), U64, Labels.Rect -> List(Labels.Label(Scene.Item))
 	value_texts_with = |measure, ss, more, segs, prio, region|
 		List.keep_oks(
@@ -843,7 +844,7 @@ Chart :: [].{
 				it = value_item(s.text)
 				w = Scene.width(measure, it)
 				box_at = |a| { x: Labels.left_of(a.x, w, a.align), y: a.y, w, h: it.size }
-				all = List.concat(value_spots(s.at), more(s))
+				all = List.concat(more(s), value_spots(s.at))
 				crossed = |a| List.any(segs, |sg| Labels.crosses(box_at(a), sg))
 				r = Marks.dot_r(Mid) + Theme.label_gap
 				beside = [{ x: s.at.x + r, y: s.at.y - it.size / 2.0, align: Left }, { x: s.at.x - r, y: s.at.y - it.size / 2.0, align: Right }]

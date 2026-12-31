@@ -146,6 +146,12 @@ Wrap :: [].{
 	items : Scene.Measure, List(Str), F32, Scene.Face, F32 -> List(Str)
 	items = |measure, xs, size, face, room| {
 		n = List.len(xs)
+		if (n == 0) [] else items_of(measure, xs, size, face, room)
+	}
+
+	items_of : Scene.Measure, List(Str), F32, Scene.Face, F32 -> List(Str)
+	items_of = |measure, xs, size, face, room| {
+		n = List.len(xs)
 		ps = List.map_with_index(xs, |x, i| if (i + 1 < n) "${x}," else x)
 		whole = Str.join_with(ps, " ")
 		if (measure(whole, size, face) <= room) [whole] else wrap_phrases(measure, ps, size, face, room)
@@ -206,8 +212,8 @@ Wrap :: [].{
 
 	fitting : Scene.Measure, List(U8), U64, F32, Scene.Face, F32 -> U64
 	fitting = |measure, b, n, size, face, room|
-		if n <= 1 {
-			1
+		if n <= first_point_len(b) {
+			first_point_len(b)
 		} else {
 			match Str.from_utf8(List.take_first(b, n)) {
 				Ok(t) if measure(t, size, face) <= room => n
@@ -257,7 +263,7 @@ Wrap :: [].{
 
 	# the words a number keeps beside it
 	unit_words : List(Str)
-	unit_words = List.concat([Units.dist_unit(Metric), Units.dist_unit(Imperial)], ["kg", "lb", "m", "s", "min", "h", "W", "bpm", "rpm", "spm", "%", "t", "kJ", "kcal", "reps", "sets", "sessions", "session", "days", "day", "weeks", "week", "minutes", "seconds", "hours", "x"])
+	unit_words = List.concat([Units.dist_unit(Metric), Units.dist_unit(Imperial)], ["kg", "lb", "m", "s", "min", "h", "W", "bpm", "rpm", "spm", "%", "t", "kJ", "kcal", "load"])
 }
 
 expect Wrap.wrap("", 10) == []
@@ -296,3 +302,20 @@ expect {
 		and Wrap.items(m, ["a", "b"], 11.0, Data, 200.0) == ["a, b"]
 		and Wrap.to_room(m, "short", 11.0, Data, 200.0) == ["short"]
 }
+
+# Every wrap holds at its edges: an empty text and an empty list give no
+# line, one word that fits is one line, a word wider than the room breaks
+# at a code point and never inside one, and a list of one item is that item
+expect {
+	m = |t, _size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * 6.0
+	Wrap.to_room(m, "", 11.0, Data, 100.0) == []
+		and Wrap.items(m, [], 11.0, Data, 100.0) == []
+		and Wrap.items(m, ["only"], 11.0, Data, 100.0) == ["only"]
+		and Wrap.to_room(m, "one", 11.0, Data, 100.0) == ["one"]
+		and Wrap.to_room(m, "abcdefgh", 11.0, Data, 30.0) == ["abcde", "fgh"]
+		and Wrap.to_room(m, "\u(E9)\u(E9)\u(E9)", 11.0, Data, 1.0) == ["\u(E9)", "\u(E9)", "\u(E9)"]
+		and Wrap.keeping(m, "", 11.0, Data, 100.0, ["press U"]) == []
+}
+
+# a load stays with its number, as a plan's row writes it
+expect List.contains(Wrap.phrases("Ride - 45 min, 60 load"), "60 load") and List.contains(Wrap.phrases("Ride - 45 min, 60 load"), "45 min,")

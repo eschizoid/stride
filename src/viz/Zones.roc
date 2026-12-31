@@ -176,7 +176,22 @@ Zones :: [].{
 	# without one; a strap's hard session judges the 60-day windows that
 	# hold it (ADR 0024), the clause each sentence ends with.
 	settle : List(Str), Bool -> Str
-	settle = |sports, agent| Say.coach_or(agent, "Tell the coach one recent ${one_sport(sports)}race or best time and that settles the last two months;", "Telling stride one recent ${one_sport(sports)}race or best time (`stride tell`) settles the last two months;")
+	settle = |sports, agent| Say.coach_or(agent, "Tell the coach one recent ${one_sport(sports)}race or best time and that settles the last two months;", "Telling stride one recent ${one_sport(sports)}race or best time settles the last two months - `${tell_for(one_sport(sports))}`;")
+
+	# the step alone, the form a headline short of room keeps
+	settle_short : List(Str), Bool -> Str
+	settle_short = |sports, agent| Say.coach_or(agent, "Tell the coach one recent ${one_sport(sports)}race or best time.", "Tell stride one recent ${one_sport(sports)}race or best time - `${tell_for(one_sport(sports))}`.")
+
+	# the told effort's command for the sport the words name, with the
+	# example effort setup's step gives that sport (core
+	# Sports.tell_effort_how), the bare command for any other
+	tell_for : Str -> Str
+	tell_for = |word|
+		if (word == "running ") "stride tell run 5k/25:00"
+		else if (word == "cycling ") "stride tell ride 20m/210W"
+		else if (word == "rowing ") "stride tell row 5000m/21:40"
+		else if (word == "swimming ") "stride tell swim 400m/8:10,200m/3:50"
+		else "stride tell"
 
 	# The headline, longest first, ending, while heart rate classified the
 	# split under zones built from one untested number (core
@@ -184,22 +199,44 @@ Zones :: [].{
 	# boundary its shares read is an estimate, for which sports when not all,
 	# and what their zones came from; then shorter forms of it the layout
 	# falls back to, in turn, while a longer one would leave the plot under
-	# plot_least: with the hours not known in one clause, then without them.
-	# The estimate stays in every form, and the tiles still give the hours
-	# not known.
+	# plot_least. With hours not known: those hours in one clause with the
+	# step that settles them, then that clause and the step alone after the
+	# weeks' reading, then without that reading, which the tiles still give,
+	# then with the estimate in one clause (est_short). With none: the
+	# weeks' reading with the estimate in one clause. Every form keeps the
+	# step and says when the boundary is estimated, and the tiles still give
+	# the hours not known.
 	headlines : Ui.Model -> List(Str)
 	headlines = |model| {
 		weeks = model.weeks.zones
 		base = base_headline(weeks)
 		est = estimate_text(shown_zones(model))
+		short_est = est_short(shown_zones(model))
 		u = List.fold(weeks, 0, |a, w| a + w.unjudged_s)
-		short = if (u > 0) "${unknown_short(u)}." else ""
-		[
-			joined([base, unknown_text(weeks, model.weeks.basis.unjudged_sports, model.coach.on), est]),
-			joined([base, short, est]),
-			joined([base, est]),
-		]
+		sports = model.weeks.basis.unjudged_sports
+		agent = Chrome.answers(model)
+		short = if (u > 0) "${unknown_short(u)}. ${settle(sports, agent)} a heart-rate strap on one hard session settles the two months after it." else ""
+		shorter = if (u > 0) "${unknown_short(u)}. ${settle_short(sports, agent)}" else ""
+		List.concat(
+			[
+				joined([base, unknown_text(weeks, sports, agent), est]),
+				joined([base, short, est]),
+				joined([base, shorter, est]),
+			],
+			if (u > 0) [joined([shorter, est]), joined([shorter, short_est])] else [joined([base, short_est])],
+		)
 	}
+
+	# the estimate in one clause, for the shortest headlines: that the
+	# boundary is estimated, and for which sports when not all
+	est_short : Db.HrZones -> Str
+	est_short = |hz|
+		match hz {
+			Set(z) if List.is_empty(z.estimate.sports) => ""
+			Set(z) if z.estimate.all => "The easy/moderate boundary is estimated."
+			Set(z) => "The easy/moderate boundary is estimated for ${ZoneSource.sports_named(z.estimate)}."
+			_ => ""
+		}
 
 	estimate_text : Db.HrZones -> Str
 	estimate_text = |hz|
@@ -311,6 +348,14 @@ Zones :: [].{
 	note_line : Ui.Model -> Str
 	note_line = |model| Str.join_with(Wrap.fit(shown_note(model), Wrap.cols_for(Theme.right_edge(model.win.w) - Theme.card_pad - inner_x, 6.2), 1), "")
 
+	# the note row's lines: the note wrapped between words to the card's
+	# room, every line of it, never cut; the plot starts under the last
+	note_lines : Ui.Model, Scene.Measure -> List(Str)
+	note_lines = |model, measure| Wrap.to_room(measure, shown_note(model), 10.0, Data, Theme.right_edge(model.win.w) - Theme.card_pad - inner_x)
+
+	note_pitch : F32
+	note_pitch = 14.0
+
 	# the note row: which zones classified the split, then, while any of the
 	# twelve weeks holds time whose split is not known, what the easy row's
 	# marks mean, and while any holds strength, yoga or pilates, that the
@@ -383,7 +428,7 @@ Zones :: [].{
 		no_hr = List.fold(model.weeks.zones, 0, |a, w| a + w.no_hr_s)
 		unjudged = List.fold(model.weeks.zones, 0, |a, w| a + w.unjudged_s)
 		match model.weeks.hr_zones {
-			_ if unjudged > 0 => Chrome.empty_line(model, unjudged_empty(unjudged, model.weeks.basis.unjudged_sports, model.coach.on))
+			_ if unjudged > 0 => Chrome.empty_line(model, unjudged_empty(unjudged, model.weeks.basis.unjudged_sports, Chrome.answers(model)))
 			NotSet => Chrome.empty_line(model, "no easy, moderate or hard time in the last 12 weeks - no heart-rate zones set, so a session with power or pace fills it")
 			_ if model.weeks.basis.avg_only > 0 => Chrome.empty_line(model, avg_only_text)
 			_ if no_hr > 0 => Chrome.empty_line(model, no_hr_empty(no_hr))
@@ -450,6 +495,11 @@ Zones :: [].{
 	plot_least : F32
 	plot_least = 110.0
 
+	# the least the plot keeps at any size, the floor the gates hold it to;
+	# a Narrow view gives up a tile before the plot goes under it
+	plot_floor : F32
+	plot_floor = 80.0
+
 	row_size : F32
 	row_size = 10.0
 
@@ -500,25 +550,35 @@ Zones :: [].{
 		card_top = head_y + U64.to_f32(U64.max(1, List.len(head))) * head_pitch + head_gap
 		key_y = card_top + Theme.card_pad
 		note_y = if (Str.is_empty(shown_note(model))) key_y else key_y + 18.0
-		top = note_y + 32.0
+		top = note_y + 32.0 + U64.to_f32(U64.max(1, List.len(note_lines(model, measure))) - 1) * note_pitch
 		newest = (List.last(model.weeks.zones)) ?? { wk: "", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0, secs: 0, no_hr_s: 0, unjudged_s: 0, lift_s: 0 }
 		o = overall(model.weeks.zones)
-		# a Narrow view (Theme.width) keeps the two readings and drops the
-		# tile that explains the rule, so each tile keeps a readable width
+		# A Narrow view (Theme.width) keeps the two readings and drops the
+		# tile that explains the rule, so each tile keeps a readable width;
+		# where the two readings' tiles would leave the plot under
+		# plot_floor, it keeps the 12-week share alone, across the content
 		all_specs = [
 			{ label: newest_label(newest), text: newest_text(newest), size: tile_line, face: Data, color: Theme.ink },
 			{ label: "12-week easy share", text: o.text, size: tile_line, face: Data, color: o.color },
 			{ label: "why 80/20", text: why_text, size: tile_line, face: Prose, color: Theme.ink_muted },
 		]
-		specs = if (Theme.narrow(win.w)) List.take_first(all_specs, 2) else all_specs
-		n_tiles = U64.to_f32(List.len(specs))
-		tile_w = (room - (n_tiles - 1.0) * Theme.card_gap) / n_tiles
-		inner = tile_w - 2.0 * Theme.card_pad
-		wrapped = List.map(specs, |s| { s, lines: wrap(measure, s.text, s.size, s.face, inner) })
-		most = List.fold(wrapped, 1, |a, c| U64.max(a, List.len(c.lines)))
-		tile_h = 2.0 * Theme.card_pad + tile_drop + U64.to_f32(most - 1) * tile_pitch + tile_line
 		share = (Weeks.bars_bot(win.h) - Weeks.bars_top) / 3.0
-		plot_h = F32.min(F32.min(plot_max, F32.max(plot_least, share)), win.h - Theme.card_floor - tile_h - Theme.card_gap - Theme.card_pad - rows_h - top)
+		tiles_of = |specs| {
+			n_tiles = U64.to_f32(List.len(specs))
+			tile_w = (room - (n_tiles - 1.0) * Theme.card_gap) / n_tiles
+			inner = tile_w - 2.0 * Theme.card_pad
+			wrapped = List.map(specs, |s| { s, lines: wrap(measure, s.text, s.size, s.face, inner) })
+			most = List.fold(wrapped, 1, |a, c| U64.max(a, List.len(c.lines)))
+			tile_h = 2.0 * Theme.card_pad + tile_drop + U64.to_f32(most - 1) * tile_pitch + tile_line
+			plot_h = F32.min(F32.min(plot_max, F32.max(plot_least, share)), win.h - Theme.card_floor - tile_h - Theme.card_gap - Theme.card_pad - rows_h - top)
+			{ tile_w, wrapped, tile_h, plot_h }
+		}
+		two = tiles_of(List.take_first(all_specs, 2))
+		t = if (!(Theme.narrow(win.w))) tiles_of(all_specs) else if (two.plot_h >= plot_floor) two else tiles_of(List.drop_first(List.take_first(all_specs, 2), 1))
+		tile_w = t.tile_w
+		wrapped = t.wrapped
+		tile_h = t.tile_h
+		plot_h = t.plot_h
 		bot = top + plot_h
 		card = { x: Theme.edge_l, y: card_top, w: room, h: bot + rows_h + Theme.card_pad - card_top }
 		tiles_y = card.y + card.h + Theme.card_gap
@@ -535,12 +595,22 @@ Zones :: [].{
 	empty_pitch = 18.0
 
 	empty_lines : Ui.Model, Scene.Measure -> List(Str)
-	empty_lines = |model, measure| wrap(measure, empty_text(model), empty_size, Data, Theme.right_edge(model.win.w) - Theme.edge_l - 2.0 * Theme.card_pad)
+	empty_lines = |model, measure| {
+		f = empty_face(model)
+		wrap(measure, empty_text(model), f.size, f.face, Theme.right_edge(model.win.w) - Theme.edge_l - 2.0 * Theme.card_pad)
+	}
+
+	# the empty card's face: the lead's, prose at head_size in ink, while it
+	# says the hours not known, so that sentence looks the same as the lead
+	# that carries it beside a chart; the data face otherwise
+	empty_face : Ui.Model -> { size : F32, pitch : F32, face : Scene.Face, color : Color.Rgba }
+	empty_face = |model|
+		if (List.any(model.weeks.zones, |w| w.unjudged_s > 0)) { size: head_size, pitch: head_pitch, face: Prose, color: Theme.ink } else { size: empty_size, pitch: empty_pitch, face: Data, color: Theme.ink_muted }
 
 	empty_card : Ui.Model, Scene.Measure -> Labels.Rect
 	empty_card = |model, measure| {
 		n = U64.max(1, List.len(empty_lines(model, measure)))
-		{ x: Theme.edge_l, y: Theme.body_top, w: Theme.right_edge(model.win.w) - Theme.edge_l, h: F32.max(2.0 * Theme.card_pad + U64.to_f32(n - 1) * empty_pitch + empty_size, model.win.h - Theme.card_floor - Theme.body_top) }
+		{ x: Theme.edge_l, y: Theme.body_top, w: Theme.right_edge(model.win.w) - Theme.edge_l, h: F32.max(2.0 * Theme.card_pad + U64.to_f32(n - 1) * (empty_face(model)).pitch + (empty_face(model)).size, model.win.h - Theme.card_floor - Theme.body_top) }
 	}
 
 	# the card and the tiles the view draws, the one list it draws them
@@ -685,7 +755,7 @@ Zones :: [].{
 			if !(charted(model)) {
 				# the empty chart's line, inside its card, wrapped to its room
 				card = empty_card(model, measure)
-				List.map_with_index(empty_lines(model, measure), |l, i| fix(Scene.data(l, empty_size, ink_muted), inner_x, card.y + Theme.card_pad + U64.to_f32(i) * empty_pitch, Left, card))
+				List.map_with_index(empty_lines(model, measure), |l, i| fix(if ((empty_face(model)).face == Prose) Scene.prose(l, (empty_face(model)).size, (empty_face(model)).color) else Scene.data(l, empty_size, ink_muted), inner_x, card.y + Theme.card_pad + U64.to_f32(i) * (empty_face(model)).pitch, Left, card))
 			} else {
 				lay = layout(model, measure)
 				card = lay.card
@@ -729,7 +799,7 @@ Zones :: [].{
 					# the share scale, in the gutter inside the card
 					Chart.tick_texts(measure, ticks(lay, model.win), plot_box(lay, model.win), 1, card),
 					# which zones classified the split, on the row under the key
-					if (Str.is_empty(shown_note(model))) [] else [fix(Scene.data(note_line(model), 10.0, ink_faint), inner_x, lay.note_y, Left, card)],
+					List.map_with_index(note_lines(model, measure), |l, i| fix(Scene.data(l, 10.0, ink_faint), inner_x, lay.note_y + U64.to_f32(i) * note_pitch, Left, card)),
 					List.map(key_row(key_zones(model), measure, lay.key_y), |k| fix(Scene.data(k.text, 10.0, ink_faint), k.text_x, lay.key_y, Left, card)),
 					names,
 					per_bar,
@@ -1142,7 +1212,7 @@ expect {
 		# agent at hand, the command in a terminal without one
 		and Zones.unjudged_empty(181800, ["Run"], Bool.True) == "stride can't tell how hard your 50.5 h of sessions in the last 12 weeks were: it knows no hard running effort to compare them with. Tell the coach one recent race or best time and that settles the last two months; wearing a heart-rate strap for one hard session settles the two months after it."
 		and Zones.unknown_text([{ ..unknown, unjudged_s: 16200 }], ["Rowing", "VirtualRow"], Bool.True) == "stride can't tell how hard 4.5 h of these weeks were: it knows no hard rowing effort to compare them with. Tell the coach one recent rowing race or best time and that settles the last two months; a heart-rate strap on one hard session settles the two months after it."
-		and Zones.unknown_text([unknown], ["Rowing"], Bool.False) == "stride can't tell how hard 2.0 h of these weeks were: it knows no hard rowing effort to compare them with. Telling stride one recent rowing race or best time (in a terminal: stride tell) settles the last two months; a heart-rate strap on one hard session settles the two months after it."
+		and Zones.unknown_text([unknown], ["Rowing"], Bool.False) == "stride can't tell how hard 2.0 h of these weeks were: it knows no hard rowing effort to compare them with. Telling stride one recent rowing race or best time settles the last two months - in a terminal: stride tell row 5000m/21:40; a heart-rate strap on one hard session settles the two months after it."
 		and Zones.unknown_text([unknown], ["Ride", "Rowing"], Bool.True) == "stride can't tell how hard 2.0 h of these weeks were: it knows no hard cycling or rowing effort to compare them with. Tell the coach one recent race or best time and that settles the last two months; a heart-rate strap on one hard session settles the two months after it."
 		and List.all([Zones.unjudged_empty(7200, ["Rowing"], Bool.True), Zones.lift_note, Zones.avg_only_text, Zones.unknown_cell, Zones.marks_note], |s| List.all(Str.to_utf8(s), |b| b < 128))
 		and !(Str.contains(Zones.unjudged_empty(7200, [], Bool.True), "FTP")) and !(Str.contains(Zones.unjudged_empty(7200, [], Bool.True), "judged"))
@@ -1164,3 +1234,7 @@ expect {
 		_ => Bool.False
 	}
 }
+
+# each sport's told effort names the example setup's step gives it, so the
+# window and the terminal show one example per sport
+expect List.all([{ word: "running ", sport: "run" }, { word: "cycling ", sport: "ride" }, { word: "rowing ", sport: "row" }, { word: "swimming ", sport: "swim" }], |p| Str.contains(Sports.tell_effort_how(p.sport), "`${Zones.tell_for(p.word)}`"))

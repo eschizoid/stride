@@ -175,7 +175,12 @@ for tag in split-0.5 split-0 closed; do
       answer="$(q "SELECT status || '|' || COALESCE(result, '') FROM viz_directives WHERE id = $id AND status <> 'pending'")"
     done
     file="${answer#*|}"
-    [ "${answer%%|*}" = applied ] && [ -f "$file" ] || { echo "viz-pane: $tag view $v closed as '$answer'" >&2; exit 1; }
+    if [ "${answer%%|*}" != applied ] || [ ! -f "$file" ]; then
+      # the window's own reason for a directive it did not apply whole
+      why="$(q "SELECT COALESCE(error, '') FROM viz_directives WHERE id = $id" || true)"
+      echo "viz-pane: $tag view $v closed as '$answer': ${why:-no error recorded}" >&2
+      exit 1
+    fi
     cp "$file" "$out/$tag/$v.png"
     [ "$open" = 0 ] || check "$out/$tag/$v.png" "$v" "$tag"
   done

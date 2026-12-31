@@ -171,22 +171,52 @@ DbKit :: [].{
 	# reads as empty. Joined against the series by DAY STRING, so a day with
 	# no activity is simply absent and reads as rest.
 	load_day_notes! : Sqlite.Database => List({ day : Str, note : Str })
-	load_day_notes! = |db|
-		match db.query!("SELECT CAST(substr(start_local, 1, 10) AS TEXT) AS day, CAST(COALESCE(name, '') AS TEXT) AS name, CAST(COALESCE(sport_type, '') AS TEXT) AS sport FROM activities WHERE start_local >= (SELECT date(today, '-400 days') FROM series_clock) ORDER BY start_local, id", []) {
-			Err(_) => []
-			Ok(rows) =>
-				day_notes(
-					List.keep_oks(
-						rows,
-						|r| {
-							dy = r.str("day") ? |_| "bad day"
-							nm = r.str("name") ? |_| "bad name"
-							sp = r.str("sport") ? |_| "bad sport"
-							Ok({ day: dy, name: nm, sport: sp })
-						},
-					),
+	load_day_notes! = |db| (load_day_sessions!(db)).notes
+
+	# The same read as two answers: each day's line (day_notes) and each
+	# day's sessions with how many of them analyze scored with no load, its
+	# `load_model` empty or `none` or no metrics row yet (day_counts), so the
+	# pages that ask whether a session stood on a day, and whether it has a
+	# load, read one query.
+	DaySessions : { day : Str, sessions : I64, unscored : I64 }
+
+	load_day_sessions! : Sqlite.Database => { notes : List({ day : Str, note : Str }), counts : List(DaySessions) }
+	load_day_sessions! = |db|
+		match db.query!("SELECT CAST(substr(a.start_local, 1, 10) AS TEXT) AS day, CAST(COALESCE(a.name, '') AS TEXT) AS name, CAST(COALESCE(a.sport_type, '') AS TEXT) AS sport, CASE WHEN COALESCE(m.load_model, '') IN ('', 'none') THEN 1 ELSE 0 END AS u FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id WHERE a.start_local >= (SELECT date(today, '-400 days') FROM series_clock) ORDER BY a.start_local, a.id", []) {
+			Err(_) => { notes: [], counts: [] }
+			Ok(rows) => {
+				sessions = List.keep_oks(
+					rows,
+					|r| {
+						dy = r.str("day") ? |_| "bad day"
+						nm = r.str("name") ? |_| "bad name"
+						sp = r.str("sport") ? |_| "bad sport"
+						u = r.i64("u") ? |_| "bad flag"
+						Ok({ day: dy, name: nm, sport: sp, unscored: u == 1 })
+					},
 				)
+				{ notes: day_notes(List.map(sessions, |s| { day: s.day, name: s.name, sport: s.sport })), counts: day_counts(sessions) }
+			}
 		}
+
+	# sessions in day order folded into a count a day, with those scored
+	# with no load
+	day_counts : List({ day : Str, name : Str, sport : Str, unscored : Bool }) -> List(DaySessions)
+	day_counts = |sessions|
+		List.fold(
+			sessions,
+			[],
+			|acc, s| {
+				u = if (s.unscored) 1 else 0
+				match List.last(acc) {
+					Ok(d) if d.day == s.day => (List.set(acc, List.len(acc) - 1, { ..d, sessions: d.sessions + 1, unscored: d.unscored + u })) ?? acc
+					_ => List.append(acc, { day: s.day, sessions: 1, unscored: u })
+				}
+			},
+		)
+
+	expect day_counts([{ day: "2026-12-01", name: "a", sport: "Run", unscored: Bool.False }, { day: "2026-12-01", name: "b", sport: "Yoga", unscored: Bool.True }, { day: "2026-12-03", name: "c", sport: "Yoga", unscored: Bool.True }])
+		== [{ day: "2026-12-01", sessions: 2, unscored: 1 }, { day: "2026-12-03", sessions: 1, unscored: 1 }]
 
 	# sessions in day order folded into one line a day, their drawn names
 	# joined by " + ", a name that draws as nothing left out
@@ -327,15 +357,12 @@ DbKit :: [].{
 		}
 
 	# The days a session the engine could not score fell on, each once,
-	# oldest first: a session with no metrics row or a load model of none,
-	# as the engine's unscored rule reads it. A database that cannot answer
-	# reads as none.
-	load_unloaded! : Sqlite.Database => List(Str)
-	load_unloaded! = |db|
-		match db.query!("SELECT DISTINCT CAST(substr(a.start_local, 1, 10) AS TEXT) AS d FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id WHERE COALESCE(m.load_model, '') IN ('', 'none') ORDER BY d", []) {
-			Err(_) => []
-			Ok(rows) => List.keep_oks(rows, |r| r.str("d"))
-		}
+	# oldest first (day_counts' days holding one), so the form board's mark
+	# and its note read the query day_notes comes from.
+	unloaded_days : List(DaySessions) -> List(Str)
+	unloaded_days = |counts| List.keep_oks(counts, |d| if (d.unscored > 0) Ok(d.day) else Err(Scored))
+
+	expect unloaded_days([{ day: "2026-12-01", sessions: 2, unscored: 1 }, { day: "2026-12-02", sessions: 1, unscored: 0 }]) == ["2026-12-01"]
 
 	# How much of each session was work, as the engine stored it (core
 	# WorkShare), for every session of a family the reader reads that holds

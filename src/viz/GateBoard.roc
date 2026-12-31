@@ -152,8 +152,8 @@ GateBoard :: [].{
 
 	# every board fixture, its event names fitted in `face`
 	# the boards in the built-in face, the gate measuring them as they lay out
-	board_models_builtin : List({ name : Str, model : Ui.Model })
-	board_models_builtin = List.map(board_models_in(GateKit.builtin_font), |f| { ..f, model: GateKit.builtin_model(f.model) })
+	board_models_builtin : {} -> List({ name : Str, model : Ui.Model })
+	board_models_builtin = |{}| List.map(board_models_in(GateKit.builtin_font), |f| { ..f, model: GateKit.builtin_model(f.model) })
 
 	board_models_in : Text.Font -> List({ name : Str, model : Ui.Model })
 	board_models_in = |face| {
@@ -273,7 +273,7 @@ GateBoard :: [].{
 # in the brand faces and in the built-in face; no text over a chip, a
 # tile, a load bar or a planned load bar
 expect GateKit.failures(|m| GateKit.judge(Board.owned(m, GateKit.measure), Board.marks(m)), GateBoard.board_models) == []
-expect GateKit.failures(|m| GateKit.judge(Board.owned(m, GateKit.builtin_measure), Board.marks(m)), GateBoard.board_models_builtin) == []
+expect GateKit.failures(|m| GateKit.judge(Board.owned(m, GateKit.builtin_measure), Board.marks(m)), GateBoard.board_models_builtin({})) == []
 
 # the forecast check's line is placed on every board with a projection,
 # in the brand faces and in the built-in face alike: the measured check
@@ -294,7 +294,7 @@ expect {
 				else !measured and !short
 			},
 		)
-	shows(GateBoard.board_models, GateKit.measure) and shows(GateBoard.board_models_builtin, GateKit.builtin_measure)
+	shows(GateBoard.board_models, GateKit.measure) and shows(GateBoard.board_models_builtin({}), GateKit.builtin_measure)
 }
 
 # the projection fixtures draw what the gate claims: a board whose event
@@ -603,7 +603,7 @@ expect {
 # every board that draws a projection, judged as GateBoard.card_failures states,
 # in the brand faces and in the built-in face
 expect GateBoard.card_failures(GateBoard.board_models, GateKit.measure) == []
-expect GateBoard.card_failures(GateBoard.board_models_builtin, GateKit.builtin_measure) == []
+expect GateBoard.card_failures(GateBoard.board_models_builtin({}), GateKit.builtin_measure) == []
 
 # the event the projection reaches is marked on the projection's last day
 expect {
@@ -640,7 +640,7 @@ expect {
 				List.all(placed, |p| p.box.y + p.box.h <= g.top + 0.5 and !(List.any(pts, |q| q.x >= p.box.x and q.x <= p.box.x + p.box.w and q.y >= p.box.y and q.y <= p.box.y + p.box.h)))
 			},
 		)
-	ok(GateBoard.board_models, GateKit.measure) and ok(GateBoard.board_models_builtin, GateKit.builtin_measure)
+	ok(GateBoard.board_models, GateKit.measure) and ok(GateBoard.board_models_builtin({}), GateKit.builtin_measure)
 		and List.any(GateBoard.board_models, |f| Board.key_rows(f.model) >= 2 and !(List.is_empty(f.model.board.proj_check)) and Load.split_shown(Board.range_parts(f.model)))
 }
 
@@ -680,7 +680,7 @@ expect {
 					and List.all(placed, |p| (p.box.x + p.box.w - (g.left - Theme.tick_gap)).abs() < 0.5 and p.item.color == Theme.ink_faint)
 			},
 		)
-	ok(GateBoard.board_models, GateKit.measure) and ok(GateBoard.board_models_builtin, GateKit.builtin_measure)
+	ok(GateBoard.board_models, GateKit.measure) and ok(GateBoard.board_models_builtin({}), GateKit.builtin_measure)
 }
 
 # On every board that plots: the end values are ink at value_size, each
@@ -722,7 +722,7 @@ expect {
 		|sz| {
 			at = |r| GateBoard.board_model_in(GateKit.prose_font, GateKit.athlete_model(a, sz), a, 0, r, 0)
 			line = |m| Str.join_with(Board.key_lines(m, Fam), " ")
-			owned = |m| List.keep_if(Board.owned(m, GateKit.measure), |o| List.contains(Board.key_lines(m, Fam), o.key))
+			owned = |m| List.keep_if(Board.owned(m, GateKit.measure), |o| List.contains(List.map(Board.key_lines(m, Fam), |l| "'${l}'"), o.key))
 			sums = |m| {
 				parts = Board.range_parts(m)
 				(List.fold(parts, 0.0, |t, p| t + p.ctl) - List.fold(m.board.fam_fit, 0.0, |t, f| t + f.fit)).abs() < 0.000001
@@ -757,7 +757,7 @@ expect {
 				ls = Board.key_lines(f.model, Fam)
 				parts = Board.range_parts(f.model)
 				whole = Str.join_with(Board.fam_items(parts), ", ")
-				drawn = List.keep_if(Board.owned(f.model, GateKit.measure), |o| List.contains(ls, o.key))
+				drawn = List.keep_if(Board.owned(f.model, GateKit.measure), |o| List.contains(List.map(ls, |l| "'${l}'"), o.key))
 				if Load.split_shown(parts) {
 					Str.join_with(ls, " ") == whole and List.len(drawn) == List.len(ls) and List.all(ls, |l| GateKit.measure(l, Board.fam_size, Prose) <= Board.key_room(f.model.win.w) + 0.01)
 				} else {
@@ -800,4 +800,36 @@ expect {
 	marked = Board.unloaded_bars({ ..bare, unloaded: [day] }, g)
 	List.len(marked) == 1 and List.all(marked, |b| b.h == Board.unloaded_h and (b.y + b.h - (g.top + g.ph)).abs() < 0.01)
 		and Board.unloaded_bars({ ..bare, unloaded: [] }, g) == []
+}
+
+# The board's key band says how many of the plotted sessions have no load
+# yet, with the step that gives them one, from the same per-day read the
+# outlines come from; a day outside the range counts for nothing
+expect {
+	f = (List.first(List.keep_if(GateBoard.board_models, |x| Board.plotted(x.model)))) ?? { name: "", model: GateKit.empty_model(GateKit.default_size) }
+	days = List.take_last(f.model.days, U64.min(f.model.range, List.len(f.model.data)))
+	first = (List.first(days)) ?? ""
+	last = (List.last(days)) ?? ""
+	counts = [{ day: "1999-01-01", sessions: 4, unscored: 4 }, { day: first, sessions: 2, unscored: 1 }, { day: last, sessions: 1, unscored: 1 }]
+	m = { ..f.model, day_counts: counts, coach: { ..f.model.coach, on: Bool.True } }
+	Board.unloaded_text(m) == "2 of your 3 sessions have no load yet - rate how hard they felt on Strava, or tell the coach"
+		and Str.join_with(Board.key_lines(m, Unloaded), " ") == "2 of your 3 sessions have no load yet - rate how hard they felt on Strava, or tell the coach"
+		and List.first(List.keep_if(Board.key_notes, |n| n == Unloaded or n == Filled or n == Seed or n == Check)) == Ok(Unloaded)
+		and Board.unloaded_text({ ..m, day_counts: [] }) == ""
+}
+
+# The legend names the outline exactly while the plot draws one: the
+# model-only test the legend reads agrees marked_m the outlines the geometry
+# places, and the legend's height can be measured clear_m the geometry
+expect {
+	f = (List.first(List.keep_if(GateBoard.board_models, |x| Board.plotted(x.model)))) ?? { name: "", model: GateKit.empty_model(GateKit.default_size) }
+	bare = { ..f.model, data: List.map(f.model.data, |p| { ..p, tss: 0.0 }) }
+	day = (List.first(List.take_last(bare.days, U64.min(bare.range, List.len(bare.data))))) ?? ""
+	named = |m| List.any(Board.legend_of(m), |l| l.name == "no load yet")
+	outlined = |m| !(List.is_empty(Board.unloaded_bars(m, Board.geom(m))))
+	marked_m = { ..bare, unloaded: [day] }
+	clear_m = { ..bare, unloaded: [] }
+	named(marked_m) and outlined(marked_m) and Board.outlines_any(marked_m)
+		and !(named(clear_m)) and !(outlined(clear_m)) and !(Board.outlines_any(clear_m))
+		and Board.legend_h(marked_m) > 0.0
 }

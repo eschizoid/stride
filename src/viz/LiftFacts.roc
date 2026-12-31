@@ -3,6 +3,7 @@ import core.Say
 import core.StrengthTrend
 import rr.Color
 import Chart
+import Chrome
 import Db
 import DemoStage
 import Labels
@@ -143,7 +144,7 @@ LiftFacts :: [].{
 	Unread : [Sync, Coach, Terminal]
 
 	unread_of : Ui.Model -> Unread
-	unread_of = |model| if (model.settings.stored.connected) Sync else if (model.coach.on) Coach else Terminal
+	unread_of = |model| if (model.settings.stored.connected) Sync else if (Chrome.answers(model)) Coach else Terminal
 
 	unread_text : Unread -> Str
 	unread_text = |how|

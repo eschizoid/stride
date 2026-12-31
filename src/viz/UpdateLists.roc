@@ -78,11 +78,13 @@ UpdateLists :: [].{
 	scroll_step = |{ model, d, win, m0, wheel_by }| {
 		# a wheel notch or an up/down arrow scrolls the plan's week ladder
 		# Theme.scroll_step of pixels, or to the next row's top for a key,
-		# clamped to its ends (Scroll); a resize or reload that shortens it
-		# pulls its offset back in here every frame
+		# clamped to its ends (Scroll), from where the list rests, its anchor
+		# row included (Plan.resolved_off); a resize or reload that shortens
+		# it pulls its offset back in here every frame, and an anchored list
+		# stays anchored until it scrolls
 		scroll_by = if (wheel_by != 0) wheel_by else if (d.is_key_pressed(KeyDown)) 1 else if (d.is_key_pressed(KeyUp)) (-1) else 0
 		lad = Plan.ladder(model)
-		week_off2 = if (model.view == 4 and scroll_by != 0) Scroll.px_step(model.plan.week_off, { notches: wheel_by, rows: if (wheel_by != 0) 0 else scroll_by }, lad.heights, lad.room) else Scroll.px_clamp(model.plan.week_off, Scroll.px_last(lad.heights, lad.room))
+		week_off2 = if (model.view == 4 and scroll_by != 0) Scroll.px_step(Plan.resolved_off(model), { notches: wheel_by, rows: if (wheel_by != 0) 0 else scroll_by }, lad.heights, lad.room) else if (model.plan.week_off < 0.0) model.plan.week_off else Scroll.px_clamp(model.plan.week_off, Scroll.px_last(lad.heights, lad.room))
 		# on the power view a wheel over the bests card moves its rows while
 		# they outrun it (Curve.wheels_card), clamped to their last offset
 		curve_model = { ..model, win }

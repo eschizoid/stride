@@ -334,3 +334,6 @@ expect {
 
 # the data table walks a row a notch, or a row an arrow, the wheel first
 expect Scroll.table_rows(-1, Bool.False, Bool.True) == -1 and Scroll.table_rows(0, Bool.True, Bool.False) == -1 and Scroll.table_rows(0, Bool.False, Bool.True) == 1 and Scroll.table_rows(0, Bool.False, Bool.False) == 0
+
+# counts of no hidden row write nothing
+expect List.is_empty(Scroll.more_lines(|t, _size, _face| U64.to_f32(Str.count_utf8_bytes(t)), Scroll.card_at({ x: 0.0, y: 0.0, w: 200.0, h: 300.0 }, 20.0, 280.0), 0, 0, { x: 0.0, y: 0.0, w: 200.0, h: 300.0 }))

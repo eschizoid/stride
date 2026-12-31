@@ -354,8 +354,35 @@ Trace :: [].{
 	pieces_texts = |measure, laid, top, chart| List.map(laid, |p| Scene.fixed(measure, Scene.data(p.text, work_size, if (p.lead) Theme.ink else Theme.ink_muted), { x: key_x0 + p.dx, y: top + U64.to_f32(p.row) * work_pitch, align: Left }, chart))
 
 	# the splits a pace session's panel prints, at most 14
+	# The splits the column shows: every row that fits the card whole, each
+	# split_pitch below the one before, and where some do not, the rows that
+	# fit above a line that counts the rest, more_gap under the last row.
+	split_pitch : F32
+	split_pitch = 16
+
+	splits_fit : Ui.Model, Bool -> U64
+	splits_fit = |model, counted| {
+		top = row1_y(model) + 18.0
+		bottom = cards_top(model) + cards_h(model) - Theme.card_pad - (if (counted) Scroll.more_gap + Scroll.more_size else 0.0)
+		room = bottom - top - column_size
+		if (room < 0.0) 0 else (F32.round_to_u64_try(F32.div_floor_by(room, split_pitch)) ?? 0) + 1
+	}
+
 	shown_splits : Ui.Model -> List(Series.Split)
-	shown_splits = |model| if (pace_axis(model.trace.unit)) List.take_first(model.trace.splits, 14) else []
+	shown_splits = |model|
+		if pace_axis(model.trace.unit) {
+			all = model.trace.splits
+			if (List.len(all) <= splits_fit(model, Bool.False)) all else List.take_first(all, splits_fit(model, Bool.True))
+		} else {
+			[]
+		}
+
+	# the line counting the splits the column leaves out, "" with none
+	splits_more : Ui.Model -> Str
+	splits_more = |model| {
+		n = List.len(model.trace.splits) - List.len(shown_splits(model))
+		if (pace_axis(model.trace.unit) and n > 0) Scroll.more_text(n, "below") else ""
+	}
 
 	split_row : Ui.Model, Series.Split -> Str
 	split_row = |model, r| "${I64.to_str(r.n)}  ${split_pace(model.trace.unit, model.units, r.distance_m, r.elapsed_s)}"
@@ -491,7 +518,7 @@ Trace :: [].{
 		splits = shown_splits(model)
 		if (from_laps(model)) List.join([[lap_head(model.trace.laps.pool)], (shown_list(model)).lines, [per_text(model.trace.unit, model.units)]])
 		else if (List.is_empty(splits)) []
-		else List.prepend(List.map(splits, |r| split_row(model, r)), split_head(model.trace.unit, model.units))
+		else List.keep_if(List.concat(List.prepend(List.map(splits, |r| split_row(model, r)), split_head(model.trace.unit, model.units)), [splits_more(model)]), |l| l != "")
 	}
 
 	column_size : F32
@@ -550,7 +577,7 @@ Trace :: [].{
 	note_rows : Ui.Model, Scene.Measure -> List(BestsNote.Row)
 	note_rows = |model, measure|
 		if wbal_unknown(model) {
-			reason_rows(measure, Say.step_marked(model.coach.on, model.trace.wbal.why), (chart_box(model, measure)).w - 2.0 * Theme.card_pad)
+			said_rows(measure, Chrome.answers(model), model.trace.wbal.why, (chart_box(model, measure)).w - 2.0 * Theme.card_pad)
 		} else {
 			[]
 		}
@@ -558,6 +585,12 @@ Trace :: [].{
 	# the engine's reason as a note's rows `w` wide, its status in the key
 	reason_rows : Scene.Measure, Str, F32 -> List(BestsNote.Row)
 	reason_rows = |measure, why, w| BestsNote.rows(measure, { status: "", tone: Unused, bullets: reason_bullets(why), data: "" }, w, All)
+
+	# reason_rows as the view says them: each command clause in the coach's
+	# words beside a coach agent, and a command left read as a terminal step
+	# (core Say), its backticks kept for the data face
+	said_rows : Scene.Measure, Bool, Str, F32 -> List(BestsNote.Row)
+	said_rows = |measure, agent, why, w| BestsNote.rows(measure, { status: "", tone: Unused, bullets: List.map(reason_bullets(if (agent) Say.for_coach(why) else why), Say.in_terminal_marked), data: "" }, w, All)
 
 	# The engine's reason as bullets: the words before its first "; " and
 	# those after, each a sentence as a note's bullet says it.
@@ -910,7 +943,7 @@ Trace :: [].{
 	# the plot's line while the picker holds no session: the first run
 	# while the database holds no activity, else the stream that fills it
 	empty_text : Ui.Model -> Str
-	empty_text = |model| if (Chrome.first_run(model)) Chrome.first_run_text(model.coach.on) else no_stream_text
+	empty_text = |model| if (Chrome.first_run(model)) Chrome.first_run_text(Chrome.answers(model)) else no_stream_text
 
 	no_stream_text : Str
 	no_stream_text = "no session with a recorded stream yet - a ride, run or swim synced with its power, pace or heart rate fills it"
@@ -1434,7 +1467,7 @@ Trace :: [].{
 				List.join([
 					[col(split_head(model.trace.unit, model.units), ink_muted, row1_y(model))],
 					List.map_with_index(shown, |r, i| col(split_row(model, r), ink_faint, row1_y(model) + 18.0 + U64.to_f32(i) * 16.0)),
-					more(List.len(model.trace.splits) - List.len(shown), row1_y(model) + 18.0 + 13.0 * 16.0 + column_size + Scroll.more_gap),
+					more(List.len(model.trace.splits) - List.len(shown), row1_y(model) + 18.0 + U64.to_f32(U64.max(1, List.len(shown)) - 1) * split_pitch + column_size + Scroll.more_gap),
 				])
 			} else {
 				[]

@@ -1,5 +1,6 @@
 import core.Bus
 import core.ConfigKeys
+import core.Say
 import core.Sports
 import core.Units
 import core.ZoneSource
@@ -119,7 +120,7 @@ Config :: [].{
 	# Every other home, a fresh one included, keeps each surface's own
 	# pointer at `stride setup`.
 	zones_remedy_export : Str
-	zones_remedy_export = "give one heart rate and all four bounds follow: `stride setup max_hr=<bpm>` (your maximum heart rate) or `stride setup threshold_hr=<bpm>` (your average over an all-out 30 to 60 minute effort)"
+	zones_remedy_export = Say.zones_remedy
 
 	# The one key whose value is an ENUM rather than a number or free text. Validated at
 	# the WRITE for the same reason numeric_key is: a value nothing recognises would be
