@@ -3,6 +3,7 @@ import Labels
 import Marks
 import Scene
 import Theme
+import Wrap
 
 BestsNote :: [].{
 	# ── a note on a missing or uncertain number ─────────────────────────────
@@ -135,8 +136,9 @@ BestsNote :: [].{
 
 	# The words of a sentence, each in its face: a span between backticks
 	# whole in the data face, its backticks dropped; a clock, a number with
-	# the unit after it, and that unit, in the data face; every other word in
-	# the prose face.
+	# the unit after it, and that unit, in the data face; a number with any
+	# other unit Wrap keeps beside one ("5 km") one prose word; every other
+	# word in the prose face.
 	words : Str -> List(Word)
 	words = |s|
 		List.join(
@@ -156,6 +158,8 @@ BestsNote :: [].{
 									{ ..acc, skip: Bool.False }
 								} else if number(t) and !(clock(t)) and unit_at(k + 1) {
 									{ out: List.append(acc.out, { text: "${t} ${(List.get(toks, k + 1)) ?? ""}", face: Data }), skip: Bool.True }
+								} else if number(t) and !(clock(t)) and List.contains(Wrap.unit_words, bare((List.get(toks, k + 1)) ?? "")) {
+									{ out: List.append(acc.out, { text: "${t} ${(List.get(toks, k + 1)) ?? ""}", face: Prose }), skip: Bool.True }
 								} else if clock(t) and unit_at(k + 1) and Str.starts_with((List.get(toks, k + 1)) ?? "", "/") {
 									{ out: List.append(acc.out, { text: "${t} ${(List.get(toks, k + 1)) ?? ""}", face: Data }), skip: Bool.True }
 								} else if clock(t) {
