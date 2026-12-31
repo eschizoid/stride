@@ -31,6 +31,12 @@
     { "do": "streams", "where": "id BETWEEN 80000 AND 80099", "kinds": ["hr", "moving"] },
     { "do": "two_classes", "where": "sport = 'Ride' AND trn = 1 AND id % 2 = 1" },
     { "do": "hr_gaps", "late": "sport = 'Run' AND COALESCE(trn, 0) <> 1 AND id % 7 = 3", "drops": "sport = 'Run' AND COALESCE(trn, 0) <> 1 AND id % 7 = 5" },
-    { "do": "gps_runs", "where": "sport = 'Run' AND COALESCE(trn, 0) <> 1" }
+    { "do": "gps_runs", "where": "sport = 'Run' AND COALESCE(trn, 0) <> 1" },
+    { "do": "plan", "id": 20000, "status": "done", "intent": "vo2max", "detail": "Run: 5 x 4 min hard, 3 min jog between", "target": "5x4:00@4:00/km" },
+    { "do": "plan", "day": { "ago": 3 }, "status": "skipped", "reason": "the pool was closed", "intent": "endurance", "detail": "Swim 3 km steady" },
+    { "do": "plan", "id": 10000, "status": "done", "intent": "threshold", "detail": "Ride: 3 x 12 min at 250 W, 5 min easy between", "target": "3x12:00@250W" },
+    { "do": "plan", "day": { "ago": 0 }, "intent": "endurance", "detail": "Long ride, steady in zone 2", "target": "1x2:00:00@Z2" },
+    { "do": "plan", "day": { "ahead": 1 }, "intent": "recovery", "detail": "Easy swim, 20 x 100 m", "target": "20x100m@2:00/100m" },
+    { "do": "plan", "day": { "ahead": 3 }, "intent": "threshold", "detail": "Ride: 2 x 20 min at threshold", "target": "2x20:00@255W" }
   ]
 }

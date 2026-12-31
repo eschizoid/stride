@@ -127,7 +127,8 @@ network unless its entry says so.
   is one the runner reports passing.
 - `tools/viz-bus.sh` (`just viz-bus`): the real window, headless, honours its bus.
 - `tools/viz-pane.sh` (`just viz-pane`): every view keeps off the divider beside the open coach panel at two splits and
-  the text size it has with the panel closed, and the map centres its routes.
+  the text size it has with the panel closed, the map centres its routes, the panel runs the real stride-term with a
+  stand-in agent, and the lifts view opens the 3D body from the demo library.
 - `tools/package-viz.sh` (no recipe; CI): each package carries and seeds what the window needs.
 - `tools/install-check.sh`, `tools/install-check.ps1` (no recipe; CI): the one-line installers, in fake homes.
   **Needs the network.**

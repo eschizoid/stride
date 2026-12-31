@@ -627,12 +627,14 @@ viz-shapes *shapes: _roc-viz-pin _zig-pin build
 # Every view beside the open coach panel, at the default split and the
 # narrowest, and with the panel closed, captured from the real window running
 # hidden over the beginner fake athlete, whose runs carry routes
-# (tools/viz-pane.sh): the divider stays clear, the map's routes sit centred
+# (tools/viz-pane.sh): the panel's terminal is the stride-term `just term`
+# builds running a stand-in agent, the lifts view draws the 3D body from
+# assets/demo/data, the divider stays clear, the map's routes sit centred
 # inside the map, and the wordmark measures the same open as closed. Needs
-# ./stride from `just build`, ffmpeg, and a display server; PNGs under
-# captures/pane/.
+# ./stride from `just build`, the pinned Zig, ffmpeg, the network for the
+# map's tiles, and a display server; PNGs under captures/pane/.
 # the views keep to their pane beside the coach panel
-viz-pane: _roc-viz-pin build
+viz-pane: _roc-viz-pin build term
     #!/usr/bin/env sh
     set -eu
     work="$(mktemp -d)"
@@ -642,7 +644,7 @@ viz-pane: _roc-viz-pin build
     ROC="{{roc_viz}}" sh tools/roc-viz.sh build src/viz/main.roc --output="$work/stride-viz" --opt=dev
     sh tools/fake-athletes.sh ./stride ./e2e "$work/homes" beginner >/dev/null
     rm -rf captures/pane
-    sh tools/viz-pane.sh ./stride "$work/stride-viz" "$work/homes/beginner" captures/pane
+    sh tools/viz-pane.sh ./stride "$work/stride-viz" term/zig-out/bin/stride-term "$work/homes/beginner" captures/pane
 
 # ADR 0016: every engine import points down the layer table; viz stays behind the DB
 layer-check:

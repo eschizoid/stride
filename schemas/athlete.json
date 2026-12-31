@@ -160,7 +160,8 @@
               "lake_swims",
               "walker_sessions",
               "walker_positions",
-              "gym_hr"
+              "gym_hr",
+              "plan"
             ]
           },
           "note": {
@@ -215,9 +216,12 @@
           "day": {
             "type": "object",
             "additionalKeys": false,
-            "description": "`ago` days before today, or `plus` days after the start of the month `month_back` months back",
+            "description": "`ago` days before today, `ahead` days after it, or `plus` days after the start of the month `month_back` months back",
             "properties": {
               "ago": {
+                "type": "integer"
+              },
+              "ahead": {
                 "type": "integer"
               },
               "month_back": {
@@ -375,6 +379,43 @@
           },
           "from_week": {
             "type": "integer"
+          },
+          "intent": {
+            "type": "string",
+            "enum": [
+              "vo2max",
+              "threshold",
+              "endurance",
+              "recovery",
+              "strength",
+              "rest"
+            ],
+            "description": "a planned session's type, as `stride plan add` takes it"
+          },
+          "detail": {
+            "type": "string",
+            "description": "a planned session's prescription"
+          },
+          "rationale": {
+            "type": "string",
+            "description": "why the session is planned, empty when the spec gives none"
+          },
+          "target": {
+            "type": "string",
+            "description": "a planned session's target literal (ADR 0014), none when absent"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "done",
+              "skipped"
+            ],
+            "description": "how a planned session ended: open on its `day`, done with the session `id` names on that session's day, or skipped on its `day` for its `reason`"
+          },
+          "reason": {
+            "type": "string",
+            "description": "why a planned session was skipped"
           }
         }
       }

@@ -870,10 +870,11 @@ is held in the framebuffer's own pixels, so on a HiDPI display its lines and nam
 straight to the screen. The picture and heat's counting texture each hold the whole window, so they are painted and laid
 back at the whole window's size whatever share the views hold; `just viz-pane` (`tools/viz-pane.sh`) captures every view
 beside the open panel at the default split and the narrowest, and with it closed, and fails when the routes leave the
-middle of the map, anything a view draws crosses the divider, or the text is not the size it is with the panel closed.
-CI runs it on the beginner fake athlete in her `viz-shapes` job, under Xvfb. Each line keeps a dense point list for
-close zooms and a sparse one for wide zooms, since a full backfill holds millions of points and every repaint walks the
-list it draws.
+middle of the map, anything a view draws crosses the divider, the text is not the size it is with the panel closed, the
+panel's real stride-term does not start the stand-in agent the run puts in place of a coach, or the lifts view does not
+open the 3D body from the demo library it names with `--demo=`. CI runs it on the beginner fake athlete in her
+`viz-shapes` job, under Xvfb. Each line keeps a dense point list for close zooms and a sparse one for wide zooms, since
+a full backfill holds millions of points and every repaint walks the list it draws.
 
 When the routes gather in more than one place, as a trip abroad makes them, the chip row right of the modes names every
 place in a choice row of its own (`MapPlaces`, `Map.place_row`). The places are `Geo.focus`'s clusters, the rule applied
@@ -2602,36 +2603,39 @@ names the cells of the grid and the edge cases it fills (`tools/athlete-grid.sh`
 the steps that build it; the e2e harness's athlete role (`E2E_MODE=athlete`) turns the steps into the files the mock
 serves. `tools/fake-athletes.sh` builds each as a sandboxed home through the path an athlete's data takes: the e2e mock
 (`E2E_MODE=mock` with `E2E_FIXTURE_DIR`) serves the shape as Strava's activity list, streams, routes and laps on a
-loopback port, and `stride auth`, `sync`, `strength import`, `rate` and `analyze` store and score it; the mock's token
-is deleted afterwards. The nopower shape is built by an older stride release, so the window opens it on an older schema
-and must migrate before it reads. The shapes are listed under "The shapes gate" above. Every trained shape but the flat
-one trains as most athletes do: sessions of 30 to 120 minutes, most of them easy, a hard one or two a week with 5 to 20
-minutes at threshold, some moderate; the flat one makes every session hard. Four never train hard. The beginner: five
-months of three or four easy sessions a week, her heart rate never above the zone 3 ceiling her zones set from Tanaka's
-age formula through `stride setup max_hr=`, runs and run/walks from Couch to 5K recorded by a Garmin in Smart mode
-(samples mostly 8 to 20 s apart), indoor rides on a smart bike with power, a few rows and rated and unrated lifts; her
-build fails unless her stored sessions hold no second in zone 4 or 5 and her stored runs keep that spacing. The easy
-swimmer: easy pool repeats with long rests at the wall, a strap on some swims, no test, and three lake swims recorded a
-sample every 150 s, which doctor names too sparse for a best. The walker: walks and hikes on a phone's GPS, a strap on
-some, her zones from an age formula. The heart-rate gym-goer: the elliptical, the stair machine, classes, lifting and
-yoga with a strap and no power or distance. Each of those three fails its build if a stored heart-rate sample passes its
-zone 3 ceiling, a session holds a second in zone 4 or 5, or a session is scored against a derived threshold. The
-phone-only runner's runs are recorded as a phone's GPS records them (samples 1 to 3 s apart, distance in 7 m steps,
-stops recorded and paused), some holding five repeats, and its build fails unless `analyze` finds each threshold block
-and each repeat where it is and nothing in a steady run. The swimmer swims in 25 m and 25 yd pools in sets with rests at
-the wall, one sample per length and a lap per interval and per rest, and in open water on a wrist's sparse, jumpy GPS;
-the pool_swimmer recording in `tests/E2eAthleteRecordings.roc` cites the source of each shape.
+loopback port, and `stride auth`, `sync`, `strength import`, `rate` and `analyze` store and score it, then `plan add`,
+`complete` and `skip` write the planned sessions a spec lists (the beginner, rich and the swimmer each hold a week of
+plan around the day they are built); the mock's token is deleted afterwards. The nopower shape is built by an older
+stride release, so the window opens it on an older schema and must migrate before it reads. The shapes are listed under
+"The shapes gate" above. Every trained shape but the flat one trains as most athletes do: sessions of 30 to 120 minutes,
+most of them easy, a hard one or two a week with 5 to 20 minutes at threshold, some moderate; the flat one makes every
+session hard. Four never train hard. The beginner: five months of three or four easy sessions a week, her heart rate
+never above the zone 3 ceiling her zones set from Tanaka's age formula through `stride setup max_hr=`, runs and
+run/walks from Couch to 5K recorded by a Garmin in Smart mode (samples mostly 8 to 20 s apart), indoor rides on a smart
+bike with power, a few rows and rated and unrated lifts; her build fails unless her stored sessions hold no second in
+zone 4 or 5 and her stored runs keep that spacing. The easy swimmer: easy pool repeats with long rests at the wall, a
+strap on some swims, no test, and three lake swims recorded a sample every 150 s, which doctor names too sparse for a
+best. The walker: walks and hikes on a phone's GPS, a strap on some, her zones from an age formula. The heart-rate
+gym-goer: the elliptical, the stair machine, classes, lifting and yoga with a strap and no power or distance. Each of
+those three fails its build if a stored heart-rate sample passes its zone 3 ceiling, a session holds a second in zone 4
+or 5, or a session is scored against a derived threshold. The phone-only runner's runs are recorded as a phone's GPS
+records them (samples 1 to 3 s apart, distance in 7 m steps, stops recorded and paused), some holding five repeats, and
+its build fails unless `analyze` finds each threshold block and each repeat where it is and nothing in a steady run. The
+swimmer swims in 25 m and 25 yd pools in sets with rests at the wall, one sample per length and a lap per interval and
+per rest, and in open water on a wrist's sparse, jumpy GPS; the pool_swimmer recording in
+`tests/E2eAthleteRecordings.roc` cites the source of each shape.
 
 `tools/viz-shapes.sh` starts the real window on each home and captures views through the bus, every career page by
 pressing F, the session trace on each family's newest session with a detected work interval, on each family's newest
-session whose share of work is not told or that was not read, and on the newest open-water swim with a told share; a
-directive that does not close `applied` with a fresh PNG fails it. Each athlete's upload carries doctor's answer on the
-home as built, `doctor.json`, which the health tab's fixtures under `src/viz/fixtures/` are refreshed from.
-`just viz-shapes` runs both scripts on macOS into `captures/shapes/`; CI's `viz-shapes` matrix runs them under Xvfb, one
-job per group of athletes `viz-build-linux` names, which must hold every athlete `tools/fake-athletes.sh --list` names,
-for the views its capture step lists, and uploads each athlete's PNGs as the `viz-shapes-<athlete>` artifact. A new view
-or mode joins both halves: its fixtures in `src/viz/Shapes.roc` and its id in that capture step's view list; a new
-athlete joins a group in `viz-build-linux`'s grouping step.
+session whose share of work is not told or that was not read, and on the newest open-water swim with a told share, and
+the map's heat and play modes only for an athlete whose sessions hold a route; a directive that does not close `applied`
+with a fresh PNG fails it. Each athlete's upload carries doctor's answer on the home as built, `doctor.json`, which the
+health tab's fixtures under `src/viz/fixtures/` are refreshed from. `just viz-shapes` runs both scripts on macOS into
+`captures/shapes/`; CI's `viz-shapes` matrix runs them under Xvfb, one job per group of athletes `viz-build-linux`
+names, which must hold every athlete `tools/fake-athletes.sh --list` names, for every view the window publishes, and
+uploads each athlete's PNGs as the `viz-shapes-<athlete>` artifact. A new view or mode joins both halves: its fixtures
+in `src/viz/Shapes.roc` and its id in that capture step's view list; a new athlete joins a group in `viz-build-linux`'s
+grouping step.
 
 ## Boundaries this compiler imposes
 
