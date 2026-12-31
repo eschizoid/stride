@@ -1076,8 +1076,8 @@ Curve :: [].{
 		stacked = !wide
 		ls = if (stacked) under else beside
 		# a card shows one row only with both its counts, as when scrolled to
-		# its end
-		one_h = card_head + ((List.first(ls)).map_ok(|l| l.h) ?? table_pitch) + 2.0 * Scroll.more_room + card_foot
+		# its end, and any of its rows, a note's taller one too, can be that row
+		one_h = card_head + List.fold(ls, table_pitch, |a, l| F32.max(a, l.h)) + 2.0 * Scroll.more_room + card_foot
 		gone =
 			if (!stacked or Chrome.keeps_charts(win) or top + chart_need(key_stack, top) + cards_gap + one_h <= bottom) Drawn
 			else if (top + hidden_h + cards_gap + one_h <= bottom) Curve
