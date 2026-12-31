@@ -285,8 +285,16 @@ GateBoard :: [].{
 # the projection reaches, at every size, and the two boards with no plot,
 # in the brand faces and in the built-in face; no text over a chip, a
 # tile, a load bar or a planned load bar
-expect GateKit.failures(|m| GateKit.judge(Board.owned(m, GateKit.measure), Board.marks(m)), GateBoard.board_models) == []
-expect GateKit.failures(|m| GateKit.judge(Board.owned(m, GateKit.builtin_measure), Board.marks(m)), GateBoard.board_models_builtin({})) == []
+expect {
+	fails = GateKit.failures(|m| GateKit.judge(Board.owned(m, GateKit.measure), Board.marks(m)), GateBoard.board_models)
+	dbg List.take_first(fails, 30)
+	fails == []
+}
+expect {
+	fails = GateKit.failures(|m| GateKit.judge(Board.owned(m, GateKit.builtin_measure), Board.marks(m)), GateBoard.board_models_builtin({}))
+	dbg List.take_first(fails, 30)
+	fails == []
+}
 
 # the forecast check's line is placed on every board with a projection,
 # in the brand faces and in the built-in face alike: the measured check
@@ -436,6 +444,7 @@ expect {
 			boards,
 			|f| {
 				texts = List.map(Board.owned(f.model, measure), |o| o.key)
+				dbg { n: f.name, dropped: GateBoard.dropped_note(f.model, Key), texts: List.keep_if(texts, |t| Str.contains(t, "forecast") or Str.contains(t, "more note")) }
 				List.is_empty(Board.shown_proj(f.model))
 					and (List.any(texts, |t| GateKit.opens(t, Board.no_forecast_text)) or GateBoard.dropped_note(f.model, Key))
 					and !(List.any(texts, |t| GateKit.opens(t, Board.no_plan_text)))
