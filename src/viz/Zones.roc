@@ -613,21 +613,10 @@ Zones :: [].{
 			[Marks.figure("zones chart", empty_card(model, measure))]
 		}
 
-	# a line wrapped between words to a width in a face: each line takes the
-	# most words that fit, and a word wider than the width stands alone
+	# a line wrapped between words to a width in a face, a number kept with
+	# its unit and a date whole (Wrap.to_room)
 	wrap : Scene.Measure, Str, F32, Scene.Face, F32 -> List(Str)
-	wrap = |measure, s, size, face, room| {
-		words = List.keep_if(Str.split_on(s, " "), |w| w != "")
-		last = List.fold(
-			words,
-			{ done: [], cur: "" },
-			|acc, w|
-				if (acc.cur == "") { ..acc, cur: w }
-				else if (measure("${acc.cur} ${w}", size, face) <= room) { ..acc, cur: "${acc.cur} ${w}" }
-				else { done: List.append(acc.done, acc.cur), cur: w },
-		)
-		if (last.cur == "") last.done else List.append(last.done, last.cur)
-	}
+	wrap = |measure, s, size, face, room| Wrap.to_room(measure, s, size, face, room)
 
 	# the 80/20 line's height: 80% of the way from the plot's base to its top
 	line_y : Layout -> F32

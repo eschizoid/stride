@@ -1362,16 +1362,26 @@ Career :: [].{
 		else leading_fit(said, k - 1, least, cols, room)
 
 	# A note in at most `room` lines of `cols`: whole when it fits; else
-	# without its last clauses, each after a "; ", as many as it takes, so a
-	# command the engine names is said whole or not at all; and only when its
-	# first clause alone outruns the room, cut with three dots (Wrap.fit).
+	# without its last clauses, each after a "; ", so a command the engine
+	# names is said whole or not at all; else the first of its first
+	# clause's shorter forms that fits, the shortest where none does.
 	note_fit : Str, U64, U64 -> List(Str)
 	note_fit = |text, cols, room| {
 		clauses = Str.split_on(text, "; ")
 		keep = clauses_fit(clauses, List.len(clauses), cols, room)
-		if (keep == 0) Wrap.fit(text, cols, room) else Wrap.wrap(Str.join_with(List.take_first(clauses, keep), "; "), cols)
+		forms = shorter_forms((List.first(clauses)) ?? text)
+		short = (List.find_first(forms, |f| List.len(Wrap.wrap(f, cols)) <= room)) ?? ((List.last(forms)) ?? text)
+		Wrap.wrap(if (keep == 0) short else Str.join_with(List.take_first(clauses, keep), "; "), cols)
 	}
 
+	# A clause's whole forms, longest first: itself, with the way a CSS is
+	# set said short, that up to its first " - ", then up to its first ": "
+	shorter_forms : Str -> List(Str)
+	shorter_forms = |clause| {
+		short = Str.join_with(Str.split_on(clause, Sports.css_how), "a CSS test sets one")
+		head = (List.first(Str.split_on(short, " - "))) ?? short
+		List.fold([clause, short, head, (List.first(Str.split_on(head, ": "))) ?? head], [], |acc, f| if (List.contains(acc, f)) acc else List.append(acc, f))
+	}
 	# the most of a note's first clauses, up to `n`, whose lines fit the room
 	clauses_fit : List(Str), U64, U64, U64 -> U64
 	clauses_fit = |clauses, n, cols, room|
@@ -1784,11 +1794,6 @@ Career :: [].{
 	work_ticks : Ui.Model, Geom -> List(Chart.Tick)
 	work_ticks = |model, g|
 		if (CareerWork.is_work(g.cur.kind)) List.concat(CareerWork.share_ticks(g.line_top, g.line_bot), CareerWork.longest_ticks(g.th_top, g.th_bot, CareerWork.page_axis(work_sessions(model, g)))) else []
-
-	# the least room a work page's count of sessions with no share is
-	# written in: a count and the start of its reason
-	no_share_least : F32
-	no_share_least = 120.0
 
 	# a work page's rules at its marks and its sessions' dots in the sport's
 	# colour; nothing on any other page
@@ -2295,16 +2300,20 @@ Career :: [].{
 			[fix(Scene.prose(hours_title, 13.0, Theme.ink), g.plot_l, g.titles.hours, Left, card)],
 		])
 		# a work page's sessions with no share, counted with the engine's
-		# reason after the share panel's title, or after the longest panel's
-		# where the share panel's leaves too little room, cut with three dots
-		# to the room left of the plot's right edge
+		# reason after the share panel's title, or after the longest panel's;
+		# where the reason does not fit before the plot's right edge, the
+		# count alone, then its shortest form, after either title, each whole
 		no_share =
 			if work {
-				said = CareerWork.no_share_note(work_sessions(model, g))
+				forms = CareerWork.no_share_forms(work_sessions(model, g))
 				share_x = g.plot_l + measure(share_title, 13.0, Prose) + 16.0
 				longest_x = g.plot_l + measure(work_key.map_ok(CareerWork.longest_title) ?? "", 13.0, Prose) + 16.0
-				at = if (g.plot_r - share_x >= no_share_least) { x: share_x, y: g.titles.fit } else { x: longest_x, y: g.titles.th }
-				if (said == "" or g.plot_r - at.x < no_share_least) [] else [fix(Scene.data(cut_to(measure, said, 11.0, g.plot_r - at.x), 11.0, ink_faint), at.x, at.y + 2.0, Left, card)]
+				spots = [{ x: share_x, y: g.titles.fit }, { x: longest_x, y: g.titles.th }]
+				fits = List.join(List.map(forms, |t| List.keep_oks(spots, |at| if (measure(t, 11.0, Data) <= g.plot_r - at.x) Ok({ t, at }) else Err(TooWide))))
+				match List.first(fits) {
+					Ok(f) => [fix(Scene.data(f.t, 11.0, ink_faint), f.at.x, f.at.y + 2.0, Left, card)]
+					Err(_) => []
+				}
 			} else {
 				[]
 			}
@@ -2924,16 +2933,21 @@ expect {
 		and Career.strip_note(Metric, { fam: "Ride", kind: "power", rows: [mo("2025-05", 770), mo("2025-06", 0)] }, why) == "measured once: 77 W in May 2025 - a threshold needs a power meter on two hard 20-minute efforts"
 }
 
-# a threshold note longer than its panel drops its last clauses whole, so
-# the command it names is never cut, and is cut with three dots only when
-# its first clause alone outruns the panel
+# A threshold note longer than its panel drops its last clauses whole, so
+# the command it names is never cut; a first clause too long for the panel
+# gives way to a shorter whole form, the swim's way to a CSS in its short
+# words first; no form ends in three dots.
 expect {
 	why = "no swimming session in 60 days holds a 400 m effort between rests that ended above zone 3; a marked css test sets one: stride mark <id> css; until one is set, a session scores from its heart rate or a rating: stride rate <id> <1-10>"
 	fit = Career.note_fit("not set - ${why}", 60, 3)
 	all = Str.join_with(fit, " ")
+	swim = Career.note_fit("not measured yet - ${Sports.css_how}", 40, 2)
 	List.len(fit) <= 3 and Str.contains(all, "stride mark <id> css") and !(Str.contains(all, "...")) and !(Str.contains(all, "stride rate"))
 		and Career.note_fit("short; note", 60, 3) == ["short; note"]
-		and Str.ends_with(Str.join_with(Career.note_fit("one clause far too long to fit two narrow lines at all", 12, 2), " "), "...")
+		and swim == ["not measured yet - a CSS test sets one"]
+		and Career.note_fit("not measured yet - ${Sports.css_how}", 20, 1) == ["not measured yet"]
+		and !(Str.contains(Str.join_with(Career.note_fit("one clause far too long to fit two narrow lines at all", 12, 2), " "), "..."))
+		and Str.join_with(Career.note_fit("one clause far too long to fit two narrow lines at all", 12, 2), " ") == "one clause far too long to fit two narrow lines at all"
 }
 
 # A threshold note too long for its panel keeps what sets the threshold

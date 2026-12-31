@@ -1361,16 +1361,28 @@ Curve :: [].{
 		Labels.place(texts(model, measure, laid), obstacles(model, measure, laid))
 	}
 
-	# what the points' values keep off: the chrome, the dots and the lines
+	# What the points' values keep off: the chrome, the dots and the
+	# threshold's dashed level as boxes, so no value stands on the level,
+	# whose dashes would cut through its digits; the two windows' lines as
+	# lines, which a value crosses only where no spot avoids them.
 	obstacles : Ui.Model, Scene.Measure, Try(Story, [NoRecords]) -> Labels.Obstacles
 	obstacles = |model, measure, laid|
 		match laid {
 			Ok(s) => {
 				segs = |pts| List.map2(List.drop_last(pts, 1), List.drop_first(pts, 1), |a, b| { x0: a.x, y0: a.y, x1: b.x, y1: b.y })
-				{ boxes: List.concat(Chrome.boxes(model, measure), List.map(s.points, |q| dot_box(q.at))), segs: List.concat(segs(s.now), segs(s.before)) }
+				{ boxes: List.join([Chrome.boxes(model, measure), List.map(s.points, |q| dot_box(q.at)), level_box(s)]), segs: List.concat(segs(s.now), segs(s.before)) }
 			}
 
 			Err(_) => { boxes: [], segs: [] }
+		}
+
+	# the threshold's dashed level across the plot, as thick as it is drawn;
+	# none without a threshold
+	level_box : Story -> List(Labels.Rect)
+	level_box = |s|
+		match s.thr {
+			Ok(t) => [{ x: s.plot.x, y: t.y - Theme.line_w / 2.0, w: s.plot.w, h: Theme.line_w }]
+			Err(_) => []
 		}
 
 	dot_box : Chart.Pt -> Labels.Rect
@@ -1429,7 +1441,16 @@ Curve :: [].{
 		newest = List.fold(s.points, 0.0, |a, q| F32.max(a, q.at.x))
 		first_newest = List.find_first_index(s.points, |q| q.at.x >= newest) ?? 0
 		edge_spot = |q, i| if (q.at.x >= newest and i == first_newest) [{ x: s.plot.x + s.plot.w, y: q.at.y - Marks.dot_r(Mid) - Theme.label_gap - Theme.value_size, align: Right }] else []
-		points = List.map_with_index(s.points, |q, i| Scene.free(measure, Chart.value_item(q.text), List.concat(edge_spot(q, i), Chart.value_spots(q.at)), 2, value_room))
+		# a value whose spots above and below its dot meet the threshold's
+		# level or a value beside it stands beside its dot instead
+		beside = |q| {
+			r = Marks.dot_r(Mid) + Theme.label_gap
+			[{ x: q.at.x + r, y: q.at.y - Theme.value_size / 2.0, align: Left }, { x: q.at.x - r, y: q.at.y - Theme.value_size / 2.0, align: Right }]
+		}
+		# the values are placed from the longest duration back, since a point
+		# near the plot's right edge has the fewest spots inside it
+		last = List.len(s.points)
+		points = List.map_with_index(s.points, |q, i| Scene.free(measure, Chart.value_item(q.text), List.join([edge_spot(q, i), Chart.value_spots(q.at), beside(q)]), 2 + last - i, value_room))
 		c = s.cols
 		side = s.side
 		title = [fix(Scene.prose(col_head(curve, units, "your bests"), 15.0, Theme.ink), side.x + inset, side.y + 14.0, Left, side)]

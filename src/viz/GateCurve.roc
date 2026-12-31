@@ -11,6 +11,7 @@ import Curve
 import Db
 import Theme
 import GateKit
+import Labels
 import StateCurve
 import Ui
 
@@ -279,6 +280,31 @@ expect {
 			},
 		)
 	ok(GateKit.measure, models) and ok(GateKit.builtin_measure, List.map(models, |f| { ..f, model: GateKit.builtin_model(f.model) }))
+}
+
+# On the power view, in both faces at every size, beside the coach panel
+# included: no point's value stands on the threshold's dashed level.
+expect {
+	models = List.keep_if(List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models]), |f| Curve.has_records(f.model))
+	on_level = |measure, f| {
+		s = Curve.story(f.model, measure)
+		values = List.map(s.points, |q| q.text)
+		placed = Curve.scene(f.model, measure)
+		List.keep_oks(placed, |p| if (List.contains(values, p.item.text) and List.any(Curve.level_box(s), |b| Labels.intersects(p.box, b))) Ok("${f.name}: '${p.item.text}' stands on the threshold's level") else Err(Clear))
+	}
+	List.join(List.map(models, |f| on_level(GateKit.measure, f))) == [] and List.join(List.map(models, |f| on_level(GateKit.builtin_measure, { ..f, model: GateKit.builtin_model(f.model) }))) == []
+}
+
+# Every point's value stands by its dot on the default window, on a larger
+# one and beside the coach panel at its opening split. A narrower view may
+# leave one out where no spot by its dot is free (Labels.place).
+expect {
+	models = List.keep_if(GateCurve.curve_models, |f| Curve.has_records(f.model) and List.any(["500x566", "980x600", "1470x900"], |z| Str.ends_with(f.name, z)))
+	missing = |f| {
+		texts = List.map(Curve.scene(f.model, GateKit.measure), |p| p.item.text)
+		List.keep_if((Curve.story(f.model, GateKit.measure)).points, |q| !(List.contains(texts, q.text)))
+	}
+	!(List.is_empty(models)) and List.all(models, |f| List.is_empty(missing(f)))
 }
 
 # A curve asked for but not loaded yet (a chip clicked, 1/2/3 pressed or a
