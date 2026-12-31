@@ -245,7 +245,8 @@ Wrap :: [].{
 	# whether a word continues the phrase before it: a date (a day of the
 	# month after a weekday, a month after a day, a year after a month), or a
 	# number's unit (a unit word or a slash after a number, a word after a
-	# slash that follows one)
+	# slash that follows one), or a word that opens with a stop or a closing
+	# bracket, which never starts a line
 	joins : Str, Str -> Bool
 	joins = |p, w| {
 		last = (List.last(Str.split_on(p, " "))) ?? ""
@@ -260,7 +261,8 @@ Wrap :: [].{
 		before = if (List.len(ps) >= 2) ((List.get(ps, List.len(ps) - 2)) ?? "") else ""
 		unit = number(last) and (List.contains(unit_words, Str.drop_suffix(Str.drop_suffix(Str.drop_suffix(bare, "."), ";"), ":")) or Str.starts_with(w, "/"))
 		after_slash = last == "/" and number(before)
-		(weekday and is_day(bare)) or (is_day(last) and month) or (last_month and is_year(bare)) or unit or after_slash
+		stop = List.any([",", ";", ":", ")"], |c| Str.starts_with(w, c)) and p != ""
+		(weekday and is_day(bare)) or (is_day(last) and month) or (last_month and is_year(bare)) or unit or after_slash or stop
 	}
 
 	# the words a number keeps beside it
@@ -321,3 +323,8 @@ expect {
 
 # a load stays with its number, as a plan's row writes it
 expect List.contains(Wrap.phrases("Ride - 45 min, 60 load"), "60 load") and List.contains(Wrap.phrases("Ride - 45 min, 60 load"), "45 min,")
+
+# a word that opens with a stop or a closing bracket stays on the line of
+# the word before it, so no line starts with one
+expect Wrap.phrases("your age of 40 , = 180 bpm ; zone 4 ) next") == ["your", "age", "of", "40 ,", "=", "180 bpm ;", "zone", "4 )", "next"]
+expect Wrap.phrases(", first") == [",", "first"]
