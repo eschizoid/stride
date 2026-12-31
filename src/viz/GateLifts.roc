@@ -366,7 +366,13 @@ GateLifts :: [].{
 # athlete who does not; all at every size, in both faces
 expect GateKit.failures(|m| GateKit.judge(Strength.owned(m, GateKit.measure), Strength.marks(m, GateKit.measure)), GateLifts.lifts_models) == []
 expect {
-	fails = GateKit.failures(|m| GateKit.judge(Strength.owned(m, GateKit.builtin_measure), Strength.marks(m, GateKit.builtin_measure)), GateLifts.lifts_models)
+	# the page laid out in the face it is measured in, as the window lays it
+	# out in its own
+	in_face = |m0| {
+		m = { ..m0, font: GateKit.builtin_font }
+		GateKit.judge(Strength.owned(m, GateKit.builtin_measure), Strength.marks(m, GateKit.builtin_measure))
+	}
+	fails = GateKit.failures(in_face, GateLifts.lifts_models)
 	dbg List.take_first(fails, 12)
 	fails == []
 }
@@ -881,22 +887,26 @@ expect {
 # A heading never ends the list's visible part: wherever rows lie below the
 # fold, the last row shown is a lift or a pick, at every size the gate
 # checks.
-expect List.all(
-	List.keep_if(GateLifts.lifts_models, |f| !(Strength.bare(f.model)) and !(f.model.lifts.find.on)),
-	|f| {
-		v = LiftList.view(f.model, GateKit.measure, (LiftFacts.page(f.model)).list)
-		last_is_row = match List.last(v.shown) {
-			Ok(s) =>
-				match s.item.kind {
-					Row(_) => Bool.True
-					Pick(_) => Bool.True
-					_ => Bool.False
-				}
-			Err(_) => Bool.True
-		}
-		v.off + v.n_shown >= v.total or last_is_row
-	},
-)
+expect {
+	bad = List.keep_if(
+		List.keep_if(GateLifts.lifts_models, |f| !(Strength.bare(f.model)) and !(f.model.lifts.find.on)),
+		|f| {
+			v = LiftList.view(f.model, GateKit.measure, (LiftFacts.page(f.model)).list)
+			last_is_row = match List.last(v.shown) {
+				Ok(s) =>
+					match s.item.kind {
+						Row(_) => Bool.True
+						Pick(_) => Bool.True
+						_ => Bool.False
+					}
+				Err(_) => Bool.True
+			}
+			!(v.off + v.n_shown >= v.total or last_is_row)
+		},
+	)
+	dbg List.take_first(List.map(bad, |f| f.name), 8)
+	List.is_empty(bad)
+}
 
 # A lift whose exercise lists six muscles, as Barbell Squat does, holds
 # them all on the default window: two columns of three rows, and no line
