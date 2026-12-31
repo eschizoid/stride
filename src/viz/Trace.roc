@@ -882,10 +882,10 @@ Trace :: [].{
 	# last of them names.
 	name_layout : Ui.Model, Scene.Measure, Geom, U64 -> { names : List(SetName), rows : U64 }
 	name_layout = |model, measure, g, most| {
-		marks = set_marks(model, g)
+		sets = set_marks(model, g)
 		tries = List.keep_if([{ short: Bool.False, rows: 1 }, { short: Bool.True, rows: 1 }, { short: Bool.False, rows: 2 }, { short: Bool.True, rows: 2 }], |t| t.rows <= U64.max(1, most))
-		laid = List.map(tries, |t| lay_names(measure, marks, t.short, t.rows, g.left, g.left + g.pw))
-		names = (List.find_first(laid, |ns| List.len(ns) == List.len(marks))) ?? ((List.last(laid)) ?? [])
+		laid = List.map(tries, |t| lay_names(measure, sets, t.short, t.rows, g.left, g.left + g.pw))
+		names = (List.find_first(laid, |ns| List.len(ns) == List.len(sets))) ?? ((List.last(laid)) ?? [])
 		{ names, rows: List.fold(names, 1, |a, n| U64.max(a, n.row + 1)) }
 	}
 
@@ -894,17 +894,17 @@ Trace :: [].{
 	# name_gap clear of the name before it there; a name with no such row
 	# is left out.
 	lay_names : Scene.Measure, List(SetMark), Bool, U64, F32, F32 -> List(SetName)
-	lay_names = |measure, marks, short, rows, lo, hi|
+	lay_names = |measure, sets, short, rows, lo, hi|
 		(
 			List.fold(
-				marks,
+				sets,
 				{ out: [], ends: List.repeat(lo - name_gap, rows) },
 				|st, m| {
 					t = if (short) short_name(m.name) else m.name
 					w = measure(t, Theme.tick_size, Data)
 					x0 = F32.max(lo, F32.min(hi - w, (m.x0 + m.x1) / 2.0 - w / 2.0))
 					match List.find_first_index(st.ends, |e| x0 >= e + name_gap) {
-						Ok(k) if w <= hi - lo => { out: List.append(st.out, { name: t, x: x0 + w / 2.0, w, row: k, x0: m.x0, x1: m.x1 }), ends: List.set(st.ends, k, x0 + w) }
+						Ok(k) if w <= hi - lo => { out: List.append(st.out, { name: t, x: x0 + w / 2.0, w, row: k, x0: m.x0, x1: m.x1 }), ends: List.set(st.ends, k, x0 + w) ?? st.ends }
 						_ => st
 					}
 				},

@@ -1441,7 +1441,13 @@ Curve :: [].{
 		newest = List.fold(s.points, 0.0, |a, q| F32.max(a, q.at.x))
 		first_newest = List.find_first_index(s.points, |q| q.at.x >= newest) ?? 0
 		edge_spot = |q, i| if (q.at.x >= newest and i == first_newest) [{ x: s.plot.x + s.plot.w, y: q.at.y - Marks.dot_r(Mid) - Theme.label_gap - Theme.value_size, align: Right }] else []
-		points = List.map_with_index(s.points, |q, i| Scene.free(measure, Chart.value_item(q.text), List.concat(edge_spot(q, i), Chart.value_spots(q.at)), 2, value_room))
+		# a value whose spots above and below its dot meet the threshold's
+		# level or a value beside it stands beside its dot instead
+		beside = |q| {
+			r = Marks.dot_r(Mid) + Theme.label_gap
+			[{ x: q.at.x + r, y: q.at.y - Theme.value_size / 2.0, align: Left }, { x: q.at.x - r, y: q.at.y - Theme.value_size / 2.0, align: Right }]
+		}
+		points = List.map_with_index(s.points, |q, i| Scene.free(measure, Chart.value_item(q.text), List.join([edge_spot(q, i), Chart.value_spots(q.at), beside(q)]), 2, value_room))
 		c = s.cols
 		side = s.side
 		title = [fix(Scene.prose(col_head(curve, units, "your bests"), 15.0, Theme.ink), side.x + inset, side.y + 14.0, Left, side)]

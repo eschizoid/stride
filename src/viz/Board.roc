@@ -1092,7 +1092,7 @@ Board :: [].{
 	lines_in = |b, note| ((List.first(List.keep_if(b.notes, |e| e.note == note))).map_ok(|e| e.lines)) ?? []
 
 	more_notes : U64 -> Str
-	more_notes = |n| if (n == 1) "1 more note - make the window taller" else "${U64.to_str(n)} more notes - make the window taller"
+	more_notes = Chrome.more_notes
 
 	key_rows : Ui.Model -> U64
 	key_rows = |model| (notes_band(model)).rows

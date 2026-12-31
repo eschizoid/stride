@@ -1363,15 +1363,41 @@ Career :: [].{
 
 	# A note in at most `room` lines of `cols`: whole when it fits; else
 	# without its last clauses, each after a "; ", as many as it takes, so a
-	# command the engine names is said whole or not at all; and only when its
-	# first clause alone outruns the room, cut with three dots (Wrap.fit).
+	# command the engine names is said whole or not at all; and when its
+	# first clause alone outruns the room, a shorter whole form of that
+	# clause (shorter_forms). No form ends in three dots.
 	note_fit : Str, U64, U64 -> List(Str)
 	note_fit = |text, cols, room| {
 		clauses = Str.split_on(text, "; ")
 		keep = clauses_fit(clauses, List.len(clauses), cols, room)
-		if (keep == 0) Wrap.fit(text, cols, room) else Wrap.wrap(Str.join_with(List.take_first(clauses, keep), "; "), cols)
+		if (keep == 0) shorter_fit((List.first(clauses)) ?? text, cols, room) else Wrap.wrap(Str.join_with(List.take_first(clauses, keep), "; "), cols)
 	}
 
+	# the first of a clause's shorter forms that fits the room, wrapped; the
+	# shortest, wrapped whole, where none does
+	shorter_fit : Str, U64, U64 -> List(Str)
+	shorter_fit = |clause, cols, room| {
+		forms = shorter_forms(clause)
+		match List.find_first(forms, |f| List.len(Wrap.wrap(f, cols)) <= room) {
+			Ok(f) => Wrap.wrap(f, cols)
+			Err(_) => Wrap.wrap((List.last(forms)) ?? clause, cols)
+		}
+	}
+
+	# A clause's whole forms, longest first: itself; with the way a CSS is
+	# set said short (css_short); that up to its first " - ", what the
+	# panel lacks without what sets it; and that up to its first ": ".
+	shorter_forms : Str -> List(Str)
+	shorter_forms = |clause| {
+		short = Str.join_with(Str.split_on(clause, Sports.css_how), css_short)
+		head = (List.first(Str.split_on(short, " - "))) ?? short
+		bare = (List.first(Str.split_on(head, ": "))) ?? head
+		List.fold([clause, short, head, bare], [], |acc, f| if (List.contains(acc, f)) acc else List.append(acc, f))
+	}
+
+	# how a swimmer sets a threshold pace, in the fewest words
+	css_short : Str
+	css_short = "a CSS test sets one"
 	# the most of a note's first clauses, up to `n`, whose lines fit the room
 	clauses_fit : List(Str), U64, U64, U64 -> U64
 	clauses_fit = |clauses, n, cols, room|
@@ -2928,16 +2954,21 @@ expect {
 		and Career.strip_note(Metric, { fam: "Ride", kind: "power", rows: [mo("2025-05", 770), mo("2025-06", 0)] }, why) == "measured once: 77 W in May 2025 - a threshold needs a power meter on two hard 20-minute efforts"
 }
 
-# a threshold note longer than its panel drops its last clauses whole, so
-# the command it names is never cut, and is cut with three dots only when
-# its first clause alone outruns the panel
+# A threshold note longer than its panel drops its last clauses whole, so
+# the command it names is never cut; a first clause too long for the panel
+# gives way to a shorter whole form, the swim's way to a CSS in its short
+# words first; no form ends in three dots.
 expect {
 	why = "no swimming session in 60 days holds a 400 m effort between rests that ended above zone 3; a marked css test sets one: stride mark <id> css; until one is set, a session scores from its heart rate or a rating: stride rate <id> <1-10>"
 	fit = Career.note_fit("not set - ${why}", 60, 3)
 	all = Str.join_with(fit, " ")
+	swim = Career.note_fit("not measured yet - ${Sports.css_how}", 40, 2)
 	List.len(fit) <= 3 and Str.contains(all, "stride mark <id> css") and !(Str.contains(all, "...")) and !(Str.contains(all, "stride rate"))
 		and Career.note_fit("short; note", 60, 3) == ["short; note"]
-		and Str.ends_with(Str.join_with(Career.note_fit("one clause far too long to fit two narrow lines at all", 12, 2), " "), "...")
+		and swim == ["not measured yet - a CSS test sets one"]
+		and Career.note_fit("not measured yet - ${Sports.css_how}", 20, 1) == ["not measured yet"]
+		and !(Str.contains(Str.join_with(Career.note_fit("one clause far too long to fit two narrow lines at all", 12, 2), " "), "..."))
+		and Str.join_with(Career.note_fit("one clause far too long to fit two narrow lines at all", 12, 2), " ") == "one clause far too long to fit two narrow lines at all"
 }
 
 # A threshold note too long for its panel keeps what sets the threshold

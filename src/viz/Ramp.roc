@@ -447,7 +447,11 @@ Ramp :: [].{
 	note_text = |model| note_joined(model)
 
 	note_joined : Ui.Model -> Str
-	note_joined = |model| Str.join_with(List.keep_if([if (few_on_title(model)) "" else few_note(model), unscored_note(model), filled_text(model), estimated_text(model), seed_text(model)], |t| t != ""), " - ")
+	note_joined = |model| Str.join_with(note_parts(model), " - ")
+
+	# the notes in their order, each one that has something to say
+	note_parts : Ui.Model -> List(Str)
+	note_parts = |model| List.keep_if([if (few_on_title(model)) "" else few_note(model), unscored_note(model), filled_text(model), estimated_text(model), seed_text(model)], |t| t != "")
 
 	# Where the chart shows the last few weeks (Weeks.ramp_shown) it says
 	# so: on the title row, in the title's place, where the title gives way
@@ -462,15 +466,22 @@ Ramp :: [].{
 	# where the filled note sits: the note row under the key, from the
 	# card's inner left edge; the key row's right belongs to the week in
 	# focus (focus_texts)
-	# The note row's lines: the note wrapped between words to the card's
+	# The note row's lines: the notes wrapped between words to the card's
 	# room at an advance per character no data face exceeds (note_advance),
-	# so the plot's top (plot) and the drawing count the same lines, two at
-	# most, the second note_pitch under the first; never cut with three dots.
+	# so the plot's top (plot) and the drawing count the same lines, the
+	# second note_pitch under the first. Two lines hold the most notes that
+	# fit them whole, " - " between them; the notes past those drop whole,
+	# from the end, into a count of them (Chrome.more_notes); the first note
+	# never drops, it wraps. Never cut with three dots.
 	note_lines : Ui.Model, Scene.Measure -> List(Str)
 	note_lines = |model, _measure| {
 		room = (span(model.win.w)).right - (Theme.edge_l + Theme.card_pad)
 		wide = |t, size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * size * note_advance
-		if (Str.is_empty(note_joined(model))) [] else List.take_first(Wrap.to_room(wide, note_joined(model), 10.0, Data, room), 2)
+		parts = note_parts(model)
+		n = List.len(parts)
+		lines_of = |k| Wrap.to_room(wide, Str.join_with(List.concat(List.take_first(parts, k), if (k < n) [Chrome.more_notes(n - k)] else []), " - "), 10.0, Data, room)
+		kept = List.find_first(List.map(List.map_with_index(List.repeat({}, n), |_u, i| n - i), lines_of), |ls| List.len(ls) <= 2)
+		if (n == 0) [] else kept ?? lines_of(1)
 	}
 
 	# the note's advance per character, in points per point of size
