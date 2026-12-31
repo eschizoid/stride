@@ -110,9 +110,20 @@ Board :: [].{
 		if (i < 3) { x: Theme.edge_l + U64.to_f32(i) * (kw + tile_gap), w: kw, row: 0 } else { x: Theme.edge_l + 3.0 * (kw + tile_gap), w: content_w(model.win.w) - 3.0 * (kw + tile_gap), row: 0 }
 	}
 
-	# the compact event card's name lines under its days
+	# the compact event card's name lines under its days: the name wrapped,
+	# whole on up to ev_lines_most lines; a longer one reads "to your event"
+	# (or "your event" on its day), the full name staying on the Full card
+	# and the plot's event marker
+	ev_lines_most : U64
+	ev_lines_most = 3
+
 	ev_compact_lines : Ui.Model -> List(Str)
-	ev_compact_lines = |model| Wrap.to_room(Scene.measure_of(model), model.board.ev_short.name, cap_size, Prose, (compact_span(model, 3)).w - 2.0 * c_pad)
+	ev_compact_lines = |model| {
+		wrap = |t| Wrap.to_room(Scene.measure_of(model), t, cap_size, Prose, (compact_span(model, 3)).w - 2.0 * c_pad)
+		name = model.board.ev_short.name
+		lines = wrap(name)
+		if (List.len(lines) <= ev_lines_most) lines else wrap(if (Str.starts_with(name, "to ")) "to your event" else "your event")
+	}
 
 	# The compact event card's two parts: with an event ahead its days and
 	# "to" its name, on its day "today" and its name; with none, a recent
@@ -927,7 +938,14 @@ Board :: [].{
 	Band : { notes : List({ note : KeyNote, lines : List(Str) }), dropped : U64, rows : U64 }
 
 	notes_band : Ui.Model -> Band
-	notes_band = |model| {
+	notes_band = |model|
+		match model.board.laid {
+			Laid(l) => l.band
+			Unlaid => notes_band_of(model)
+		}
+
+	notes_band_of : Ui.Model -> Band
+	notes_band_of = |model| {
 		full = List.keep_if(List.map(key_notes, |n| { note: n, lines: key_lines(model, n) }), |e| !(List.is_empty(e.lines)))
 		total = List.fold(full, 0, |a, e| a + List.len(e.lines))
 		# on a window that keeps its charts but is not Full, every note past
@@ -960,7 +978,14 @@ Board :: [].{
 
 	# whether the tiles of a view narrower than Full stand in one row
 	compact : Ui.Model -> Bool
-	compact = |model| narrow(model.win.w) and !(List.is_empty(model.data)) and plot_h_for(model, (notes_band(model)).rows, Bool.False) < plot_least
+	compact = |model|
+		match model.board.laid {
+			Laid(l) => l.compact
+			Unlaid => compact_of(model)
+		}
+
+	compact_of : Ui.Model -> Bool
+	compact_of = |model| narrow(model.win.w) and !(List.is_empty(model.data)) and plot_h_for(model, (notes_band(model)).rows, Bool.False) < plot_least
 
 	# a note's lines in a band as drawn
 	lines_in : Band, KeyNote -> List(Str)
@@ -1351,7 +1376,10 @@ Board :: [].{
 
 	# the view's text and the chrome's, as the gate judges them
 	owned : Ui.Model, Scene.Measure -> List(Labels.Owned)
-	owned = |model, measure| List.concat(Scene.owned(Chrome.placed(model, measure)), Scene.owned(scene(model, measure)))
+	owned = |model0, measure| {
+		model = laid(model0)
+		List.concat(Scene.owned(Chrome.placed(model, measure)), Scene.owned(scene(model, measure)))
+	}
 
 	prio_end : U64
 	prio_end = 1
@@ -1561,7 +1589,8 @@ Board :: [].{
 	# the shapes no text may cover but its own: the pills, the chips, the
 	# tiles, the chart's card and every load bar
 	marks : Ui.Model -> List(Labels.Mark)
-	marks = |model| {
+	marks = |model0| {
+		model = laid(model0)
 		shapes = List.join([
 			Chrome.marks(model),
 			Segmented.marks(range_of(model)),
@@ -1571,8 +1600,21 @@ Board :: [].{
 		if (plot_drawn(model)) List.concat(shapes, List.map(bars(geom(model)), |b| { key: if (b.planned) "the planned load bar on ${b.day}" else "the load bar on ${b.day}", box: b.box })) else shapes
 	}
 
+	# The band and the tiles' row laid out once for a frame: the model with
+	# them held (StateBoard's laid), which every helper reads in place of
+	# laying them out again. A model the window keeps never holds them, so
+	# each frame lays out its own.
+	laid : Ui.Model -> Ui.Model
+	laid = |model| {
+		bare = { ..model, board: { ..model.board, laid: Unlaid } }
+		band = notes_band_of(bare)
+		with_band = { ..bare, board: { ..bare.board, laid: Laid({ band, compact: Bool.False }) } }
+		{ ..bare, board: { ..bare.board, laid: Laid({ band, compact: compact_of(with_band) }) } }
+	}
+
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
-	draw! = |model, frame| {
+	draw! = |model0, frame| {
+		model = laid(model0)
 		measure = Scene.measure_of(model)
 		placed = scene(model, measure)
 		Marks.draw!(frame, board_shapes(model))
