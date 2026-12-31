@@ -244,5 +244,20 @@ if [ "$want" != "$imported" ] || [ "$want_names" != "$listed" ]; then
   fail=1
 fi
 
+# ── the window builds without its gates ──
+# roc evaluates the constants of every module a build reaches, and the gates'
+# are every page of every fixture athlete, size and face, which take
+# gigabytes. Only the gates' own modules and Shapes, which holds fixtures too,
+# import them; their root for the test runner is GateAll (tools/roc-viz.sh).
+for f in src/viz/*.roc; do
+  m=$(basename "$f" .roc)
+  case "$m" in Gate|Gate[A-Z]*|Shapes) continue ;; esac
+  found=$(grep -E '^import (Gate([A-Z][A-Za-z]*)?|Shapes)( |$)' "$f" | sed 's/^import //' | tr '\n' ' ' || true)
+  if [ -n "$found" ]; then
+    echo "layer-check: viz/${m} imports ${found% }, and only the gates' own modules may, so the window builds without the fixtures; put the expect that reads them in a Gate<View> module" >&2
+    fail=1
+  fi
+done
+
 [ "$fail" = 0 ] && echo "layer-check: every import points down; viz stays behind the database; net names no platform; map stays beneath the map view; the coach is reached through the panel; Gate reads every window module"
 exit "$fail"

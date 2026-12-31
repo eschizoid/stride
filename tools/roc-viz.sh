@@ -3,9 +3,12 @@
 # code, and roc exits 2 when a run has warnings and no errors, so a warning
 # anywhere in the build, the platform's source included, fails it.
 #
-# A `test` run is `roc test --verbose`, held to three things:
-# - roc exits 0, prints no failure line, and its `All (N) tests passed` summary
-#   counts exactly the `PASS:` lines it listed;
+# A `test` run is `roc test --verbose` from two roots: the entry it is given,
+# src/viz/main.roc, and the gates', src/viz/GateAll.roc, which the entry does
+# not import, so the window builds without the fixtures. The two are held to
+# three things:
+# - in each, roc exits 0, prints no failure line, and its `All (N) tests
+#   passed` summary counts exactly the `PASS:` lines it listed;
 # - every expect the window's source declares, in src/viz, src/map and every
 #   path dependency src/viz/main.roc imports, is one the runner listed passing
 #   (tools/expects-ran.sh viz, whose header says what it reads);
@@ -32,26 +35,32 @@ esac
 shift
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-rc=0
-"${ROC:-roc}" test --verbose "$@" > "$tmp/out" 2>&1 || rc=$?
-# the per-test lines are the gate's input, not reading for a person
-grep -v '^PASS: ' "$tmp/out" || true
-
 fail=0
-if [ "$rc" != 0 ]; then
-  echo "roc-viz: roc test exited $rc; the cause is in the output above." >&2
-  fail=1
-fi
-if grep -q '^FAIL\|✗' "$tmp/out"; then
-  echo "roc-viz: the runner reported a failing test." >&2
-  fail=1
-fi
-listed=$(grep -c '^PASS: ' "$tmp/out" || true)
-summary=$(sed -n 's/^All (\([0-9]*\)) tests passed.*/\1/p' "$tmp/out" | head -1)
-if [ "${summary:-}" != "$listed" ]; then
-  echo "roc-viz: the summary says '${summary:-absent}' tests passed and the runner listed $listed." >&2
-  fail=1
-fi
+: > "$tmp/out"
+# one root's run, its output added to the log the gates below read
+from_root() {
+  rc=0
+  "${ROC:-roc}" test --verbose "$@" > "$tmp/run" 2>&1 || rc=$?
+  cat "$tmp/run" >> "$tmp/out"
+  # the per-test lines are the gate's input, not reading for a person
+  grep -v '^PASS: ' "$tmp/run" || true
+  if [ "$rc" != 0 ]; then
+    echo "roc-viz: roc test exited $rc; the cause is in the output above." >&2
+    fail=1
+  fi
+  if grep -q '^FAIL\|✗' "$tmp/run"; then
+    echo "roc-viz: the runner reported a failing test." >&2
+    fail=1
+  fi
+  listed=$(grep -c '^PASS: ' "$tmp/run" || true)
+  summary=$(sed -n 's/^All (\([0-9]*\)) tests passed.*/\1/p' "$tmp/run" | head -1)
+  if [ "${summary:-}" != "$listed" ]; then
+    echo "roc-viz: the summary says '${summary:-absent}' tests passed and the runner listed $listed." >&2
+    fail=1
+  fi
+}
+from_root "$@"
+from_root --main=src/viz/main.roc src/viz/GateAll.roc
 sh tools/expects-ran.sh viz "$tmp/out" || fail=1
 sh tools/test-baseline.sh viz || fail=1
 [ "$fail" = 0 ] || exit 1
