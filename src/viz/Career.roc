@@ -2299,19 +2299,23 @@ Career :: [].{
 				[Scene.kept(measure, Scene.data(ft, 11.0, ink_faint), spots, prio_note, card)]
 			}
 		# a seeded start's label (seed_text) belongs to the fitness chart,
-		# placed after the filled note: under the chart, right-aligned to its
-		# right end, else at the fitness title row's right end, else after
-		# the fitness title, the first clear of the line's dots and the
-		# filled note, cut to the room after the title. With no spot clear it
-		# yields.
+		# placed after the filled note, whole on one line: under the chart,
+		# right-aligned to its right end, else at the fitness title row's
+		# right end, else after the fitness title, the first clear of the
+		# line's dots and the filled note among the spots whose room holds it
+		# whole. With no such spot clear it yields whole, never cut; the form
+		# board and the weeks tab's load mode say the same start.
 		seeded =
 			if work or seed_text(model, g.cur) == "" {
 				[]
 			} else {
+				st = seed_text(model, g.cur)
+				st_w = measure(st, 11.0, Data)
 				title_end = g.plot_l + measure(fit_title, 13.0, Prose) + 16.0
-				st = cut_to(measure, seed_text(model, g.cur), 11.0, g.plot_l + g.plot_w - title_end)
-				spots = [{ x: g.plot_l + g.plot_w, y: g.line_bot - 1.0, align: Right }, { x: g.plot_l + g.plot_w, y: g.titles.fit + 2.0, align: Right }, { x: title_end, y: g.titles.fit + 2.0, align: Left }]
-				[Scene.free(measure, Scene.data(st, 11.0, ink_faint), spots, prio_year, card)]
+				wide = if (st_w <= g.plot_w) [{ x: g.plot_l + g.plot_w, y: g.line_bot - 1.0, align: Right }, { x: g.plot_l + g.plot_w, y: g.titles.fit + 2.0, align: Right }] else []
+				after = if (st_w <= g.plot_l + g.plot_w - title_end) [{ x: title_end, y: g.titles.fit + 2.0, align: Left }] else []
+				spots = List.concat(wide, after)
+				if (List.is_empty(spots)) [] else [Scene.free(measure, Scene.data(st, 11.0, ink_faint), spots, prio_year, card)]
 			}
 		# a threshold panel with too few months says what it has instead, in
 		# the lines its panel holds (note_fit); the room is counted with a

@@ -1611,8 +1611,9 @@ Map :: [].{
 	# the card's box and its lines as fixed text inside it: beside the
 	# clicked point, 14 pixels right of it, or left of it when the right
 	# would leave the map, centred on it vertically, and held inside the map
-	# on both axes; a clicked point panned off the map anchors the card at
-	# the map's edge, so the card stays up beside the nearest part of the map
+	# on both axes and above the key's chip; a clicked point panned off the
+	# map anchors the card at the map's edge, so the card stays up beside the
+	# nearest part of the map
 	card : Ui.Model, Scene.Measure -> Try({ box : Labels.Rect, lines : List(Labels.Label(Scene.Item)) }, [NoCard])
 	card = |model, measure|
 		match (picked(model), model.map.card) {
@@ -1624,7 +1625,11 @@ Map :: [].{
 				a = Geo.to_screen(cam(model), r, o.at)
 				right = a.x + 14.0
 				left = F32.max(r.x, F32.min(if (right + w <= r.x + r.w) right else a.x - 14.0 - w, r.x + r.w - w))
-				top = F32.max(r.y, F32.min(a.y - h / 2.0, r.y + r.h - h))
+				floor = match key_chip(model, measure) {
+					Ok(k) => k.box.y - chip_pad
+					Err(_) => r.y + r.h
+				}
+				top = F32.max(r.y, F32.min(a.y - h / 2.0, floor - h))
 				box = { x: left, y: top, w, h }
 				tone = |t|
 					match t {
