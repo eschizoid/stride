@@ -19,11 +19,12 @@ building, and lets an AI coach such as Claude Code or Codex plan your next weeks
 power meter, a heart rate strap or hard sessions for it to be useful, and when a number is missing it tells you why.
 
 <p align="center">
-  <img src="docs/img/tour.gif" alt="The Stride app on a beginner's training, one view after another: fitness, fatigue and form with the plan projected ahead, the health page, a run with walk breaks, the week's plan with its weather, the share of each run spent running month by month, and a world map of the places trained in" />
+  <img src="docs/img/map-play.gif" alt="The map tab replaying every ride at once over Chicago and its suburbs: each dot is a ride moving along its route, which takes its colour from slower to faster behind it" />
 </p>
 
-The pictures on this page show made-up athletes. Most show a beginner, five months into easy runs with walk breaks, easy
-rides at home and some lifting. [Install](#install) takes two lines.
+The pictures on this page show one athlete's real training, a cyclist who also rows, lifts and has started to run. Where
+a picture shows a beginner, five months into easy runs with walk breaks, that athlete is made up. [Install](#install)
+takes two lines.
 
 ## Install
 
@@ -53,13 +54,17 @@ page.
 
 ## What you see
 
+<p align="center">
+  <img src="docs/img/tour.gif" alt="The Stride app, one view after another: fitness, fatigue and form, the week's plan, easy and hard time by week, a ride with its hard blocks, the best power at each duration, a lift on a 3D body, the career view and the map of rides" />
+</p>
+
 ### Where you stand
 
 The first view shows your fitness, fatigue and form. Fitness is your training load averaged over six weeks, fatigue is
 the same over one week, and form is how fresh you are after today's training. The dashed lines show where your written
 plan takes all three. When you add an event, its card shows the fitness and form the plan gives you on the day.
 
-![The form board for a beginner: fitness 15.8, fatigue 16.3 and form -0.5 over 90 days, dashed lines projecting two weeks of planned sessions, and a card for a 5 km event in 43 days with the fitness and form projected for its day](docs/img/form-board.png)
+![The form board: fitness, fatigue and form over 90 days with each day's load under them, and a card for a 100 mile ride in June with the fitness and form projected for its day](docs/img/form-board.png)
 
 ### What your training is building, and why a number is missing
 
@@ -76,16 +81,16 @@ The trace view draws one session as pace or power, with heart rate on its own ax
 with walk breaks shows how much of it you ran and your longest stretch without a walk. The career view shows that share
 session by session, beside each sport's hours for every month since your first session.
 
-| A run with walk breaks                                                                                                                                                                                              | The share of each run spent running                                                                                                                                                                               |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| ![A 40-minute run with three shaded running blocks and walk breaks between them, pace and heart rate drawn together, headed 60% running with a longest continuous run of 8 minutes](docs/img/session-trace-run.png) | ![The career view for running: the share of each session spent running climbs from about 30% to about 80% over five months, and the longest continuous run from a few minutes to 35 minutes](docs/img/career.png) |
+| A run with walk breaks                                                                                                                                                                                               | The share of each run spent running                                                                                                                                                                               |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ![A 40-minute run with three shaded running blocks and walk breaks between them, pace and heart rate drawn together, headed 67% running with a longest continuous run of 10 minutes](docs/img/session-trace-run.png) | ![The career view for running: the share of each session spent running climbs from about 30% to about 80% over five months, and the longest continuous run from a few minutes to 35 minutes](docs/img/career.png) |
 
 ### Your plan and the days ahead
 
 The plan view shows the week and the days ahead, each day with its weather forecast. A finished session shows its target
 beside what you did. The plan comes from your coach, or from you with `stride plan add`.
 
-![The plan view: today is a rest day with its forecast, three sessions this week are done with each target beside what was recorded, and the coming days list an easy run with the weather for each day](docs/img/plan.png)
+![The plan view for a beginner: today is a rest day with its forecast, two of the week's six sessions are done, and the coming days list an easy run, a ride and a longer run with the weather for each](docs/img/plan.png)
 
 ### Easy and hard, week by week
 
@@ -94,31 +99,30 @@ The lifts view takes one lift at a time, from the sets in your Strava strength l
 heaviest weight a day, its estimated one-rep max and how that has moved over twelve weeks, and, for a lift Stride knows,
 its movement on a 3D body with the muscles it works and the mistakes to watch for.
 
-| Easy, moderate and hard time                                                                                                                                                                             | Lifts                                                                                                                                                                                                                                                                               |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| ![Twelve weeks of training time as stacked bars of easy and moderate time against a dashed line at 80% easy, with each week's hours and easy share under it and no hard time at all](docs/img/zones.png) | ![The lifts view for a beginner: the goblet squat on a 3D body with its working muscles in green and three mistakes to watch for, its heaviest weight from 8 kg to 18 kg and its one-rep max rising from 17 to 24 kg in twelve weeks, beside the list of lifts](docs/img/lifts.png) |
+| Easy, moderate and hard time                                                                                                                                                           | Lifts                                                                                                                                                                                                                                          |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ![Twelve weeks of training time as stacked bars of easy, moderate and hard time against a dashed line at 80% easy, with each week's hours and easy share under it](docs/img/zones.png) | ![The lifts view in motion: a kettlebell gorilla row on a 3D body with its working muscles in green and three mistakes to watch for, beside the list of lifts and that lift's heaviest weight, up 2.3 kg since August](docs/img/lift-move.gif) |
 
 ### Where you trained
 
 The map view draws every route with GPS on a street map, as lines, as a heat map, or replayed all at once. When you have
 trained in more than one place, the `world map` button opens a map of all of them with a list you can search.
 
-| Routes on the street map                                                                                                                                | Every place you trained in                                                                                                                                                                                   |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| ![Four running loops drawn over a dim street map of west Philadelphia, with a row of the four places the athlete has run in above it](docs/img/map.png) | ![A world map with a dot for each of four places, Philadelphia, Montréal, Lisboa and Ciudad de México, beside a list of them with the sessions in each and the date of the last one](docs/img/world-map.png) |
+| Where you ride most                                                                                              | Every route                                                                                         |
+| ---------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| ![The heat map of a cyclist's rides around Chicago: the roads ridden most glow brightest](docs/img/map-heat.png) | ![The same athlete's routes drawn over the street map, one colour for each sport](docs/img/map.png) |
 
 Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, as vector tiles from
-[OpenFreeMap](https://openfreemap.org) in the [OpenMapTiles](https://openmaptiles.org) schema. The routes are invented
-loops.
+[OpenFreeMap](https://openfreemap.org) in the [OpenMapTiles](https://openmaptiles.org) schema.
 
 ### If you train with power
 
 A trained athlete gets more from the same views. The power view compares your best power at each duration with the 90
 days before and fits your critical power, and a ride's trace shades each hard block it found.
 
-| Best power at each duration                                                                                                                                                                                                               | A ride with its hard block                                                                                                                                          |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| ![The power view for a trained cyclist: the last 90 days' best power from 5 seconds to an hour against the 90 days before, the FTP as a dashed line, and the bests in a table with the critical power under it](docs/img/power-curve.png) | ![The trace of a 45-minute ride with power: the 20-minute hard block Stride detected is shaded and heart rate is drawn on its own axis](docs/img/session-trace.png) |
+| Best power at each duration                                                                                                                                                                                   | A ride with its hard block                                                                                                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| ![The power view: the last 90 days' best power from 5 seconds to an hour against the 90 days before, the FTP as a dashed line, and the bests in a table with how much each changed](docs/img/power-curve.png) | ![The trace of a 45-minute ride with power: the seven hard blocks Stride detected are shaded, and heart rate is drawn on its own axis](docs/img/session-trace.png) |
 
 ## A coach that reads your numbers
 
