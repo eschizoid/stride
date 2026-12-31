@@ -642,12 +642,12 @@ Plan :: [].{
 	unscored_week_text : Str
 	unscored_week_text = "this week's load is not scored yet - `stride analyze`, then press R"
 
-	# the strip as the window says it: its step in the coach's words beside
-	# a coach agent, and as a terminal step without one (core Say)
+	# the strip as the window says it: a week not yet analyzed names its step
+	# as the window takes it (window_step)
 	strip_said : Ui.Model -> Str
 	strip_said = |model| {
 		s = strip_text(model.plan.week_tss, Chrome.answers(model))
-		if (s == unscored_week_text) Say.coach_or(Chrome.answers(model), "this week's load is not scored yet - ask the coach to score your activities, then press R", s) else s
+		if (s == unscored_week_text) window_step(model, "this week's load is not scored yet - press U to update", "this week's load is not scored yet - ask the coach to score your activities, then press R", s) else s
 	}
 
 	# The pip under the pointer says its day and what its shade means, in the
@@ -848,9 +848,19 @@ Plan :: [].{
 		}
 
 	# the forecast view or the clock did not answer: an older database, or a
-	# damaged one; `stride sync` migrates the database and fetches again
+	# damaged one, which a sync migrates before it fetches again
 	unreadable_text : Str
-	unreadable_text = "could not read the forecast - run stride sync"
+	unreadable_text = "could not read the forecast"
+
+	unreadable_said : Ui.Model -> Str
+	unreadable_said = |model| window_step(model, "${unreadable_text} - press U to update", "${unreadable_text} - ask the coach to connect Strava, then press U to update", "${unreadable_text} - `stride setup`, then press U to update")
+
+	# A step the window owes the engine, as the window says it: U where
+	# Strava is connected, since U's sync migrates the database and settles
+	# analyze; else the coach's words beside a coach agent; else the
+	# terminal's step, each command read plainly (core Say).
+	window_step : Ui.Model, Str, Str, Str -> Str
+	window_step = |model, sync, coach, terminal| if (model.settings.stored.connected) sync else Say.coach_or(Chrome.answers(model), coach, terminal)
 
 	another_place_text : Str
 	another_place_text = "forecast is for another place"
@@ -989,9 +999,17 @@ Plan :: [].{
 			walk.out
 		}
 
-	# today's card's block: today's cell, unless the window has no data
+	# today's card's block: today's cell, unless the window has no data,
+	# a forecast that could not be read saying its step as the window takes
+	# it (window_step)
 	card_cell : Ui.Model -> Cell
-	card_cell = |model| if (Chrome.first_run(model)) Blank else cell(model.plan.wx, model.units, model.plan.wx.today)
+	card_cell = |model|
+		if Chrome.first_run(model) {
+			Blank
+		} else {
+			c = cell(model.plan.wx, model.units, model.plan.wx.today)
+			if (c == Absent(unreadable_text)) Absent(unreadable_said(model)) else c
+		}
 
 	# the sky in a word, as the focus row names it
 	sky_word : Sky -> Str

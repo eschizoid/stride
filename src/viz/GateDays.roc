@@ -1,4 +1,5 @@
 import rr.Text
+import core.Say
 import core.Weather
 import core.Sports
 import Curve
@@ -329,8 +330,8 @@ expect Plan.cell({ ..GateDays.plan_forecast, days: [{ date: "2026-11-13", day: {
 
 # a forecast the window could not read says so on every day from today on,
 # even before it knows today, and a day gone by stays blank
-expect Plan.cell({ ..GateDays.plan_forecast, readable: Bool.False }, Metric, "2026-11-13") == Absent("could not read the forecast - run stride sync")
-expect Plan.cell({ ..Db.no_forecast, readable: Bool.False }, Metric, "2026-11-13") == Absent("could not read the forecast - run stride sync")
+expect Plan.cell({ ..GateDays.plan_forecast, readable: Bool.False }, Metric, "2026-11-13") == Absent(Plan.unreadable_text)
+expect Plan.cell({ ..Db.no_forecast, readable: Bool.False }, Metric, "2026-11-13") == Absent(Plan.unreadable_text)
 expect Plan.cell({ ..GateDays.plan_forecast, readable: Bool.False }, Metric, "2026-11-11") == Blank
 
 # A reason that holds for every day (no place set, a forecast fetched for
@@ -357,7 +358,7 @@ expect {
 	List.len(place) > 0
 		and List.all(place, |e| once(e, Plan.no_place_text))
 		and List.all(other, |e| once(e, "forecast is for another place"))
-		and List.all(unread, |e| List.is_empty(Plan.wx_rows(e.model, (Plan.shown_rows(e.model)).rows)) and Plan.weather_focus(e.model) == "could not read the forecast - run stride sync")
+		and List.all(unread, |e| List.is_empty(Plan.wx_rows(e.model, (Plan.shown_rows(e.model)).rows)) and Plan.weather_focus(e.model) == Plan.unreadable_said(e.model))
 		and List.all(own, |e| List.len(Plan.wx_rows(at_today(e.model), (Plan.shown_rows(at_today(e.model))).rows)) > 0 or !(Plan.wx_shown(e.model)))
 }
 
@@ -366,7 +367,7 @@ expect {
 expect {
 	m = { ..GateKit.with_plan(GateKit.athlete_model(GateKit.first_athlete, { w: 1280.0, h: 800.0 }), |t| { ..t, rows: GateDays.plan_rows(GateKit.first_athlete), wx: GateDays.plan_forecast }), view: 4 }
 	Plan.weather_focus(m) == "rain, 12° / 4° C, 60% rain, 25 km/h"
-		and Plan.weather_focus({ ..m, plan: { ..m.plan, wx: { ..GateDays.plan_forecast, readable: Bool.False } } }) == "could not read the forecast - run stride sync"
+		and Plan.weather_focus({ ..m, plan: { ..m.plan, wx: { ..GateDays.plan_forecast, readable: Bool.False } } }) == Plan.unreadable_said(m)
 		and Plan.weather_focus({ ..m, plan: { ..m.plan, wx: { ..GateDays.plan_forecast, place_known: Bool.False } } }) == Plan.no_place_text
 		and Plan.weather_focus({ ..m, plan: { ..m.plan, wx: Db.no_forecast } }) == ""
 }
@@ -814,4 +815,23 @@ expect {
 	m0 = { ..GateKit.empty_model({ w: 632.0, h: 600.0 }), view: 4 }
 	m = GateKit.with_plan(m0, |t| { ..t, rows: [{ ..Plan.blank_row, past: Bool.True, status: "done", act_name: "Run", act_secs: 1800, act_load: 0, act_load_known: Bool.False }], week_tss: { ..Db.no_week_load, last: 55, sessions: 1, unscored: 1 } })
 	Plan.strip_lines_n(m) == 2
+}
+
+# A step the plan owes the engine reads as the window takes it: U where
+# Strava is connected, the coach's words beside a coach agent, and the
+# terminal's step with neither; today's card says a forecast that could not
+# be read in that form, and the week strip a week not yet analyzed.
+expect {
+	base = (List.first(List.keep_if(GateDays.plan_models, |e| Str.contains(e.name, "forecast could not be read")))) ?? { name: "", model: GateKit.empty_model({ w: 980.0, h: 600.0 }) }
+	m0 = { ..base.model, plan: { ..base.model.plan, week_tss: { ..base.model.plan.week_tss, analyzed: Bool.False } } }
+	linked = { ..m0, settings: { ..m0.settings, stored: { ..m0.settings.stored, connected: Bool.True } } }
+	coached = { ..m0, coach: { ..m0.coach, on: Bool.True, found: Bool.True, agents: { claude: Bool.True, codex: Bool.False, agy: Bool.False } } }
+	alone = { ..m0, coach: { ..m0.coach, on: Bool.False } }
+	card = |m| Plan.card_cell(m) == Absent(Plan.unreadable_said(m))
+	Plan.unreadable_said(linked) == "could not read the forecast - press U to update"
+		and Plan.unreadable_said(coached) == "could not read the forecast - ask the coach to connect Strava, then press U to update"
+		and Plan.unreadable_said(alone) == "could not read the forecast - in a terminal: stride setup, then press U to update"
+		and Plan.strip_said(linked) == "this week's load is not scored yet - press U to update"
+		and !(Say.names_command(Plan.strip_said(coached))) and Say.names_command(Plan.strip_said(alone))
+		and card(linked) and card(coached) and card(alone)
 }
