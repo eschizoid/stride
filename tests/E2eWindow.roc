@@ -868,7 +868,9 @@ E2eWindow :: [].{
 	b_viz_picks! = |ctx| {
 		file = "${ctx.home}/e2e-picks.json"
 		_ = sh!("printf '%s' '{\"ask\": \"some exercise for pulls $(touch e2e_ran) `touch e2e_ran`\", \"left_out\": \"left out: pull-ups, because you said they are out of reach yet\", \"picks\": [{\"id\": \"lat-pulldown\", \"reason\": \"a machine guides the pull\"}, {\"id\": \"band-row\", \"reason\": \"a band you said you own\"}, {\"id\": \"inverted-row\", \"reason\": \"a bar at hip height you have\"}]}' > '${file}'")
-		_ = sql!(ctx.db, "DELETE FROM viz_focus; DELETE FROM viz_fields; DROP TABLE IF EXISTS viz_picks; DROP TABLE IF EXISTS viz_ask;")
+		# a window that has published its tables and no focus yet: the check
+		# before this one drops them, and the picks check leaves them dropped
+		_ = sql!(ctx.db, "DROP TABLE IF EXISTS viz_capabilities; DROP TABLE IF EXISTS viz_views; DROP TABLE IF EXISTS viz_fields; DROP TABLE IF EXISTS viz_focus; DROP TABLE IF EXISTS viz_picks; DROP TABLE IF EXISTS viz_ask; CREATE TABLE viz_capabilities (key TEXT PRIMARY KEY, value TEXT NOT NULL); CREATE TABLE viz_views (id INTEGER PRIMARY KEY, name TEXT NOT NULL); CREATE TABLE viz_fields (field TEXT PRIMARY KEY, kind TEXT NOT NULL, accepts TEXT NOT NULL); CREATE TABLE viz_focus (id INTEGER PRIMARY KEY CHECK (id = 1), updated_at TEXT NOT NULL, view INTEGER NOT NULL, range INTEGER NOT NULL, cursor_day TEXT, trace_day TEXT, ghost_day TEXT, trace_id INTEGER, ghost_id INTEGER); INSERT INTO viz_capabilities (key, value) VALUES ('protocol','1'),('staleness_seconds','600'),('focus_staleness_seconds','90'),('published_at',datetime('now')); INSERT INTO viz_views (id, name) VALUES (0,'form-board'),(9,'lifts');")
 		check!("viz picks alone, before any set, answers known false", strjq!(ctx, ["viz", "picks"], ".data | [.known, (.picks | length)] | map(tostring) | join(\"/\")") == "false/0")?
 		check!("the viz picks payload conforms to its schema", validate_schema!(ctx, "viz picks", "viz_picks") == "")?
 		stored = strjq!(ctx, ["viz", "picks", file], ".data | [.shown_code, .directive_id, (.picks | map(.name) | join(\",\"))] | map(tostring) | join(\"/\")")
@@ -883,7 +885,7 @@ E2eWindow :: [].{
 		row = Str.trim(sql!(ctx.db, "SELECT view || '|' || exercise FROM viz_directives ORDER BY id DESC LIMIT 1;"))
 		opened = strjq!(ctx, ["viz", "show", "exercise=band-row"], ".data.exercise")
 		show_row = Str.trim(sql!(ctx.db, "SELECT exercise FROM viz_directives ORDER BY id DESC LIMIT 1;"))
-		_ = sql!(ctx.db, "UPDATE viz_directives SET consumed = 1, status = 'superseded' WHERE consumed = 0; DELETE FROM viz_focus; DELETE FROM viz_fields;")
+		_ = sql!(ctx.db, "UPDATE viz_directives SET consumed = 1, status = 'superseded' WHERE consumed = 0; DROP TABLE viz_directives; DROP TABLE viz_focus; DROP TABLE viz_capabilities; DROP TABLE viz_views; DROP TABLE viz_fields;")
 		check!("with a live window that publishes exercise=, viz picks steers the lifts tab to the first pick (${steered}, ${row})", steered == "steered/true" and row == "9|lat-pulldown")?
 		check!("viz show exercise= writes the exercise of the library to open (${opened}, ${show_row})", opened == "band-row" and show_row == "band-row")?
 		check!("...and nothing in the stored ask ran", Str.trim(sh!("test -e '${ctx.home}/e2e_ran' && echo ran; test -e e2e_ran && echo ran")) == "")
