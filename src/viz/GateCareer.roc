@@ -355,7 +355,7 @@ GateCareer :: [].{
 				unnamed = List.keep_oks(
 					Career.strip(m, Career.geom(m)),
 					|s| {
-						w = Career.sport_word(s.sport)
+						w = Career.segment_name(s.sport)
 						if (List.contains(words, w)) Err(Named) else Ok("the ${w} segment is not named")
 					},
 				)
@@ -1122,8 +1122,8 @@ expect {
 		and (cb.y + cb.h - (600.0 - Theme.card_floor)).abs() < 0.01
 }
 
-# a history under eight months names every month under its slot, never a
-# lone year, and its running month says so far
+# a history under eight months names its months under their slots, never a
+# lone year, the newest always, as many before it as the slots hold
 expect {
 	cur = |m| Career.spine_at(m.career.spines, m.career.spine_idx)
 	pages = List.keep_if(GateCareer.career_models, |e| Str.starts_with(e.name, "Ride only career at ") and (cur(e.model)).kind == "power")
@@ -1131,7 +1131,9 @@ expect {
 	named = |m| {
 		g = Career.geom(m)
 		texts = List.map(Career.month_texts(g, GateKit.measure, Career.chart_box(m)), |l| l.item.text)
-		List.len(texts) == 3 and List.all(List.map_with_index(g.months, |mo, i| { mo, i }), |x| (List.get(texts, x.i)).map_ok(|t| Str.starts_with(t, Str.from_utf8_lossy(List.take_first(Str.to_utf8(Career.month_name(x.mo.month)), 3)))) == Ok(Bool.True))
+		three = |mo| Str.from_utf8_lossy(List.take_first(Str.to_utf8(Career.month_name(mo.month)), 3))
+		newest = (List.last(g.months)).map_ok(three) ?? "?"
+		!(List.is_empty(texts)) and List.all(texts, |t| List.any(g.months, |mo| Str.starts_with(t, three(mo)))) and (List.last(texts)).map_ok(|t| Str.starts_with(t, newest)) == Ok(Bool.True)
 	}
 	!(List.is_empty(pages)) and List.all(pages, |e| named(short(e.model)))
 }
@@ -1139,11 +1141,10 @@ expect {
 # a first month of two sports or more draws its sport mix under the line
 # that says the charts start with a second month, as every page does
 expect {
-	a = GateKit.first_athlete
+	a = GateCareer.five_sports
 	m0 = GateCareer.career_model(GateKit.athlete_model(a, { w: 980.0, h: 600.0 }), a)
 	m = { ..m0, career: { ..m0.career, spines: List.map(m0.career.spines, |s| { ..s, rows: List.take_last(s.rows, 1) }) } }
 	texts = List.map(Career.scene(m, GateKit.measure), |p| p.item.text)
-	dbg ((Career.geom(m)).n, Career.strip_shown(m), List.len(m.career_sports), List.map(Career.boxes(m), |b| b.key), List.take_first(texts, 6))
 	(Career.geom(m)).n == 1
 		and Career.strip_shown(m)
 		and List.any(Career.boxes(m), |b| Str.contains(b.key, "sport strip"))

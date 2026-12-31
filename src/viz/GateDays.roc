@@ -288,7 +288,11 @@ expect {
 	dbg List.take_first(bad, 4)
 	bad == []
 }
-expect GateKit.failures(|m| GateKit.judge(Heat.owned(m, GateKit.measure), Heat.marks(m, GateKit.measure)), GateDays.heat_models) == []
+expect {
+	bad = GateKit.failures(|m| GateKit.judge(Heat.owned(m, GateKit.measure), Heat.marks(m, GateKit.measure)), GateDays.heat_models)
+	dbg List.take_first(bad, 4)
+	bad == []
+}
 
 # the same three in the built-in face, which runs wider than the brand
 # faces, and the heat tab's hover card in both faces
@@ -598,7 +602,8 @@ expect {
 expect List.contains(List.map(Plan.block_lines(Plan.cell(GateDays.plan_forecast, Metric, "2026-11-12")), |l| l.text), "60% rain · 25 km/h")
 
 # The ladder fills the window's height: its room runs from under today's
-# card to the `more below` line over the load strip at every size, and
+# card to the `more below` line over the load strip, which may take two
+# lines, at every size, and
 # when the rows outrun it the rows it shows reach its bottom edge, the
 # last cut there rather than leaving the room empty.
 expect List.all(
@@ -607,7 +612,7 @@ expect List.all(
 		l = Plan.ladder(e.model)
 		s = Plan.shown_rows(e.model)
 		reach = List.fold(s.rows, 0.0, |acc, r| acc.max(r.top + r.h))
-		(l.top + l.room - (e.model.win.h - Plan.list_foot)).abs() < 0.01
+		(l.top + l.room - (e.model.win.h - Plan.list_foot - Plan.strip_more(e.model))).abs() < 0.01
 			and (Scroll.px_last(l.heights, l.room) <= 0.0 or reach >= l.top + l.room - 0.01)
 			and List.all(s.rows, |r| r.top < l.top + l.room and r.top + r.h > l.top)
 	},

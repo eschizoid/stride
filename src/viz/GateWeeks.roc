@@ -207,6 +207,8 @@ expect List.all(
 		h = lay.bot - lay.top
 		bs = Zones.bars(e.model, GateKit.measure)
 		ks = List.map(Zones.marks(e.model, GateKit.measure), |m| m.key)
+		ok_h = h <= Zones.plot_max + 0.01 and h <= F32.max(Zones.plot_least, (Weeks.bars_bot(e.model.win.h) - Weeks.bars_top) / 3.0) + 0.01 and h >= 80.0
+		dbg (if (ok_h) "" else e.name, if (ok_h) 0.0 else h, List.len(lay.head))
 		h <= Zones.plot_max + 0.01 and h <= F32.max(Zones.plot_least, (Weeks.bars_bot(e.model.win.h) - Weeks.bars_top) / 3.0) + 0.01 and h >= 80.0
 			and List.all(bs, |b| if (Zones.split_s(b.w) > 0 or Zones.unknown_week(b.w)) ((b.box.h - h).abs() < 0.01) else (b.box.h - 3.0).abs() < 0.01)
 			and List.any(bs, |b| b.w.wk == "2026-09-21" and Zones.split_s(b.w) == 0)

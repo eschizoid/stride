@@ -1187,16 +1187,22 @@ Career :: [].{
 	no_panel = |cur| threshold_how(cur.fam, cur.kind) == NoThreshold and !(CareerWork.is_work(cur.kind)) and !(CareerRaces.is_races(cur.kind)) and cur.kind != "tonnage"
 
 	# each month of a short history named under its slot on the year row,
-	# its three letters, the running month's with "so far"
+	# its three letters, the running month's with "so far" where its slot
+	# holds it; a slot too narrow for every name names fewer, from the newest
+	# back (Chart.roomy_right)
 	month_texts : Geom, Scene.Measure, Labels.Rect -> List(Labels.Label(Scene.Item))
-	month_texts = |g, measure, card|
-		List.map_with_index(
+	month_texts = |g, measure, card| {
+		slot = g.plot_w / g.shown
+		named = List.map_with_index(
 			g.months,
 			|m, i| {
 				name = Str.from_utf8_lossy(List.take_first(Str.to_utf8(month_name(m.month)), 3))
-				Scene.fixed(measure, Scene.data(if (m.partial) "${name} so far" else name, 11.0, Theme.ink_faint), { x: xf(g, i), y: g.bars_bot + 6.0, align: Center }, card)
+				long = "${name} so far"
+				{ x: xf(g, i), label: if (m.partial and measure(long, 11.0, Data) + Theme.label_gap <= slot) long else name }
 			},
 		)
+		List.map(Chart.roomy_right(measure, named, 11.0), |t| Scene.fixed(measure, Scene.data(t.label, 11.0, Theme.ink_faint), { x: t.x, y: g.bars_bot + 6.0, align: Center }, card))
+	}
 
 	# the threshold panel's title, naming the quantity and the sport
 	strip_title : [Metric, Imperial], Db.CareerSpine -> Str
@@ -1998,7 +2004,7 @@ Career :: [].{
 		match over {
 			Ok(s) if tot > 0 => {
 				pct = (I64.to_f32(s.sessions) / I64.to_f32(tot) * 100.0).round_to_i64_try().ok_or(0)
-				label = "${sport_word(s.sport)}  ${Db.grouped(s.sessions)} sessions  ${I64.to_str(pct)}%"
+				label = "${segment_name(s.sport)}  ${Db.grouped(s.sessions)} sessions  ${I64.to_str(pct)}%"
 				tw = 8.0 * U64.to_f32(Str.count_utf8_bytes(label)) + 20.0
 				tx = F32.max(g.plot_l, F32.min(s.x0 + s.seg / 2.0 - tw / 2.0, g.plot_r - tw))
 				box = { x: tx, y: cy - 30.0, w: tw, h: 22.0 }
@@ -2393,8 +2399,8 @@ Career :: [].{
 			tests = List.map(test_marks(model, g), |t| dot("the ${mark_words(t.kind)} dot", t.x, t.y, Marks.dot_r(Data)))
 			bars = if (CareerRaces.is_races(g.cur.kind)) [] else List.map(hour_bars(g), |b| { key: "the hours bar for ${b.month}", box: b.box })
 			cy = comp_y(model)
-			segments = List.keep_oks(strip(model, g), |s| if (s.seg > 1.0) Ok({ key: "the ${sport_word(s.sport)} strip segment", box: { x: s.x0, y: cy, w: (s.seg - 1.5).max(1.0), h: 12.0 } }) else Err(Undrawn))
-			swatches = List.map(legend_placed(model, g, measure), |p| { key: "the ${sport_word(p.sport)} legend swatch", box: p.swatch })
+			segments = List.keep_oks(strip(model, g), |s| if (s.seg > 1.0) Ok({ key: "the ${segment_name(s.sport)} strip segment", box: { x: s.x0, y: cy, w: (s.seg - 1.5).max(1.0), h: 12.0 } }) else Err(Undrawn))
+			swatches = List.map(legend_placed(model, g, measure), |p| { key: "the ${segment_name(p.sport)} legend swatch", box: p.swatch })
 			List.join([shapes, fit_dots, bests, tests, bars, segments, swatches])
 		}
 	}
