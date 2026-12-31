@@ -4,6 +4,7 @@
 ## without a database or a process.
 import Dates
 import core.Bus
+import core.ExerciseCatalog
 import core.ConfigKeys
 import core.Say
 
@@ -38,6 +39,10 @@ Command := [
 	## a structured strength log Strava's MCP connector returned, read from a
 	## file or from stdin when the argument is `-`
 	StrengthImport(Str),
+
+	## the library's exercises the words find (#1228), joined by spaces, and
+	## the `without=` values that leave exercises out
+	Exercises({ words : Str, without : List(Str) }),
 	Version,
 
 	## the window's self-published bus capabilities (#439): views, directive
@@ -50,10 +55,17 @@ Command := [
 	# leaves behind.
 	VizTick({ ack : Bool }),
 
+	## the coach's picks for an ask, as JSON in a file or on stdin (`-`),
+	## stored for the window and the coach to read back
+	VizPicks(Str),
+
+	## the last set of picks stored
+	VizPicksRead,
+
 	## one directive for the window, written as one row of viz_directives with
 	## every value checked here against core.Bus's vocabularies; -1 and "" are
 	## a field not given. `wait` waits a bounded time for the window to close it.
-	VizShow({ view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, family : Str, layers : Str, capture : Str, pane : Str, setting : Str, place : I64, map_id : I64, lift : Str, mistake : Str, form : Str, muscle : Str, wait : Bool }),
+	VizShow({ view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, family : Str, layers : Str, capture : Str, pane : Str, setting : Str, place : I64, map_id : I64, lift : Str, mistake : Str, form : Str, muscle : Str, exercise : Str, wait : Bool }),
 	Compare(Str),
 
 	## one Mon-Sun week in one payload (#640); "" is the week holding today
@@ -253,9 +265,15 @@ Command := [
 			["strength"] => Ok(Strength)
 			["strength", "import", file] => Ok(StrengthImport(file))
 			["strength", "import", ..] => Err(Usage("strength import <file|-> — the JSON Strava's connector returned for one or more workouts, `-` to read it from stdin"))
+			["exercises"] => Err(Usage(exercises_usage))
+			["exercises", .. as rest] if !(Str.is_empty(Str.trim(Str.join_with(rest, "")))) => Ok(Exercises(exercises_args(rest)))
+			["exercises", ..] => Err(Usage(exercises_usage))
 			["viz"] => Ok(VizCaps)
 			["viz", "tick"] => Ok(VizTick({ ack: True }))
 			["viz", "tick", "--no-ack"] => Ok(VizTick({ ack: False }))
+			["viz", "picks"] => Ok(VizPicksRead)
+			["viz", "picks", src] => Ok(VizPicks(src))
+			["viz", "picks", ..] => Err(Usage("viz picks <file|-> — the picks as JSON, {\"ask\", \"left_out\", \"picks\": [{\"id\", \"reason\"}]}, in a file you wrote or on stdin"))
 			# `--wait` reads the same before the fields as among them
 			["viz", "show", "--wait", .. as rest] => show_args(List.prepend(rest, "--wait"))
 			["viz", "show", .. as rest] => show_args(rest)
@@ -390,7 +408,11 @@ Command := [
 	## value. `<activity_id>` and `<export.zip|dir>` are empty — a consumer must read
 	## empty as "not statically knowable", not as "". No export path satisfies its
 	## argument without a real Strava export on disk.
-	Arg : { name : Str, required : Bool, example : Str }
+	## `repeats`: the argument takes any number of words, as a search's words do,
+	## so a word past the table's count is that argument again rather than a
+	## usage error. Only a form's last argument repeats, and its name ends in
+	## `...`, the form usage text spells it in.
+	Arg : { name : Str, required : Bool, example : Str, repeats : Bool }
 
 	## What a caller needs to INVOKE a command, not merely to name it (#219).
 	##
@@ -490,17 +512,24 @@ Command := [
 	## in the name — a date, a count, a config key — need `req_ex`/`opt_ex`, and those are
 	## the ones a reader should have to look at.
 	req : Str -> Arg
-	req = |name| { name, required: True, example: example_of(name) }
+	req = |name| { name, required: True, example: example_of(name), repeats: Bool.False }
 
 	opt : Str -> Arg
-	opt = |name| { name, required: False, example: example_of(name) }
+	opt = |name| { name, required: False, example: example_of(name), repeats: Bool.False }
 
 	## ...and the explicit forms, for an argument whose valid values the name does not spell.
 	req_ex : Str, Str -> Arg
-	req_ex = |name, example| { name, required: True, example }
+	req_ex = |name, example| { name, required: True, example, repeats: Bool.False }
 
 	opt_ex : Str, Str -> Arg
-	opt_ex = |name, example| { name, required: False, example }
+	opt_ex = |name, example| { name, required: False, example, repeats: Bool.False }
+
+	## an argument that repeats (`repeats` on Arg), required or not
+	req_rep_ex : Str, Str -> Arg
+	req_rep_ex = |name, example| { name, required: True, example, repeats: Bool.True }
+
+	opt_rep_ex : Str, Str -> Arg
+	opt_rep_ex = |name, example| { name, required: False, example, repeats: Bool.True }
 
 	## A value satisfying `name`, when the name says what it is.
 	##
@@ -595,6 +624,11 @@ Command := [
 		## so it writes
 		writes("viz tick", [opt("--no-ack")], "viz_tick.json"),
 
+		## the coach's picks for an ask, judged before anything is stored, or
+		## with no file the last set read back; the example is empty: a file path is not statically knowable, and `-`
+		## reads stdin, which an unattended caller cannot supply
+		errs(writes("viz picks", [opt_ex("<file|->", "picks.json")], "viz_picks.json"), ["bad_picks", "unreadable_file"]),
+
 		## one directive row, every value checked before the write: a field
 		## outside its vocabulary is bad_directive, a view the window did not
 		## publish too, and a database no window has published to is
@@ -614,6 +648,11 @@ Command := [
 		## file path is not statically knowable, and `-` reads stdin, which an
 		## unattended caller filling arguments from this table cannot supply.
 		errs(writes("strength import", [req_ex("<file|->", "")], "strength_import.json"), ["bad_json", "unreadable_file"]),
+
+		## the library's exercises plain words find: a movement, a muscle or
+		## body part, equipment or a name. No match is a payload fact, not an
+		## error, so no codes beyond the universal set
+		errs(reads("exercises", [req_rep_ex("<words>...", "pull with dumbbells"), opt_rep_ex("<without=words>...", "without=squats")], "exercises.json"), ["bad_without", "negation_in_words", "pain_in_words"]),
 		errs(reads("compare", [opt("<7d|28d>")], "compare.json"), ["bad_period", "no_data", "unreadable_activity_date", "unreadable_daily_load_day"]),
 		errs(reads("review", [opt_ex("<week|YYYY-MM-DD>", "week")], "review.json"), ["unreadable_activity_date", "unreadable_config"]),
 		errs(reads("activities", [opt_ex("<limit>", "5"), opt_ex("<sport>", "Ride")], "activities.json"), ["bad_count"]),
@@ -736,13 +775,14 @@ Command := [
 		{ field: "mistake", example: "knees" },
 		{ field: "form", example: "right" },
 		{ field: "muscle", example: "Quads" },
+		{ field: "exercise", example: "dumbbell-goblet-squat" },
 	]
 
 	## the fields a request gives, by the names the window publishes them by:
 	## `stride viz show` refuses one the running window did not publish
 	given_fields = |d|
 		List.keep_oks(
-			[("view", d.view >= 0), ("range", d.range != -1), ("cursor_day", d.cursor_day != ""), ("trace_day", d.trace_day != ""), ("ghost_day", d.ghost_day != ""), ("trace_id", d.trace_id >= 0), ("ghost_id", d.ghost_id >= 0), ("family", d.family != ""), ("layers", d.layers != ""), ("capture", d.capture != ""), ("pane", d.pane != ""), ("setting", d.setting != ""), ("place", d.place >= 0), ("map_id", d.map_id >= 0), ("lift", d.lift != ""), ("mistake", d.mistake != ""), ("form", d.form != ""), ("muscle", d.muscle != "")],
+			[("view", d.view >= 0), ("range", d.range != -1), ("cursor_day", d.cursor_day != ""), ("trace_day", d.trace_day != ""), ("ghost_day", d.ghost_day != ""), ("trace_id", d.trace_id >= 0), ("ghost_id", d.ghost_id >= 0), ("family", d.family != ""), ("layers", d.layers != ""), ("capture", d.capture != ""), ("pane", d.pane != ""), ("setting", d.setting != ""), ("place", d.place >= 0), ("map_id", d.map_id >= 0), ("lift", d.lift != ""), ("mistake", d.mistake != ""), ("form", d.form != ""), ("muscle", d.muscle != ""), ("exercise", d.exercise != "")],
 			|(f, given)| if (given) Ok(f) else Err(NotGiven),
 		)
 
@@ -759,7 +799,7 @@ Command := [
 	show_args = |words|
 		if (List.len(words) > List.len(show_fields) + 1) Err(Usage(show_usage))
 		else {
-			empty = { view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, family: "", layers: "", capture: "", pane: "", setting: "", place: -1, map_id: -1, lift: "", mistake: "", form: "", muscle: "", wait: Bool.False }
+			empty = { view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, family: "", layers: "", capture: "", pane: "", setting: "", place: -1, map_id: -1, lift: "", mistake: "", form: "", muscle: "", exercise: "", wait: Bool.False }
 			walked = List.fold_try(words, { d: empty, seen: [] }, |acc, w| show_word(acc, w))
 			match walked {
 				Err(why) => Err(BadDirective(why))
@@ -816,6 +856,7 @@ Command := [
 		else if (k == "lift") (if (Str.trim(v) == "") Err("lift= names no lift") else Ok({ ..d, lift: Str.trim(v) }))
 		else if (k == "mistake") (if (Str.trim(v) == "") Err("mistake= names no mistake") else Ok({ ..d, mistake: Str.trim(v) }))
 		else if (k == "muscle") (if (Str.trim(v) == "") Err("muscle= names no muscle") else Ok({ ..d, muscle: Str.trim(v) }))
+		else if (k == "exercise") (if (List.any(ExerciseCatalog.entries, |e| e.id == v)) Ok({ ..d, exercise: v }) else Err("exercise ${v} is no exercise of the library; `stride exercises` gives each one's id"))
 		else if (k == "form") Ok({ ..d, form: v })
 		else Ok({ ..d, setting: vocab(setting_refusal(v))? })
 	}
@@ -842,6 +883,16 @@ Command := [
 			Ok(n) => Ok(f(n))
 			Err(_) => Err(BadCount(s))
 		}
+
+	# the words of `exercises`, and the values after each `without=`
+	exercises_args : List(Str) -> { words : Str, without : List(Str) }
+	exercises_args = |args| {
+		out = List.keep_if(args, |a| Str.starts_with(a, "without="))
+		{ words: Str.trim(Str.join_with(List.keep_if(args, |a| !(Str.starts_with(a, "without="))), " ")), without: List.map(out, |a| Str.drop_prefix(a, "without=")) }
+	}
+
+	exercises_usage : Str
+	exercises_usage = "exercises <words>... [without=<words>]... — the library's exercises your words find: a movement (pull, push, squat, hinge, lunge, carry, core), a muscle or body part (lats, back, legs), equipment (dumbbell, band, no equipment) or a name, e.g. `stride exercises pull with dumbbells`; without= leaves out a movement, muscle, equipment or name, e.g. without=squats"
 
 	tell_usage : Str
 	tell_usage = "tell <run|ride|row|swim> <effort|none> [--date=YYYY-MM-DD] [--open-water] — tell stride a recent best effort, e.g. run 5k/25:00, ride 20min/210W, row 5000m/21:40 or 20min/180W, swim 400m/8:10,200m/3:50 - use your own race or best, never the example"
@@ -1346,7 +1397,8 @@ expect match Command.parse(["viz", "show", "trace_id=9007199254740993"]) {
 	Ok(VizShow(d)) => d.trace_id == 9007199254740993
 	_ => False
 }
-expect Command.parse(List.concat(["viz", "show"], List.map(Command.show_examples, |e| "${e.field}=${e.example}"))).is_ok()
+expect Command.parse(List.concat(["viz", "show"], List.map(List.keep_if(Command.show_examples, |e| e.field != "exercise"), |e| "${e.field}=${e.example}"))).is_ok()
+	and Command.parse(["viz", "show", "exercise=dumbbell-goblet-squat"]).is_ok()
 # a setting the view shows selects or writes, an empty value removes, and
 # strava selects but never writes
 expect List.all(["setting=units", "setting=units=", "setting=hr_z2_max_ride=150", "setting=strava", "setting=coach_agent=codex"], |w| Command.parse(["viz", "show", w]).is_ok())
@@ -1364,10 +1416,10 @@ expect {
 		and refused(["family=Bike"], "family Bike not a sport family or pace:<sport>") and refused(["layers=heart_rate,w_prime_balance"], "layers heart_rate,w_prime_balance not a comma list of blocks/heart_rate/w_prime_balance with at most one of heart_rate and w_prime_balance, or none")
 		and refused(["capture=gif"], "capture gif not png/webm_start/webm_stop") and refused(["pane=Coach"], "pane Coach not coach or views")
 		and refused(["setting=strava_client_secret=x"], "setting strava_client_secret is not one the settings view writes") and refused(["setting=strava=on"], "setting strava is read only: run stride auth in a terminal") and refused(["setting=nope"], "setting nope is not one the settings view shows")
-		and refused(["short=1"], "unknown field 'short'; the fields are view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, family, layers, capture, pane, setting, place, map_id, lift, mistake, form, muscle")
+		and refused(["short=1"], "unknown field 'short'; the fields are view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, family, layers, capture, pane, setting, place, map_id, lift, mistake, form, muscle, exercise")
 		and refused(["view=1", "view=2"], "view given twice") and refused(["view=1", "--wait", "--wait"], "--wait given twice") and refused(["view="], "view= names no value")
-		and refused(["x"], "'x' is not field=value; the fields are view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, family, layers, capture, pane, setting, place, map_id, lift, mistake, form, muscle")
-		and refused([], "a request names at least one field: view=, range=, cursor_day=, trace_day=, ghost_day=, trace_id=, ghost_id=, family=, layers=, capture=, pane=, setting=, place=, map_id=, lift=, mistake=, form=, muscle=") and refused(["--wait"], "a request names at least one field: view=, range=, cursor_day=, trace_day=, ghost_day=, trace_id=, ghost_id=, family=, layers=, capture=, pane=, setting=, place=, map_id=, lift=, mistake=, form=, muscle=")
+		and refused(["x"], "'x' is not field=value; the fields are view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, family, layers, capture, pane, setting, place, map_id, lift, mistake, form, muscle, exercise")
+		and refused([], "a request names at least one field: view=, range=, cursor_day=, trace_day=, ghost_day=, trace_id=, ghost_id=, family=, layers=, capture=, pane=, setting=, place=, map_id=, lift=, mistake=, form=, muscle=, exercise=") and refused(["--wait"], "a request names at least one field: view=, range=, cursor_day=, trace_day=, ghost_day=, trace_id=, ghost_id=, family=, layers=, capture=, pane=, setting=, place=, map_id=, lift=, mistake=, form=, muscle=, exercise=")
 }
 # the map's place and session, each a whole number from 0, the window judging
 # whether the map holds it
@@ -1758,11 +1810,68 @@ expect match Command.parse(["viz", "show", "view=9", "ghost_day=none", "place=0"
 	Ok(VizShow(d)) => Command.given_fields(d) == ["view", "ghost_day", "place", "lift", "mistake", "form"]
 	_ => False
 }
-expect match Command.parse(List.concat(["viz", "show"], List.map(Command.show_examples, |e| "${e.field}=${e.example}"))) {
-	Ok(VizShow(d)) => Command.given_fields(d) == Command.show_fields
+expect match Command.parse(List.concat(["viz", "show"], List.map(List.keep_if(Command.show_examples, |e| e.field != "exercise"), |e| "${e.field}=${e.example}"))) {
+	Ok(VizShow(d)) => Command.given_fields(d) == List.keep_if(Command.show_fields, |f| f != "exercise")
 	_ => False
+}
+
+# exercises: the words after the command, joined and trimmed; none, or only
+# spaces, is a usage error naming the shape
+expect match Command.parse(["exercises", "legs", "without=squats,lunges", "with", "dumbbells", "without=bench"]) {
+	Ok(Exercises(a)) => a.words == "legs with dumbbells" and a.without == ["squats,lunges", "bench"]
+	_ => Bool.False
+}
+expect match Command.parse(["exercises", "  some exercise for pulls "]) {
+	Ok(Exercises(a)) => a.words == "some exercise for pulls" and a.without == []
+	_ => Bool.False
+}
+expect match Command.parse(["exercises"]) {
+	Err(Usage(u)) => Str.starts_with(u, "exercises <words>... [without=<words>]...")
+	_ => Bool.False
+}
+expect match Command.parse(["exercises", " ", ""]) {
+	Err(Usage(_)) => Bool.True
+	_ => Bool.False
+}
+
+# exercise= opens an exercise of the library by its id, never a name; an id
+# the library lacks, or a lift= beside it, is refused before anything is
+# written
+expect match Command.parse(["viz", "show", "exercise=dumbbell-goblet-squat", "mistake=knees"]) {
+	Ok(VizShow(d)) => d.exercise == "dumbbell-goblet-squat" and d.mistake == "knees" and d.lift == ""
+	_ => Bool.False
+}
+expect match Command.parse(["viz", "show", "exercise=goblet squat"]) {
+	Err(BadDirective(why)) => why == "exercise goblet squat is no exercise of the library; `stride exercises` gives each one's id"
+	_ => Bool.False
+}
+# an exercise beside a lift is written as asked: the window, which shows
+# one or the other, refuses it by name (LiftPicks.refusal), as it refuses
+# every value only it can judge
+expect match Command.parse(["viz", "show", "exercise=push-up", "lift=Push Up"]) {
+	Ok(VizShow(d)) => d.exercise == "push-up" and d.lift == "Push Up"
+	_ => Bool.False
 }
 
 # the command verbs the window's gate refuses to show beside a coach (core
 # Say.commands) are every verb the parser answers to, and no other
 expect List.len(Say.commands) == List.len(Command.command_names) and List.all(Say.commands, |c| List.contains(Command.command_names, c)) and List.all(Command.command_names, |c| List.contains(Say.commands, c))
+
+# Only a form's last arguments repeat, each named with the usage text's
+# `...`, and the search's words and its leaving-out both repeat
+expect {
+	bad = List.keep_if(
+		Command.specs,
+		|s| {
+			reps = List.map(s.args, |a| a.repeats)
+			tail_ok =
+				match List.find_first_index(reps, |r| r) {
+					Ok(k) => List.all(List.drop_first(reps, k), |r| r)
+					Err(_) => Bool.True
+				}
+			!(tail_ok and List.all(s.args, |a| a.repeats == Str.ends_with(a.name, "...")))
+		},
+	)
+	ex = (List.find_first(Command.specs, |s| s.name == "exercises")).map_ok(|s| List.map(s.args, |a| a.repeats)) ?? []
+	List.is_empty(bad) and ex == [Bool.True, Bool.True]
+}

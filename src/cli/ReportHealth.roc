@@ -50,6 +50,7 @@ import RenderWeather
 import pf.Stdout
 import pf.Path
 import pf.Sleep
+import Picks
 
 ReportHealth :: [].{
 	# career + year-to-date totals per sport
@@ -1601,7 +1602,7 @@ ReportHealth :: [].{
 			migrate_bus!(path)
 			ids = Sql.query_many!({
 				path: Path.utf8(path),
-				query: "INSERT INTO viz_directives (view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, family, layers, capture, pane, setting, place, map_id, lift, mistake, form, muscle) VALUES (NULLIF(:v, -1), NULLIF(:rg, -1), NULLIF(:cd, ''), NULLIF(:td, ''), NULLIF(:gd, ''), NULLIF(:ti, -1), NULLIF(:gi, -1), NULLIF(:fm, ''), NULLIF(:ly, ''), NULLIF(:cp, ''), NULLIF(:pn, ''), NULLIF(:sg, ''), NULLIF(:pl, -1), NULLIF(:mp, -1), NULLIF(:lf, ''), NULLIF(:mk, ''), NULLIF(:fo, ''), NULLIF(:mu, '')) RETURNING id",
+				query: "INSERT INTO viz_directives (view, range, cursor_day, trace_day, ghost_day, trace_id, ghost_id, family, layers, capture, pane, setting, place, map_id, lift, mistake, form, muscle, exercise) VALUES (NULLIF(:v, -1), NULLIF(:rg, -1), NULLIF(:cd, ''), NULLIF(:td, ''), NULLIF(:gd, ''), NULLIF(:ti, -1), NULLIF(:gi, -1), NULLIF(:fm, ''), NULLIF(:ly, ''), NULLIF(:cp, ''), NULLIF(:pn, ''), NULLIF(:sg, ''), NULLIF(:pl, -1), NULLIF(:mp, -1), NULLIF(:lf, ''), NULLIF(:mk, ''), NULLIF(:fo, ''), NULLIF(:mu, ''), NULLIF(:ex, '')) RETURNING id",
 				bindings: [
 					{ name: ":v", value: Integer(d.view) },
 					{ name: ":rg", value: Integer(d.range) },
@@ -1621,6 +1622,7 @@ ReportHealth :: [].{
 					{ name: ":mk", value: String(d.mistake) },
 					{ name: ":fo", value: String(if (d.mistake != "" and d.form == "") "wrong" else d.form) },
 					{ name: ":mu", value: String(d.muscle) },
+					{ name: ":ex", value: String(d.exercise) },
 				],
 				rows: Sql.i64("id"),
 			})?
@@ -1628,7 +1630,7 @@ ReportHealth :: [].{
 			live = window_live!(path)
 			waited = d.wait and live
 			closed = if (waited) await_close!(path, id, show_wait_polls)? else { st: "pending", er: "", rs: "" }
-			out = { id, status: closed.st, error: closed.er, result: closed.rs, waited, wait_seconds: show_wait_secs, window_live: live, view: d.view, view_name: RenderDoctor.viz_view_name(views, d.view), range: d.range, cursor_day: d.cursor_day, trace_day: d.trace_day, ghost_day: d.ghost_day, trace_id: d.trace_id, ghost_id: d.ghost_id, family: d.family, layers: d.layers, capture: d.capture, pane: d.pane, setting: d.setting, place: d.place, map_id: d.map_id, lift, mistake: d.mistake, form: if (d.mistake != "" and d.form == "") "wrong" else d.form, muscle: d.muscle }
+			out = { id, status: closed.st, error: closed.er, result: closed.rs, waited, wait_seconds: show_wait_secs, window_live: live, view: d.view, view_name: RenderDoctor.viz_view_name(views, d.view), range: d.range, cursor_day: d.cursor_day, trace_day: d.trace_day, ghost_day: d.ghost_day, trace_id: d.trace_id, ghost_id: d.ghost_id, family: d.family, layers: d.layers, capture: d.capture, pane: d.pane, setting: d.setting, place: d.place, map_id: d.map_id, lift, mistake: d.mistake, form: if (d.mistake != "" and d.form == "") "wrong" else d.form, muscle: d.muscle, exercise: d.exercise }
 			if (Output.json_mode!({}))
 				Output.emit_ok!(out)
 			else
@@ -1639,6 +1641,114 @@ ReportHealth :: [].{
 	# whether a window is drawing now: its focus row is younger than the focus
 	# staleness core.Bus states. No row, no table and an unreadable stamp are
 	# no window.
+	# ── `viz picks <file|->`: the coach's picks for an ask, stored in place of
+	# the last set in the bus's coordination tables, so the window and the
+	# coach read the same set. The JSON is `text_in`, a file the coach wrote or
+	# stdin as Import.read_text! reads them, never a shell's words. With a
+	# window running, the lifts tab is steered to the first pick; without
+	# one, the set waits behind the lifts tab's suggested switch.
+	viz_picks! : Str, Try(Str, [UnreadableInput]) => Try({}, _)
+	viz_picks! = |src, text_in| {
+		path = Db.open_db!({})?
+		match text_in {
+			Err(_) => Output.err_out!("unreadable_file", "couldn't read ${if (src == "-") "stdin" else src} as text — write the picks to a file and pass its path, or `-` to read them from stdin")
+			Ok(text) =>
+				match Picks.read(text) {
+					Err(why) => Output.err_out!("bad_picks", "${why}; nothing was stored")
+					Ok(g) => {
+						migrate_bus!(path)
+						asked_on = Dates.days_to_date_str(Db.today_days!(Db.resolve_time_mode!(path)))
+						Sql.transaction!(Path.utf8(path), |run!| store_picks!(run!, g, asked_on))?
+						live = window_live!(path)
+						published = match Sql.query_many!({ path: Path.utf8(path), query: "SELECT CAST(field AS TEXT) AS pf FROM viz_fields", bindings: [], rows: Sql.str("pf") }) {
+							Ok(fs) => fs
+							Err(_) => []
+						}
+						knows = List.is_empty(published) or List.contains(published, "exercise")
+						first = (List.first(g.picks)).map_ok(|p| p.id) ?? ""
+						shown_code = if (first == "") "no_picks" else if (!live) "no_window" else if (!knows) "window_too_old" else "steered"
+						directive_id =
+							if shown_code == "steered" {
+								ids = Sql.query_many!({
+									path: Path.utf8(path),
+									query: "INSERT INTO viz_directives (view, exercise) VALUES (9, :ex) RETURNING id",
+									bindings: [{ name: ":ex", value: String(first) }],
+									rows: Sql.i64("id"),
+								})?
+								(List.first(ids)) ?? -1
+							} else {
+								-1
+							}
+						out = { known: Bool.True, asked: g.ask, asked_on, left_out: g.left_out, picks: List.map_with_index(g.picks, |p, i| { ord: (i + 1).to_i64_wrap(), id: p.id, name: Picks.name_of(p.id), reason: p.reason }), shown_code, directive_id, window_live: live }
+						Output.out!(out, |o| picks_screen(o))
+					}
+				}
+		}
+	}
+
+	# `viz picks` alone: the last set stored, the same shape the store
+	# answers with, `known` false when none was ever stored; no window is
+	# needed
+	viz_picks_read! : {} => Try({}, _)
+	viz_picks_read! = |{}| {
+		path = Db.open_db!({})?
+		migrate_bus!(path)
+		ask = Sql.query_many!({
+			path: Path.utf8(path),
+			query: Bus.picks_ask_sql,
+			bindings: [],
+			rows: |cols| |stmt| {
+				a = Sql.str("ask_text")(cols)(stmt)?
+				d = Sql.str("ask_day")(cols)(stmt)?
+				l = Sql.str("ask_left")(cols)(stmt)?
+				Ok({ a, d, l })
+			},
+		})?
+		rows = Sql.query_many!({
+			path: Path.utf8(path),
+			query: Bus.picks_rows_sql,
+			bindings: [],
+			rows: |cols| |stmt| {
+				x = Sql.str("pick_id")(cols)(stmt)?
+				r = Sql.str("pick_reason")(cols)(stmt)?
+				Ok({ x, r })
+			},
+		})?
+		live = window_live!(path)
+		out = match ask {
+			[s, ..] => { known: Bool.True, asked: s.a, asked_on: s.d, left_out: s.l, picks: List.map_with_index(rows, |p, i| { ord: (i + 1).to_i64_wrap(), id: p.x, name: Picks.name_of(p.x), reason: p.r }), shown_code: "", directive_id: -1, window_live: live }
+			[] => { known: Bool.False, asked: "", asked_on: "", left_out: "", picks: [], shown_code: "", directive_id: -1, window_live: live }
+		}
+		Output.out!(out, |o| if (o.known) picks_screen(o) else "no picks stored yet")
+	}
+
+	store_picks! = |run!, g, asked_on| {
+		_ = run!("DELETE FROM viz_picks", [])?
+		_ = run!("INSERT OR REPLACE INTO viz_ask (id, asked, asked_on, left_out) VALUES (1, :a, :d, :l)", [{ name: ":a", value: String(g.ask) }, { name: ":d", value: String(asked_on) }, { name: ":l", value: String(g.left_out) }])?
+		store_rows!(run!, List.map_with_index(g.picks, |p, i| { p, ord: (i + 1).to_i64_wrap() }))
+	}
+
+	store_rows! = |run!, rows|
+		match rows {
+			[] => Ok({})
+			[x, .. as rest] => {
+				_ = run!("INSERT INTO viz_picks (ord, exercise, reason) VALUES (:o, :e, :r)", [{ name: ":o", value: Integer(x.ord) }, { name: ":e", value: String(x.p.id) }, { name: ":r", value: String(x.p.reason) }])?
+				store_rows!(run!, rest)
+			}
+		}
+
+	# what became of a stored set, for the terminal
+	picks_screen = |o| {
+		shown =
+			if (o.shown_code == "") "the last set"
+			else if (o.shown_code == "steered") "the lifts tab opens on the first"
+			else if (o.shown_code == "no_window") "no window is running: the lifts tab shows them when it opens"
+			else if (o.shown_code == "window_too_old") "the running Stride window is older than the picks: quit Stride and open it again to see them"
+			else "no pick: the lifts tab shows what was left out"
+		rows = List.map(o.picks, |p| "  ${p.ord.to_str()}. ${p.name}: ${p.reason}")
+		Str.join_with(List.concat(["stored ${Render.count_noun((List.len(o.picks)).to_i64_wrap(), "pick", "picks")} for \"${o.asked}\" (${o.asked_on}); ${shown}"], List.concat(rows, if (o.left_out == "") [] else ["  left out: ${o.left_out}"])), "\n")
+	}
+
 	window_live! : Str => Bool
 	window_live! = |path|
 		match Sql.query_many!({ path: Path.utf8(path), query: "SELECT CAST(COALESCE(strftime('%s', 'now') - strftime('%s', updated_at), -1) AS INTEGER) AS age FROM viz_focus WHERE id = 1", bindings: [], rows: Sql.i64("age") }) {

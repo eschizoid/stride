@@ -132,6 +132,9 @@ help_text =
 	\\    season                      training blocks, monthly load, polarization, FTP
 	\\    strength                    per-exercise top-set progression, e1RM trends + monthly
 	\\                                tonnage, each with its coverage stated
+	\\    exercises <words>...        the library's exercises your words find: a movement,
+	\\                                muscle, equipment or name, e.g. pull with dumbbells;
+	\\                                without=<words> leaves some out
 	\\    top <metric> [n] [sport]    best sessions by a metric — hr, load, power,
 	\\                                intensity, distance, time or output
 	\\
@@ -198,6 +201,9 @@ help_text =
 	\\                                setting=, place=, map_id=, each checked before it
 	\\                                is written;
 	\\                                --wait waits up to 10 seconds for the window's answer
+	\\    viz picks [file|-]          store the coach's picks for an ask, as JSON from a file
+	\\                                or stdin, and open the lifts tab on the first; alone,
+	\\                                read the last set back
 	\\
 	\\FLAGS
 	\\    --json                      machine output (beats STRIDE_FORMAT)
@@ -487,8 +493,11 @@ dispatch! = |cmd|
 		Command.Doctor => ReportHealth.doctor!({})
 		Command.Zones => ReportHealth.pz!({})
 		Command.Strength => ReportStrength.strength!({})
+		Command.Exercises(a) => ReportStrength.exercises!(a)
 		Command.VizCaps => ReportHealth.viz_caps!({})
 		Command.VizTick(t) => ReportHealth.viz_tick!(t)
+		Command.VizPicks(src) => ReportHealth.viz_picks!(src, Import.read_text!(src))
+		Command.VizPicksRead => ReportHealth.viz_picks_read!({})
 		Command.VizShow(d) => ReportHealth.viz_show!(d, Command.given_fields(d))
 		# a machine calls this alongside schema_version to negotiate, so it
 		# answers in the envelope like every other query (#182)

@@ -512,10 +512,16 @@ expect List.all(
 		all = Str.join_with(lines, " ")
 		counted = Str.contains(all, " more note")
 		bare = |t| Str.join_with(Str.split_on(t, " "), "")
-		whole = bare(all) == bare(Str.join_with(Ramp.note_parts(m), ""))
+		parts = Ramp.note_parts(m)
+		n = List.len(parts)
+		# the notes as told: every one, or the first k of them whole, the
+		# no-load note in either form, and the count of the rest
+		told = |ps, k| bare(all) == bare(Str.join_with(List.concat(List.take_first(ps, k), if (k < n) [Chrome.more_notes(n - k)] else []), ""))
+		short = List.prepend(List.drop_first(parts, 1), Ramp.unscored_short)
+		whole = List.any(List.map_with_index(parts, |_p, i| i + 1), |k| told(parts, k) or told(short, k))
 		List.len(lines) >= 1 and List.len(lines) <= (if (counted) 3 else 2)
 			and !(List.any(lines, |l| Str.ends_with(l, "...") or Str.ends_with(l, "…")))
-			and (counted or whole)
+			and whole
 			and Str.starts_with(all, "unscored weeks")
 	},
 )

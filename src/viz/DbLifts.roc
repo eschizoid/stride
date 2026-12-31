@@ -1,3 +1,5 @@
+import core.Bus
+import core.ExerciseWords
 import core.RepMax
 import core.StrengthTrend
 import core.Sports
@@ -96,10 +98,10 @@ DbLifts :: [].{
 	TonMonth : { month : Str, kg : F64, covered : I64, total : I64, partial : Bool }
 	LastLift : { id : I64, day : Str, name : Str, log : StrengthLog }
 	Unlogged : { day : Str, name : Str }
-	StrengthView : { lifts : List(Lift), last : LastLift, unlogged : List(Unlogged), weeks : List(StrengthWeek), tonnage : List(TonMonth), plan : List(PlanDay), today : Str, mass : [Metric, Imperial] }
+	StrengthView : { lifts : List(Lift), ids : List({ lift : Str, id : Str }), last : LastLift, unlogged : List(Unlogged), weeks : List(StrengthWeek), tonnage : List(TonMonth), plan : List(PlanDay), today : Str, mass : [Metric, Imperial] }
 
 	empty_strength_view : StrengthView
-	empty_strength_view = { lifts: [], last: { id: -1, day: "", name: "", log: { rows: [], pasted: Bool.False } }, unlogged: [], weeks: [], tonnage: [], plan: [], today: "", mass: Metric }
+	empty_strength_view = { lifts: [], ids: [], last: { id: -1, day: "", name: "", log: { rows: [], pasted: Bool.False } }, unlogged: [], weeks: [], tonnage: [], plan: [], today: "", mass: Metric }
 
 	# Which session the strength view shows: the newest one with sets stored,
 	# and every newer session that has none, so a class taken without logging
@@ -406,8 +408,54 @@ DbLifts :: [].{
 					},
 				)
 		}
-		{ lifts: lift_book(lifts_from_rows(lift_rows, rep_rows, today), set_lines), last, unlogged: picked.newer, weeks, tonnage: List.take_last(tonnage, 12), plan, today: today_day, mass: DbKit.units!(db) }
+		book = lift_book(lifts_from_rows(lift_rows, rep_rows, today), set_lines)
+		{ lifts: book, ids: named_ids(book), last, unlogged: picked.newer, weeks, tonnage: List.take_last(tonnage, 12), plan, today: today_day, mass: DbKit.units!(db) }
 	}
+
+	# Each lift's library exercise by the rule a logged name is read with
+	# (core ExerciseWords.catalogue_id), read once with the view: the lifts
+	# page asks it of every lift on every frame its picks show. A lift the
+	# library holds no exercise for has none.
+	named_ids : List(Lift) -> List({ lift : Str, id : Str })
+	named_ids = |ls| List.keep_oks(ls, |l| (ExerciseWords.catalogue_id(l.exercise)).map_ok(|id| { lift: l.exercise, id }))
+
+	# The coach's last picks for an ask, as `stride viz picks` stored them
+	# (core Bus): the ask's words, the day it was made and what the coach
+	# left out, without the words "left out:", and the picks in the coach's
+	# order, each a library exercise by its id with the coach's reason. A set
+	# may hold no pick, its left-out words saying why. A database no engine
+	# has given the tables to holds no set, as one where no ask was made.
+	Pick : { id : Str, reason : Str }
+
+	PickSet : [NoSet, Set({ asked : Str, day : Str, left_out : Str, picks : List(Pick) })]
+
+	load_picks! : Sqlite.Database => PickSet
+	load_picks! = |db|
+		match db.query!(Bus.picks_set_sql, []) {
+			Err(_) => NoSet
+			Ok(rs) => picks_of_rows(
+				List.keep_oks(
+					rs,
+					|r| {
+						a = r.str("set_ask") ? |_| "bad set_ask"
+						d = r.str("set_day") ? |_| "bad set_day"
+						l = r.str("set_left") ? |_| "bad set_left"
+						p = r.str("set_pick") ? |_| "bad set_pick"
+						why = r.str("set_reason") ? |_| "bad set_reason"
+						Ok({ asked: a, day: d, left_out: l, id: p, reason: why })
+					},
+				),
+			)
+		}
+
+	# the set the one statement's rows hold: none without a row, the ask of
+	# the first row, and a pick for every row that names one
+	picks_of_rows : List({ asked : Str, day : Str, left_out : Str, id : Str, reason : Str }) -> PickSet
+	picks_of_rows = |rows|
+		match List.first(rows) {
+			Err(_) => NoSet
+			Ok(r) => Set({ asked: r.asked, day: r.day, left_out: r.left_out, picks: List.keep_oks(rows, |x| if (x.id == "") Err(NoPick) else Ok({ id: x.id, reason: x.reason })) })
+		}
 }
 
 # lifts fold per exercise in day order and every lift is kept, a lift
@@ -519,4 +567,13 @@ expect {
 		and List.map(book, |l| List.len(l.last_sets)) == [1, 2, 1, 1]
 		and List.map(book, |l| List.len(l.points)) == [0, 2, 0, 0]
 		and List.map(book, |l| l.body) == [Reps([{ day: "2026-12-10", n: 12 }, { day: "2026-12-24", n: 15 }]), NoBody, Reps([{ day: "2026-12-24", n: 10 }]), Holds([{ day: "2026-11-02", n: 60 }])]
+}
+
+# the set the one statement reads: no row is no set, a row with no pick a
+# set of none, and every other row a pick in the order the rows come
+expect {
+	row = |id| { asked: "legs", day: "2026-12-30", left_out: "", id, reason: if (id == "") "" else "r" }
+	DbLifts.picks_of_rows([]) == NoSet
+		and DbLifts.picks_of_rows([row("")]) == Set({ asked: "legs", day: "2026-12-30", left_out: "", picks: [] })
+		and DbLifts.picks_of_rows([row("barbell-squat"), row("glute-bridge")]) == Set({ asked: "legs", day: "2026-12-30", left_out: "", picks: [{ id: "barbell-squat", reason: "r" }, { id: "glute-bridge", reason: "r" }] })
 }

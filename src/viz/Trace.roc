@@ -864,7 +864,8 @@ Trace :: [].{
 
 	# A set's short name: its count and distance without the unit or the
 	# spaces round the times sign, "9×100" for "9 × 100 m", "500" for
-	# "500 m"
+	# "500 m". A pool's sets share one unit, which the whole names and the
+	# session's heading give.
 	short_name : Str -> Str
 	short_name = |name| {
 		words = List.keep_if(Str.split_on(name, " "), |w| w != "")

@@ -142,6 +142,7 @@ RenderDoctor :: [].{
 		req = "request ${s.id.to_str()}"
 		if (!s.live) "${req} written; no window is open, so it waits up to ${s.stale_secs.to_str()} seconds for one to start"
 		else if (!s.waited) "${req} written; the open window reads it at its next poll, and `stride viz` shows its status"
+		else if (s.status == "pending" and s.error != "") "${req} still pending after ${s.wait_secs.to_str()} seconds, ${s.error}; send it again if it goes stale"
 		else if (s.status == "pending") "${req} still pending after ${s.wait_secs.to_str()} seconds; `stride viz` shows its status"
 		else "${req} ${s.status}${if (s.error == "") "" else ": ${s.error}"}${if (s.result == "") "" else " (${s.result})"}"
 	}
@@ -253,6 +254,7 @@ expect {
 	RenderDoctor.show_line({ ..base, live: Bool.False }) == "request 4 written; no window is open, so it waits up to 600 seconds for one to start"
 		and RenderDoctor.show_line(base) == "request 4 written; the open window reads it at its next poll, and `stride viz` shows its status"
 		and RenderDoctor.show_line({ ..base, waited: Bool.True }) == "request 4 still pending after 10 seconds; `stride viz` shows its status"
+		and RenderDoctor.show_line({ ..base, waited: Bool.True, error: "held while the athlete types in a settings value; it applies when they stop" }) == "request 4 still pending after 10 seconds, held while the athlete types in a settings value; it applies when they stop; send it again if it goes stale"
 		and RenderDoctor.show_line({ ..base, waited: Bool.True, status: "applied" }) == "request 4 applied"
 		and RenderDoctor.show_line({ ..base, waited: Bool.True, status: "applied_partial", error: "trace_id 9 not in the picker" }) == "request 4 applied_partial: trace_id 9 not in the picker"
 		and RenderDoctor.show_line({ ..base, waited: Bool.True, status: "applied", result: "/tmp/captures/power.png" }) == "request 4 applied (/tmp/captures/power.png)"

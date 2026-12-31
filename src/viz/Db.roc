@@ -216,6 +216,10 @@ Db :: [].{
 	StrengthView : DbLifts.StrengthView
 	empty_strength_view = DbLifts.empty_strength_view
 	load_strength_view! = DbLifts.load_strength_view!
+	Pick : DbLifts.Pick
+	PickSet : DbLifts.PickSet
+	load_picks! = DbLifts.load_picks!
+	named_ids = DbLifts.named_ids
 
 	HealthItem : DbHealth.HealthItem
 	HealthArea : DbHealth.HealthArea
@@ -253,6 +257,7 @@ Db :: [].{
 	Directive : DbBus.Directive
 	poll_directive! = DbBus.poll_directive!
 	mark_directive! = DbBus.mark_directive!
+	note_held! = DbBus.note_held!
 	Focus : DbBus.Focus
 	write_focus! = DbBus.write_focus!
 	record_focus_error! = DbBus.record_focus_error!

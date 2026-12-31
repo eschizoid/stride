@@ -58,6 +58,7 @@ import Db
 import DbTrace
 import LiftFacts
 import LiftPage
+import LiftPicks
 import Strength
 import Sync
 import DisplayScale
@@ -744,6 +745,9 @@ poll_task! = |acc, last_id, today_mod|
 		Err(_) => DirectiveNone
 		Ok(db) => {
 			note = Db.load_bus_note!(db, today_mod)
+			# the coach's last picks, read on every poll, so a set stored while
+			# the window runs opens on the lifts tab (LiftPicks.landed)
+			picks = Db.load_picks!(db)
 			match Db.poll_directive!(db) {
 				Some(dv) => {
 					# one picker read, only when a session is named - 'none'
@@ -751,12 +755,23 @@ poll_task! = |acc, last_id, today_mod|
 					# first delivery
 					names_session = dv.trace_day != "" or dv.trace_id >= 0 or dv.ghost_id >= 0 or (dv.ghost_day != "" and dv.ghost_day != "none")
 					ids = if (names_session and dv.id != last_id) (Fresh(Db.load_trace_ids!(db))) else Kept
-					Directive({ dv, note, ids })
+					Directive({ dv, note, ids, picks })
 				}
-				None => Polled(note)
+				None => Polled({ note, picks })
 			}
 		}
 	}
+
+# A set of picks a poll read, landed on the model: a set unlike the last
+# one read opens the coach's picks on the lifts tab, whatever view is open
+# (LiftPicks.landed); the pane and its keyboard are left as they are, so
+# an ask typed in the coach panel keeps the keyboard there; while `held`
+# the set waits for the next poll (UpdateLifts.steer_held).
+picks_landed : Ui.Model, Db.PickSet, Bool -> Ui.Model
+picks_landed = |model, set, held| {
+	l = LiftPicks.landed(model.lifts, set, held)
+	{ ..model, lifts: l.st, view: if (l.steer) 9 else model.view }
+}
 
 # A directive's screenshot, and whether it is the file the row will name:
 # the host parks the task until its write is done, then a stat must find a
@@ -786,6 +801,16 @@ shot_file! = |io, name| {
 }
 
 # Reports a directive's terminal outcome from the task lane.
+# the note on a directive held while the athlete types (Db.note_held!)
+hold_task! : Load.Access, I64, Str => Msg
+hold_task! = |acc, did, note| {
+	_ = match Load.open_db!(acc) {
+		Err(_) => {}
+		Ok(db) => Db.note_held!(db, did, note)
+	}
+	HoldNoted
+}
+
 mark_task! : Load.Access, I64, Str, Str => I64
 mark_task! = |acc, did, refused, result| {
 	_ = match Load.open_db!(acc) {
@@ -933,6 +958,7 @@ Msg : [
 	DirShot({ id : I64, res : Try({}, Captures.ShotError) }),
 	RecCmd(Captures.RecAnswer),
 	MarkDone(I64),
+	HoldNoted,
 	# the layers kept in config for the next launch; a write that failed
 	# leaves the layers on screen as they are, and the next change writes again
 	LayersStored,
@@ -958,8 +984,8 @@ Msg : [
 	# against, so a session synced since boot is steerable and one deleted
 	# since is refused, rather than either being judged against a boot-time
 	# cache. Kept means the directive named no session and nothing was read.
-	Directive({ dv : Db.Directive, note : Db.BusNote, ids : [Kept, Fresh(List(UpdateTrace.TraceId))] }),
-	Polled(Db.BusNote),
+	Directive({ dv : Db.Directive, note : Db.BusNote, ids : [Kept, Fresh(List(UpdateTrace.TraceId))], picks : Db.PickSet }),
+	Polled({ note : Db.BusNote, picks : Db.PickSet }),
 	DirectiveNone,
 	FocusWritten,
 	# a focus write that failed: its words, and whether its record is on
@@ -1023,6 +1049,17 @@ update! = |model0, program_input, io| {
 	# the list takes the text and its own keys (UpdateSettings.step,
 	# UpdateList.list_step, UpdateLifts.step), and ESC never quits
 	typing0 = UpdateSettings.typing(model0) or Map.list_open(model0) or UpdateLifts.finding(model0)
+	# a steer to the coach's picks waits while a field takes the typing or
+	# a recording runs (UpdateLifts.steer_held)
+	recording0 = UpdateLifts.athlete_recording(
+		match program_input.capture {
+			Active(_) => Bool.True
+			_ => Bool.False
+		},
+		model0.rec_by_key,
+	)
+	steer_flags = { settings: UpdateSettings.typing(model0), map_list: Map.list_open(model0), lifts_find: UpdateLifts.finding(model0), recording: recording0 }
+	steer_hold = UpdateLifts.steer_held(steer_flags)
 	dk = if (coach_has_keys or typing0) Pane.gate(d0, ctrl0) else d0
 	# never behind the last cycle's tick: every age below is a U64 difference
 	# against a stamp taken from an earlier tick
@@ -1055,6 +1092,7 @@ update! = |model0, program_input, io| {
 				DirShot(_) => acc
 				RecCmd(r) => noted(acc, RecAnswered(r))
 				MarkDone(mid) => if (mid == acc.quit_mark_pending) ({ ..acc, quit_mark_pending: -1 }) else acc
+				HoldNoted => acc
 				# also the boot task's failure exit: the splash must never spin
 				# forever, so a dead load hands over to the skeleton's own screens.
 				# A failed reload lowers the reloading flag as a landed one does, so
@@ -1084,7 +1122,7 @@ update! = |model0, program_input, io| {
 				PaneStored(r) => { ..acc, pane_save: { ..acc.pane_save, busy: Bool.False, err: save_why(r) } }
 				Published(pb) => { ..acc, publish: Sync.answered(acc.publish, pb.started, pb.why, acc.tick, Frame.ticks_per_second), coach: (if (pb.why == "") { ..acc.coach, published: Published(pb.coach) } else acc.coach) }
 				AgentsSearched(found) => { ..acc, coach: StateCoach.searched_for(acc.coach, found) }
-				Polled(note) => { ..acc, bus_note: note }
+				Polled(p) => { ..acc, bus_note: p.note }
 				# a write that landed clears the header chip's failure
 				FocusWritten => { ..acc, focus_err: Sync.focus_answer(acc.focus_err, Landed, acc.now_secs) }
 				FocusCleared => { ..acc, focus_cleared: Bool.True }
@@ -1137,7 +1175,7 @@ update! = |model0, program_input, io| {
 				# and the frame's own fields; while the power view keeps the curve
 				# it asked for (StateCurve.keeps_asked), the reloading flag stays
 				# the one its chip raised, since that request may still be in flight
-				Reloaded(fresh) => { ..fresh, curve: StateCurve.on_reload(acc.curve, fresh.curve), reloading: (if (StateCurve.keeps_asked(acc.curve, fresh.curve)) acc.reloading else fresh.reloading), map: StateMap.on_reload(acc.map, fresh.map), range: acc.range, view: acc.view, pane: (if (acc.booting) fresh.pane else acc.pane), pane_save: acc.pane_save, publish: acc.publish, full: acc.full, shift: acc.shift, cursor: acc.cursor, cursor_ahead: acc.cursor_ahead, mouse_x: acc.mouse_x, mouse_y: acc.mouse_y, mouse_in: acc.mouse_in, pointer_seen: acc.pointer_seen, tick: acc.tick, last_active: acc.last_active, last_focus: acc.last_focus, bus_out: acc.bus_out, bus_clock: acc.bus_clock, win: acc.win, ui_percent: acc.ui_percent, ui_scale: acc.ui_scale, view_anim: acc.view_anim, pending_capture: acc.pending_capture, rec_path: acc.rec_path, rec_status: acc.rec_status, key_note: acc.key_note, last_directive: acc.last_directive, quit_mark_pending: acc.quit_mark_pending, icons: acc.icons, font: acc.font, prose: acc.prose, sync: acc.sync, now_secs: acc.now_secs, still: acc.still, focus_err: acc.focus_err, scale_at: acc.scale_at, trace: StateTrace.on_reload(acc.trace, fresh.trace, acc.booting), coach: StateCoach.on_reload(acc.coach, fresh.coach), settings: StateSettings.on_reload(acc.settings, fresh.settings), health: StateHealth.on_reload(acc.health, fresh.health, acc.booting), career: StateCareer.on_reload(acc.career, fresh.career), plan: StatePlan.on_reload(acc.plan, fresh.plan), lifts: StateLifts.on_reload(acc.lifts, fresh.lifts, acc.booting) }
+				Reloaded(fresh) => { ..fresh, curve: StateCurve.on_reload(acc.curve, fresh.curve), reloading: (if (StateCurve.keeps_asked(acc.curve, fresh.curve)) acc.reloading else fresh.reloading), map: StateMap.on_reload(acc.map, fresh.map), range: acc.range, view: acc.view, pane: (if (acc.booting) fresh.pane else acc.pane), pane_save: acc.pane_save, publish: acc.publish, full: acc.full, shift: acc.shift, cursor: acc.cursor, cursor_ahead: acc.cursor_ahead, mouse_x: acc.mouse_x, mouse_y: acc.mouse_y, mouse_in: acc.mouse_in, pointer_seen: acc.pointer_seen, tick: acc.tick, last_active: acc.last_active, last_focus: acc.last_focus, bus_out: acc.bus_out, bus_clock: acc.bus_clock, win: acc.win, ui_percent: acc.ui_percent, ui_scale: acc.ui_scale, view_anim: acc.view_anim, pending_capture: acc.pending_capture, rec_path: acc.rec_path, rec_by_key: acc.rec_by_key, rec_status: acc.rec_status, key_note: acc.key_note, last_directive: acc.last_directive, quit_mark_pending: acc.quit_mark_pending, icons: acc.icons, font: acc.font, prose: acc.prose, sync: acc.sync, now_secs: acc.now_secs, still: acc.still, focus_err: acc.focus_err, scale_at: acc.scale_at, trace: StateTrace.on_reload(acc.trace, fresh.trace, acc.booting), coach: StateCoach.on_reload(acc.coach, fresh.coach), settings: StateSettings.on_reload(acc.settings, fresh.settings), health: StateHealth.on_reload(acc.health, fresh.health, acc.booting), career: StateCareer.on_reload(acc.career, fresh.career), plan: StatePlan.on_reload(acc.plan, fresh.plan), lifts: StateLifts.on_reload(acc.lifts, fresh.lifts, acc.booting) }
 				# only the reply for the current trace generation lands: two switches
 				# faster than the first fetch resolves would otherwise let the first,
 				# stale answer overwrite the second. A dropped stale reply leaves the
@@ -1186,13 +1224,26 @@ update! = |model0, program_input, io| {
 				SettingWritten(sw) => { ..acc, settings: { ..acc.settings, ui: { ..acc.settings.ui, outcomes: UpdateSettings.landed(acc.settings.ui.outcomes, sw.key, sw.tried, sw.was, sw.answer, tick) } } }
 			},
 	)
+	# the coach's picks every poll read: a set unlike the last opens the
+	# coach's picks on the lifts tab, the keyboard staying where it is
+	# (LiftPicks.landed)
+	picked = List.fold(
+		program_input.messages,
+		folded,
+		|acc, msg|
+			match msg {
+				Directive(d2) => picks_landed(acc, d2.picks, steer_hold)
+				Polled(p) => picks_landed(acc, p.picks, steer_hold)
+				_ => acc
+			},
+	)
 	# a glide of the map lands at once on a press, a directive or a capture
 	# waiting (UpdateMap.lands), before anything reads the camera; then the
 	# frame takes its share of the tile decode (decode_frame!)
 	landing = UpdateMap.lands(
-		folded,
+		picked,
 		UpdateMap.presses(program_input.devices, ctrl_down),
-		Captures.capture_is_pending(folded.pending_capture) or List.any(
+		Captures.capture_is_pending(picked.pending_capture) or List.any(
 			program_input.messages,
 			|msg| match msg {
 				Directive(_) => Bool.True
@@ -1211,10 +1262,10 @@ update! = |model0, program_input, io| {
 	# it names: view, range, a day for the crosshair, a session for the trace
 	directive0 = List.fold(
 		program_input.messages,
-		{ has_d: Bool.False, id: -1.I64, view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "", mistake: "", form: "", muscle: "" },
+		{ has_d: Bool.False, id: -1.I64, view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "", mistake: "", form: "", muscle: "", exercise: "" },
 		|acc, msg|
 			match msg {
-				Directive(d2) => { has_d: Bool.True, id: d2.dv.id, view: d2.dv.view, range: d2.dv.range, cursor_day: d2.dv.cursor_day, trace_day: d2.dv.trace_day, ghost_day: d2.dv.ghost_day, trace_id: d2.dv.trace_id, ghost_id: d2.dv.ghost_id, capture: d2.dv.capture, family: d2.dv.family, short: d2.dv.short, layers: d2.dv.layers, pane: d2.dv.pane, setting: d2.dv.setting, place: d2.dv.place, map_id: d2.dv.map_id, lift: d2.dv.lift, mistake: d2.dv.mistake, form: d2.dv.form, muscle: d2.dv.muscle }
+				Directive(d2) => { has_d: Bool.True, id: d2.dv.id, view: d2.dv.view, range: d2.dv.range, cursor_day: d2.dv.cursor_day, trace_day: d2.dv.trace_day, ghost_day: d2.dv.ghost_day, trace_id: d2.dv.trace_id, ghost_id: d2.dv.ghost_id, capture: d2.dv.capture, family: d2.dv.family, short: d2.dv.short, layers: d2.dv.layers, pane: d2.dv.pane, setting: d2.dv.setting, place: d2.dv.place, map_id: d2.dv.map_id, lift: d2.dv.lift, mistake: d2.dv.mistake, form: d2.dv.form, muscle: d2.dv.muscle, exercise: d2.dv.exercise }
 				_ => acc
 			},
 	)
@@ -1275,12 +1326,22 @@ update! = |model0, program_input, io| {
 	}
 	# the outcome a re-delivery re-reports, once the capture has answered
 	last_directive1 = Captures.last_directive_after(model.last_directive, cap_step.act)
-	# a directive asking the stage for a mistake or a muscle while the
+	# A directive asking the stage for a mistake or a muscle while the
 	# catalogue is unread or being read is held whole: not marked, not
 	# recorded, none of its fields applied; the frame starts the read and the
-	# next poll brings it back (UpdateDemo.holds)
-	held = directive0.has_d and !is_redelivery and UpdateDemo.holds(model.lifts.demo.catalog, { mistake: directive0.mistake, form: directive0.form, muscle: directive0.muscle })
-	directive = if (is_redelivery or held) ({ has_d: Bool.False, id: -1.I64, view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "", mistake: "", form: "", muscle: "" }) else directive0
+	# next poll brings it back (UpdateDemo.holds). One that moves the page or
+	# the field typed in is held the same way while a steer waits
+	# (UpdateLifts.steer_held, Directive.steers), and its row says why, so a
+	# coach waiting on it, or reading it gone stale, knows to send it again.
+	typing_held = directive0.has_d and !is_redelivery and steer_hold and Directive.steers(directive0, U8.to_i64(model.view))
+	held = directive0.has_d and !is_redelivery and (UpdateDemo.holds(model.lifts.demo.catalog, { mistake: directive0.mistake, form: directive0.form, muscle: directive0.muscle }) or typing_held)
+	_ = if typing_held and directive0.id >= 0 and model.stride_dir != "" {
+		acch = { io, dir: model.stride_dir }
+		hid = directive0.id
+		note = UpdateLifts.held_note(steer_flags)
+		Task.spawn!(program_input, || hold_task!(acch, hid, note))
+	}
+	directive = if (is_redelivery or held) ({ has_d: Bool.False, id: -1.I64, view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "", mistake: "", form: "", muscle: "", exercise: "" }) else directive0
 	if model.quitting {
 		# the wait for the focus clear is short, and answered at full rate; a
 		# panel change queued behind a save in flight is sent once that save
@@ -1415,14 +1476,26 @@ update! = |model0, program_input, io| {
 		# and that lift's refusal, its view, and the movement (UpdateDemo.judge);
 		# only one that would be taken moves the athlete to the lifts tab
 		asked9 = { mistake: directive.mistake, form: directive.form, muscle: directive.muscle }
-		lift_pre = (UpdateLifts.asked(model, directive.lift)) ?? ((LiftPage.open_lift(model)).map_ok(|l| l.exercise) ?? "")
+		# a directive's exercise opens the coach's picks on it, as its lift
+		# opens the athlete's own (LiftPicks.takes)
+		exercise_asked = directive.has_d and LiftPicks.takes(directive.exercise, directive.lift)
+		sub_pre =
+			if exercise_asked {
+				{ lift: "", exercise: directive.exercise }
+			} else {
+				match UpdateLifts.asked(model, directive.lift) {
+					Ok(n) => { lift: n, exercise: "" }
+					Err(_) => LiftPage.subject(model)
+				}
+			}
 		ctx9 = {
-			lift: lift_pre,
-			lift_why: if (directive.has_d) UpdateLifts.refusal(model, directive.lift) else "",
+			lift: sub_pre.lift,
+			exercise: sub_pre.exercise,
+			lift_why: if (directive.has_d) Directive.join_refusal(UpdateLifts.refusal(model, directive.lift), LiftPicks.refusal(directive.exercise, directive.lift)) else "",
 			view: if (directive.has_d) directive.view else -1,
-			shown: UpdateDemo.shown_for(model.lifts.demo, lift_pre),
+			shown: UpdateDemo.shown_for(model.lifts.demo, sub_pre),
 		}
-		lift_asked = directive.has_d and (UpdateLifts.asked(model, directive.lift).is_ok() or UpdateDemo.would_take(model.lifts.demo.catalog, ctx9, asked9))
+		lift_asked = directive.has_d and (UpdateLifts.asked(model, directive.lift).is_ok() or exercise_asked or UpdateDemo.would_take(model.lifts.demo.catalog, ctx9, asked9))
 		view = if (directive.has_d and directive.view >= 0 and directive.view <= Directive.last_view) (
 			match I64.to_u8_try(directive.view) {
 				Ok(v8) => v8
@@ -1433,7 +1506,7 @@ update! = |model0, program_input, io| {
 		{ bests_off2, week_off2, health_off2, week_cursor2 } = UpdateLists.scroll_step({ model, d, win, m0, wheel_by })
 		# the lifts page: a row's click, the keys, the find field's typing,
 		# the wheel over the list, and a directive's lift (UpdateLifts.step)
-		lifts1 = UpdateLifts.step({ model: { ..model, win }, d, keys: if (coach_has_keys) dk else d0, m0, view, wheel_by, lift: if (directive.has_d) directive.lift else "", measure: Scene.measure_of(model) })
+		lifts1 = UpdateLifts.step({ model: { ..model, win }, d, keys: if (coach_has_keys) dk else d0, m0, view, wheel_by, lift: if (directive.has_d) directive.lift else "", exercise: if (exercise_asked) directive.exercise else "", measure: Scene.measure_of(model) })
 		# the open lift's movement: its keys, the pointer over the stage, the
 		# clock, and the catalogue and clip it asks for (UpdateDemo)
 		demo_model = { ..model, win, full, shift, ui_scale: layout.scale, lifts: lifts1 }
@@ -1456,9 +1529,11 @@ update! = |model0, program_input, io| {
 		stage_box = (LiftFacts.page(demo_model)).stage
 		over_stage = m0.x >= stage_box.x and m0.x <= stage_box.x + stage_box.w and m0.y >= stage_box.y and m0.y <= stage_box.y + stage_box.h
 		demo_touched = UpdateDemo.touched({ directive: directive.has_d, on_page: view == 9, input: !(List.is_empty(d.events)) or List.any(d.keys, |k| k != 0) or d.mouse.is_button_pressed(Left) or (over_stage and (demo_pointer.dx != 0 or demo_pointer.dy != 0 or demo_pointer.wheel != 0)) })
+		demo_sub = LiftPage.subject(demo_model)
 		demo_step = UpdateDemo.step({
 			demo: lifts1.demo,
-			lift: (LiftPage.open_lift(demo_model)).map_ok(|l| l.exercise) ?? "",
+			lift: demo_sub.lift,
+			exercise: demo_sub.exercise,
 			box: demo_at.pt,
 			box_px: demo_at.px,
 			keys: if (coach_has_keys or typing0) dk else d0,
@@ -1500,8 +1575,7 @@ update! = |model0, program_input, io| {
 		# a directive's mistake, form or muscle, judged against the open lift's
 		# movement and taken after the step, so a lift the same directive opens
 		# keeps it (UpdateDemo.judge)
-		lift9 = (LiftPage.open_lift(demo_model)).map_ok(|l| l.exercise) ?? ""
-		demo_judged = if (directive.has_d) UpdateDemo.judge(demo_step.demo.catalog, { ..ctx9, lift: lift9, shown: UpdateDemo.shown_for(demo_step.demo, lift9) }, asked9) else { set: Keep, why: "" }
+		demo_judged = if (directive.has_d) UpdateDemo.judge(demo_step.demo.catalog, { ..ctx9, lift: demo_sub.lift, exercise: demo_sub.exercise, shown: UpdateDemo.shown_for(demo_step.demo, demo_sub) }, asked9) else { set: Keep, why: "" }
 		lifts2 = { ..lifts1, demo: { ..UpdateDemo.with_asked(demo_step.demo, demo_judged), target: demo_target } }
 		m = m0
 		# the settings view: a directive's setting the view takes, the frame's
@@ -1803,7 +1877,7 @@ update! = |model0, program_input, io| {
 			place: Map.focus_place({ ..model, view: view2, map: { ..model.map, place: map_place2 } }),
 			places: Map.focus_places({ ..model, view: view2 }),
 			# the lift open on the lifts tab, named while it shows
-			lift: (if (view2 == 9) (LiftPage.open_lift({ ..model, lifts: lifts2 })).map_ok(|l| l.exercise) ?? "" else ""),
+			lift: (if (view2 == 9 and !(LiftPage.suggested({ ..model, lifts: lifts2 }))) (LiftPage.open_lift({ ..model, lifts: lifts2 })).map_ok(|l| l.exercise) ?? "" else ""),
 			# what the lift's stage shows, named while the lifts tab shows: the
 			# exercise the body does, the mistake and form in view, the muscle
 			# shown alone, or why no movement shows (UpdateDemo.seen)
@@ -1842,7 +1916,7 @@ update! = |model0, program_input, io| {
 			Err(_) if directive.capture == "webm_start" => "capture webm_start: the window has not finished loading"
 			_ => ""
 		}
-		refused9 = if (directive.has_d and directive.id >= 0) (Directive.join_refusal(Directive.refusals_for(UpdateCoach.judged(directive, model.coach.on), cursor_why, want_sel2, model.trace.sel, model.trace.ids, rec_active, cap_pending), Directive.join_refusal(UpdateCurve.curve_refusal(model.curve.keys, directive.family), Directive.join_refusal(UpdateCoach.pane_off_refusal(model.coach.on, directive.pane), Directive.join_refusal(UpdateLists.week_refusal(directive.cursor_day, week_why), Directive.join_refusal(rec_why, Directive.join_refusal(set_why, Directive.join_refusal(UpdateMap.place_refusal(model, directive.place, directive.map_id), Directive.join_refusal(UpdateLifts.refusal(model, directive.lift), demo_judged.why))))))))) else ""
+		refused9 = if (directive.has_d and directive.id >= 0) (Directive.join_refusal(Directive.refusals_for(UpdateCoach.judged(directive, model.coach.on), cursor_why, want_sel2, model.trace.sel, model.trace.ids, rec_active, cap_pending), Directive.join_refusal(UpdateCurve.curve_refusal(model.curve.keys, directive.family), Directive.join_refusal(UpdateCoach.pane_off_refusal(model.coach.on, directive.pane), Directive.join_refusal(UpdateLists.week_refusal(directive.cursor_day, week_why), Directive.join_refusal(rec_why, Directive.join_refusal(set_why, Directive.join_refusal(UpdateMap.place_refusal(model, directive.place, directive.map_id), Directive.join_refusal(UpdateLifts.refusal(model, directive.lift), Directive.join_refusal(LiftPicks.refusal(directive.exercise, directive.lift), demo_judged.why)))))))))) else ""
 		# a capture the refusals let through waits on the host for its mark;
 		# the test is the predicate that produced the refusal, so refusal text
 		# elsewhere in the row cannot suppress it. The file is named for the
@@ -1861,6 +1935,11 @@ update! = |model0, program_input, io| {
 				(Bool.True, Ok(v_name)) => Captures.capture_path(model.cwd, v_name)
 				_ => model.rec_path
 			}
+		# who started the recording that runs: the athlete's V or a directive
+		rec_by_key2 =
+			if (cap_ok and directive.capture == "webm_start") Bool.False
+			else if (v_pressed and !rec_active) v_rec.is_ok()
+			else model.rec_by_key
 		wait9 = |name9, path9| { id: directive.id, refused: refused9, path: path9, name: name9, since: tick }
 		pending2 =
 			if (cap_ok and directive.capture == "png") (ArmedShot(wait9(Str.concat(cap_name, ".png"), Captures.capture_path(model.cwd, Str.concat(cap_name, ".png")))))
@@ -1962,7 +2041,7 @@ update! = |model0, program_input, io| {
 		last_active = if (used) tick else model.last_active
 		fps = UpdateDemo.frame_rate({ base: Frame.frame_rate({ busy, tick, last_active }), plays: UpdateDemo.plays_on(lifts2.demo, { on_page: view2 == 9, minimized: program_input.window.minimization == Minimized }), moving: demo_step.moving, full: Frame.full_fps })
 		_ = Window.set_target_fps!(Capped(fps))
-		Ok({ ..model, map: { ..model.map, data: map2, speed: map_speed2, marks: map_marks2, tiles: tile_plan.slots, source: map_source2, planned: (if (planning) { cam: map_rest, tick } else model.map.planned), plan_due: (model.map.plan_due and !planning) or listing.opened, list: list2, naming: naming2, heat: map_heat2, play: map_play2, painted_view: (if (map_paint2) view2 else model.map.painted_view), load: (if (map_spawn) Loading else model.map.load), gen: map_gen2, cam: map_cam2, moved: map_moved2, glide: map_glide2, place: map_place2, drag: map_drag2, swipe: map_swipe2, card: map_card3, rt: map_rt2, paint: map_paint2, painted: (if (map_paint2) map_shown else model.map.painted), sharpen: model.map.sharpen and !map_paint2, paint_tick: (if (map_paint2) tick else model.map.paint_tick) }, last_active, reloading: (if (reload_spawned) Bool.True else model.reloading), range, view: view2, cursor: cursor3, cursor_ahead: ahead3, rec_status: program_input.capture, pending_capture: pending2, rec_path: rec_path2, key_note: key_note2, glow: glow2, glow_on: glow_on2, last_directive: (if (directive.has_d and directive.id >= 0) ({ id: directive.id, refused: refused9, result: "" }) else last_directive1), tick, view_anim, last_focus, bus_out: bus_out or bus_polls, bus_clock, win, ui_percent, ui_scale: layout.scale, mouse_x: m.x, mouse_y: m.y, pointer_seen: seen, list_wheel: list_wheel2, sync: sync2, now_secs: now, scale_at: scale_at2, pane: pane2, pane_save: pane_save2, publish: publish2, full, shift, mouse_in: m.y > (if (view2 == 0) (Board.geom(model)).top else if (view2 == 1) Curve.plot_top else Theme.pad_t) and m.y < win.h - Theme.pad_b, trace: { ..model.trace, zoom: trace_zoom2, swipe: trace_swipe2, pan: trace_pan2, sel: want_sel2, refetch: Bool.False, gen: trace_gen2, loading: (if (trace_fetch) Bool.True else if (moving) Bool.False else model.trace.loading), ghost_sel: want_ghost2, ghost_gen: ghost_gen2, ghost_loading: ghost_loading2, ghost: ghost2, ghost_day: ghost_day2, ghost_dur: ghost_dur2, samples: trace2, segs: segs2m, dur: trace_dur2, day: trace_day2, unit: trace_unit2, splits: trace_splits2, laps: trace_laps2, sets: trace_sets2, hr: trace_hr2, wbal: trace_wbal2, cadence: trace_cad2, layers: layers2, sport: want_sport2 }, curve: { ..model.curve, bests_off: bests_off2, days: want_days, family: want_family }, coach: { ..model.coach, link: coach2, typing: typing2, telling: (if (panel_on) model.coach.telling else ""), emoji: (if (emoji_asks) Reading else model.coach.emoji) }, settings: { ..model.settings, ui: set_ui2 }, health: { ..model.health, off: health_off2, read: health2, due: Bool.False, gen: health_gen2 }, career: { ..model.career, spine_idx: spine_idx }, lifts: { ..lifts2, demo: { ..lifts2.demo, full: fps == Frame.full_fps } }, weeks: { ..model.weeks, cursor: week_cursor3 }, plan: { ..model.plan, week_off: week_off2, detail_day: detail_day2, detail: (if (detail_day2 != model.plan.detail_day) [] else model.plan.detail) } })
+		Ok({ ..model, map: { ..model.map, data: map2, speed: map_speed2, marks: map_marks2, tiles: tile_plan.slots, source: map_source2, planned: (if (planning) { cam: map_rest, tick } else model.map.planned), plan_due: (model.map.plan_due and !planning) or listing.opened, list: list2, naming: naming2, heat: map_heat2, play: map_play2, painted_view: (if (map_paint2) view2 else model.map.painted_view), load: (if (map_spawn) Loading else model.map.load), gen: map_gen2, cam: map_cam2, moved: map_moved2, glide: map_glide2, place: map_place2, drag: map_drag2, swipe: map_swipe2, card: map_card3, rt: map_rt2, paint: map_paint2, painted: (if (map_paint2) map_shown else model.map.painted), sharpen: model.map.sharpen and !map_paint2, paint_tick: (if (map_paint2) tick else model.map.paint_tick) }, last_active, reloading: (if (reload_spawned) Bool.True else model.reloading), range, view: view2, cursor: cursor3, cursor_ahead: ahead3, rec_status: program_input.capture, pending_capture: pending2, rec_path: rec_path2, rec_by_key: rec_by_key2, key_note: key_note2, glow: glow2, glow_on: glow_on2, last_directive: (if (directive.has_d and directive.id >= 0) ({ id: directive.id, refused: refused9, result: "" }) else last_directive1), tick, view_anim, last_focus, bus_out: bus_out or bus_polls, bus_clock, win, ui_percent, ui_scale: layout.scale, mouse_x: m.x, mouse_y: m.y, pointer_seen: seen, list_wheel: list_wheel2, sync: sync2, now_secs: now, scale_at: scale_at2, pane: pane2, pane_save: pane_save2, publish: publish2, full, shift, mouse_in: m.y > (if (view2 == 0) (Board.geom(model)).top else if (view2 == 1) Curve.plot_top else Theme.pad_t) and m.y < win.h - Theme.pad_b, trace: { ..model.trace, zoom: trace_zoom2, swipe: trace_swipe2, pan: trace_pan2, sel: want_sel2, refetch: Bool.False, gen: trace_gen2, loading: (if (trace_fetch) Bool.True else if (moving) Bool.False else model.trace.loading), ghost_sel: want_ghost2, ghost_gen: ghost_gen2, ghost_loading: ghost_loading2, ghost: ghost2, ghost_day: ghost_day2, ghost_dur: ghost_dur2, samples: trace2, segs: segs2m, dur: trace_dur2, day: trace_day2, unit: trace_unit2, splits: trace_splits2, laps: trace_laps2, sets: trace_sets2, hr: trace_hr2, wbal: trace_wbal2, cadence: trace_cad2, layers: layers2, sport: want_sport2 }, curve: { ..model.curve, bests_off: bests_off2, days: want_days, family: want_family }, coach: { ..model.coach, link: coach2, typing: typing2, telling: (if (panel_on) model.coach.telling else ""), emoji: (if (emoji_asks) Reading else model.coach.emoji) }, settings: { ..model.settings, ui: set_ui2 }, health: { ..model.health, off: health_off2, read: health2, due: Bool.False, gen: health_gen2 }, career: { ..model.career, spine_idx: spine_idx }, lifts: { ..lifts2, demo: { ..lifts2.demo, full: fps == Frame.full_fps } }, weeks: { ..model.weeks, cursor: week_cursor3 }, plan: { ..model.plan, week_off: week_off2, detail_day: detail_day2, detail: (if (detail_day2 != model.plan.detail_day) [] else model.plan.detail) } })
 	}
 }
 

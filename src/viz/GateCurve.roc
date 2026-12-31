@@ -295,6 +295,18 @@ expect {
 	List.join(List.map(models, |f| on_level(GateKit.measure, f))) == [] and List.join(List.map(models, |f| on_level(GateKit.builtin_measure, { ..f, model: GateKit.builtin_model(f.model) }))) == []
 }
 
+# Every point's value stands by its dot on the default window, on a larger
+# one and beside the coach panel at its opening split. A narrower view may
+# leave one out where no spot by its dot is free (Labels.place).
+expect {
+	models = List.keep_if(GateCurve.curve_models, |f| Curve.has_records(f.model) and List.any(["500x566", "980x600", "1470x900"], |z| Str.ends_with(f.name, z)))
+	missing = |f| {
+		texts = List.map(Curve.scene(f.model, GateKit.measure), |p| p.item.text)
+		List.keep_if((Curve.story(f.model, GateKit.measure)).points, |q| !(List.contains(texts, q.text)))
+	}
+	!(List.is_empty(models)) and List.all(models, |f| List.is_empty(missing(f)))
+}
+
 # A curve asked for but not loaded yet (a chip clicked, 1/2/3 pressed or a
 # directive applied while its data is on its way) changes nothing the view
 # draws but the loading note: the pills, the title, the units, the colour,

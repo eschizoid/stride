@@ -102,19 +102,24 @@ Import :: [].{
 	StrengthSkipped : { activity_id : Str, reason_code : Str, dropped : List(StravaLog.Dropped) }
 	StrengthImportOutcome : { imported : List(StrengthImported), skipped : List(StrengthSkipped) }
 
+	# The text a command is handed: a file's, or stdin's for `-`, as UTF-8.
+	# Every command whose input is a file or stdin reads it here.
+	read_text! : Str => Try(Str, [UnreadableInput])
+	read_text! = |src|
+		if src == "-" {
+			match Stdin.read_to_end!() {
+				Ok(bytes) => Str.from_utf8(bytes).map_err(|_| UnreadableInput)
+				Err(_) => Err(UnreadableInput)
+			}
+		} else {
+			Path.read_utf8!(Path.utf8(src)).map_err(|_| UnreadableInput)
+		}
+
 	import_strength_log! : Str => Try({}, _)
 	import_strength_log! = |src| {
 		db = Db.open_db!({})?
 		label = if (src == "-") "stdin" else src
-		text_result =
-			if src == "-" {
-				match Stdin.read_to_end!() {
-					Ok(bytes) => Str.from_utf8(bytes).map_err(|_| UnreadableInput)
-					Err(_) => Err(UnreadableInput)
-				}
-			} else {
-				Path.read_utf8!(Path.utf8(src)).map_err(|_| UnreadableInput)
-			}
+		text_result = read_text!(src)
 		match text_result {
 			Err(UnreadableInput) => Output.err_out!("unreadable_file", "couldn't read ${label} — pass a file holding the JSON Strava's connector returned, or `-` to read it from stdin")
 			Err(other) => Err(other)

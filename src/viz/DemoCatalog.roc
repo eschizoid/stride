@@ -3,7 +3,8 @@
 # implement its name names, and its usual mistakes. Any exercise can be
 # opened from here by its id or its name, whether or not the athlete ever
 # logged it. The shares colour the body and enter no number (ADR 0026). Pure.
-import DemoNames
+import core.DemoNames
+import core.ExerciseWords
 
 DemoCatalog :: [].{
 	Muscle : { name : Str, share : F32 }
@@ -53,10 +54,12 @@ DemoCatalog :: [].{
 		}
 	}
 
-	# The exercise a logged lift is surely the same as, through the table.
+	# The exercise a logged lift is surely the same as, by the rule the
+	# engine reads a logged lift with (core ExerciseWords.catalogue_id):
+	# stride's table of names, else the exercise whose own name it is.
 	for_lift : List(Entry), Str -> Try(Entry, [NoSureMatch, NotInCatalogue])
 	for_lift = |entries, lift| {
-		id = DemoNames.exercise_for(lift)?
+		id = ExerciseWords.catalogue_id(lift) ? |_| NoSureMatch
 		match List.find_first(entries, |e| e.id == id) {
 			Ok(e) => Ok(e)
 			Err(_) => Err(NotInCatalogue)
@@ -85,9 +88,10 @@ expect match DemoCatalog.read(sample) {
 	Err(_) => Bool.False
 }
 
-# a logged lift reaches its exercise only through the table
+# a logged lift reaches its exercise through the table, or by the
+# exercise's own name in any spelling
 expect match DemoCatalog.read(sample) {
-	Ok(entries) => (DemoCatalog.for_lift(entries, "Goblet Squat")).is_ok() and DemoCatalog.for_lift(entries, "Dumbbell Row") == Err(NoSureMatch) and DemoCatalog.for_lift(entries, "Bench Press") == Err(NotInCatalogue)
+	Ok(entries) => (DemoCatalog.for_lift(entries, "Goblet Squat")).is_ok() and (DemoCatalog.for_lift(entries, "smith machine squats")).is_ok() and DemoCatalog.for_lift(entries, "Dumbbell Row") == Err(NoSureMatch) and DemoCatalog.for_lift(entries, "Bench Press") == Err(NotInCatalogue)
 	Err(_) => Bool.False
 }
 

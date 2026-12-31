@@ -41,11 +41,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         # this job never builds, packages or tests the window, so the lift
-        # demo library (assets/demo/data) stays out of its checkout
+        # demo library (assets/demo/data) stays out of its checkout, all but
+        # the catalogue the engine's exercise search is generated from
         with:
           sparse-checkout: |
             /*
-            !/assets/demo/data/
+            !/assets/demo/data/*
+            /assets/demo/data/catalog.json
           sparse-checkout-cone-mode: false
 
       - name: Provide unzip on Windows runners that lack it
@@ -84,6 +86,13 @@ jobs:
       - name: Check the Windows zone table is what CLDR's zone files generate
         shell: bash
         run: sh tools/windows-zones.sh --check
+
+      # The exercise library the engine searches with no window installed must
+      # be what tools/exercise-catalog.sh generates from the catalogue the
+      # window's demo reads.
+      - name: Check the engine's exercise catalogue is the demo's
+        shell: bash
+        run: sh tools/exercise-catalog.sh --check
 
       # main.roc has no expects, because effectful expects can't run under the test
       # runner, so the type-check above is what covers it.

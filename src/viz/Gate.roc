@@ -64,7 +64,6 @@ import "DemoChips.roc" as demo_chips_src : Str
 import "DemoData.roc" as demo_data_src : Str
 import "DemoDraw.roc" as demo_draw_src : Str
 import "DemoLod.roc" as demo_lod_src : Str
-import "DemoNames.roc" as demo_names_src : Str
 import "DemoPack.roc" as demo_pack_src : Str
 import "DemoPose.roc" as demo_pose_src : Str
 import "DemoStage.roc" as demo_stage_src : Str
@@ -101,6 +100,7 @@ import "EmojiSet.roc" as emoji_set_src : Str
 import "Shapes.roc" as shapes_src : Str
 import "LiftFacts.roc" as lift_facts_src : Str
 import "LiftList.roc" as lift_list_src : Str
+import "LiftPicks.roc" as lift_picks_src : Str
 import "LiftPage.roc" as lift_page_src : Str
 import "LiftStage.roc" as lift_stage_src : Str
 import "Strength.roc" as strength_src : Str
@@ -207,7 +207,6 @@ Gate :: [].{
 		{ name: "DemoData", src: demo_data_src },
 		{ name: "DemoDraw", src: demo_draw_src },
 		{ name: "DemoLod", src: demo_lod_src },
-		{ name: "DemoNames", src: demo_names_src },
 		{ name: "DemoPack", src: demo_pack_src },
 		{ name: "DemoPose", src: demo_pose_src },
 		{ name: "DemoStage", src: demo_stage_src },
@@ -245,6 +244,7 @@ Gate :: [].{
 		{ name: "Shapes", src: shapes_src },
 		{ name: "LiftFacts", src: lift_facts_src },
 		{ name: "LiftList", src: lift_list_src },
+		{ name: "LiftPicks", src: lift_picks_src },
 		{ name: "LiftPage", src: lift_page_src },
 		{ name: "LiftStage", src: lift_stage_src },
 		{ name: "Strength", src: strength_src },
@@ -664,4 +664,15 @@ expect {
 		and List.any(seeded, |f| List.any(Career.owned(f.model, GateKit.measure), |o| Str.contains(o.key, label)))
 		and List.all(seeded, |f| List.all(List.keep_if(Career.owned(f.model, GateKit.measure), |o| Str.contains(o.key, "fitness starts on")), |o| o.box.y >= (Career.geom(f.model)).titles.fit - 1.0 and o.box.y + o.box.h <= (Career.geom(f.model)).titles.th))
 		and !(List.any(List.keep_if(GateCareer.career_models, |f| !(Str.contains(f.name, "seeded"))), |f| List.any(Career.owned(f.model, GateKit.measure), |o| Str.contains(o.key, "first four weeks"))))
+}
+
+# The lifts page is one page in two modes, the athlete's own lifts and the
+# coach's picks: no module but LiftFacts.page lays it out, so neither mode
+# can grow a second layout of its own, and Strength alone lists the cards
+# it draws.
+expect {
+	srcs = List.keep_if(Gate.sources, |s| s.name != "LiftPage")
+	layouts = List.map(List.keep_if(srcs, |s| Str.contains(s.src, "LiftPage.layout_with(")), |s| s.name)
+	figures = List.map(List.keep_if(Gate.sources, |s| Str.contains(s.src, "Marks.figure(\"lifts\"")), |s| s.name)
+	layouts == ["LiftFacts"] and figures == ["Strength"]
 }

@@ -215,7 +215,7 @@ DemoStage :: [].{
 # leaving it
 expect {
 	measure = |t, _size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * 5.41
-	s = { lift: "Back Squat", clip: "barbell-squat-female.bin", name: "Barbell Squat", mistakes: [{ id: "knees", label: "Knees cave in", region: "knees" }, { id: "chest", label: "Chest falls forward", region: "chest" }, { id: "depth", label: "Squat is too shallow", region: "hips" }], muscles: [{ name: "Quads", share: 1.0 }] }
+	s = { lift: "Back Squat", exercise: "", clip: "barbell-squat-female.bin", name: "Barbell Squat", mistakes: [{ id: "knees", label: "Knees cave in", region: "knees" }, { id: "chest", label: "Chest falls forward", region: "chest" }, { id: "depth", label: "Squat is too shallow", region: "hips" }], muscles: [{ name: "Quads", share: 1.0 }] }
 	ask = StateLifts.no_demo.ask
 	meets = |a, b| a.x < b.x + b.w and b.x < a.x + a.w and a.y < b.y + b.h and b.y < a.y + a.h
 	inside = |b, r| b.x >= r.x - 0.01 and b.x + b.w <= r.x + r.w + 0.01 and b.y >= r.y - 0.01 and b.y + b.h <= r.y + r.h + 0.01
@@ -240,7 +240,7 @@ expect {
 # naming the one shown, and the first when none is
 expect {
 	measure = |t, _size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * 5.41
-	s = { lift: "Goblet Squat", clip: "", name: "", mistakes: [{ id: "knees", label: "Knees cave in", region: "knees" }, { id: "heels", label: "Heels come off the floor", region: "feet" }], muscles: [] }
+	s = { lift: "Goblet Squat", exercise: "", clip: "", name: "", mistakes: [{ id: "knees", label: "Knees cave in", region: "knees" }, { id: "heels", label: "Heels come off the floor", region: "feet" }], muscles: [] }
 	ask = StateLifts.no_demo.ask
 	box = { x: 0, y: 0, w: 216, h: 300 }
 	l = DemoStage.lay(measure, box, { ..StateLifts.no_demo, ask: { ..ask, mistake: Wrong("heels") } }, s, -1, -1)
@@ -253,7 +253,7 @@ expect {
 # the clock's chips and moves neither the band nor the picture
 expect {
 	measure = |t, _size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * 5.41
-	s = { lift: "Goblet Squat", clip: "", name: "", mistakes: [{ id: "knees", label: "Knees cave in", region: "knees" }, { id: "heels", label: "Heels come off the floor", region: "feet" }], muscles: [] }
+	s = { lift: "Goblet Squat", exercise: "", clip: "", name: "", mistakes: [{ id: "knees", label: "Knees cave in", region: "knees" }, { id: "heels", label: "Heels come off the floor", region: "feet" }], muscles: [] }
 	ask = StateLifts.no_demo.ask
 	box = { x: 176, y: 92, w: 216, h: 298 }
 	none = DemoStage.lay(measure, box, StateLifts.no_demo, s, -1, -1)
