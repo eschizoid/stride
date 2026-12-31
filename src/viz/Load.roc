@@ -489,6 +489,7 @@ Load :: [].{
 			rec_status: Idle,
 			pending_capture: NoCapture,
 			rec_path: "",
+			rec_by_key: Bool.False,
 			rec_ext: if (boot) "" else Platform.recording_ext((Platform.system!(acc.io)).system),
 			key_note: { text: "", bad: Bool.False, at: 0 },
 			glow: Unbuilt,

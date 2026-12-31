@@ -31,14 +31,20 @@ UpdateLifts :: [].{
 	finding : Ui.Model -> Bool
 	finding = |model| model.view == 9 and model.lifts.find.on
 
-	# Whether a steer to the coach's picks waits: while a field takes the
-	# athlete's typing (a settings value, the map's list, the lifts find
-	# field) a switch of view would turn the rest of what they type into the
-	# window's keys, R, U and S as commands and ESC as quit, and while a
-	# recording runs it would cut what is recorded. A new set of picks, and
-	# the coach's exercise, land on the first poll after.
+	# Whether a steer waits: while a field takes the athlete's typing (a
+	# settings value, the map's list, the lifts find field) a switch of view
+	# would turn the rest of what they type into the window's keys, R, U and
+	# S as commands and ESC as quit, and while a recording the athlete
+	# started runs (athlete_recording) it would cut what they record. A new
+	# set of picks and every directive that moves the page land on the first
+	# poll after.
 	steer_held : { settings : Bool, map_list : Bool, lifts_find : Bool, recording : Bool } -> Bool
 	steer_held = |t| t.settings or t.map_list or t.lifts_find or t.recording
+
+	# a recording a steer waits out: one running that the athlete started
+	# with V; one a directive started, as a recorded tour, holds nothing
+	athlete_recording : Bool, Bool -> Bool
+	athlete_recording = |active, by_key| active and by_key
 
 	# what a held directive's row says while it waits, so a coach whose
 	# request is still pending, or went stale, knows why and sends it again
@@ -276,4 +282,16 @@ expect {
 		and UpdateLifts.held_note({ ..none, map_list: Bool.True }) == "held while the athlete types in the map's list of places; it applies when they stop"
 		and UpdateLifts.held_note({ ..none, lifts_find: Bool.True }) == "held while the athlete types in the lifts find field; it applies when they stop"
 		and UpdateLifts.held_note({ ..none, recording: Bool.True }) == "held while a recording runs; it applies when it stops"
+}
+
+# a recording the coach started lets the next view change through, one the
+# athlete started with V holds it, and typing holds it whoever started the
+# recording
+expect {
+	none = { settings: Bool.False, map_list: Bool.False, lifts_find: Bool.False, recording: Bool.False }
+	coach_rec = { ..none, recording: UpdateLifts.athlete_recording(Bool.True, Bool.False) }
+	athlete_rec = { ..none, recording: UpdateLifts.athlete_recording(Bool.True, Bool.True) }
+	!(UpdateLifts.steer_held(coach_rec)) and UpdateLifts.steer_held(athlete_rec)
+		and UpdateLifts.steer_held({ ..coach_rec, settings: Bool.True })
+		and !(UpdateLifts.athlete_recording(Bool.False, Bool.True))
 }

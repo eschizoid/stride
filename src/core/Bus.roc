@@ -200,6 +200,9 @@ Bus :: [].{
 	# older unconsumed rows close as superseded; the winner stays PENDING
 	# until the frame that applies it reports back through mark_sql, so a
 	# crash between read and apply leaves it retryable within the window
+	supersede_sql : Str
+	supersede_sql = "UPDATE viz_directives SET consumed = 1, status = 'superseded' WHERE id < :id AND consumed = 0"
+
 	# the note a window leaves on a directive it holds, read first so a held
 	# directive polled again writes nothing when the note stands
 	held_note_sql : Str
@@ -207,9 +210,6 @@ Bus :: [].{
 
 	hold_sql : Str
 	hold_sql = "UPDATE viz_directives SET error = :e WHERE id = :id AND consumed = 0"
-
-	supersede_sql : Str
-	supersede_sql = "UPDATE viz_directives SET consumed = 1, status = 'superseded' WHERE id < :id AND consumed = 0"
 
 	# the terminal outcome, written by whoever applied the directive; :e
 	# carries the refused fields, '' when every field was honoured, :r the

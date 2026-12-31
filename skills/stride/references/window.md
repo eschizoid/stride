@@ -80,7 +80,7 @@ Antigravity asks for every command. Never ask the athlete to skip approvals or g
 3. **Verify by id.** `stride viz show ... --wait` waits for the window's answer, at most `wait_seconds`, and returns its
    `status`: `applied`; `applied_partial`, with `error` naming each refused field and why; `superseded` (a newer request
    won); or `pending` when the window has not answered yet, with `error` saying so when the window holds it while the
-   athlete types in a field or a recording runs
+   athlete types in a field or runs a recording they started
    (`held while the athlete types in a settings value; it applies when they stop`): it applies on its own when they
    stop, and one that went `stale` while held says so too, so send it again. With no window open it answers at once with
    `window_live` false. `history` in `stride viz --json`, the last ten requests, holds the same outcome by id, and

@@ -173,6 +173,10 @@ Ui :: [].{
 		pending_capture : PendingCapture,
 		# the file the running (or last) recording writes, absolute
 		rec_path : Str,
+		# whether the running recording was started by the athlete's V, which
+		# a steer to another view waits out; one a directive started, as a
+		# recorded tour, holds none of the directives after it
+		rec_by_key : Bool,
 		# the extension of the format a recording is written in on the
 		# window's system (Platform.recording_ext), "" until the load has
 		# asked the system
