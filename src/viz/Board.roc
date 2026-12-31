@@ -354,7 +354,7 @@ Board :: [].{
 			if (k.none_yet) [{ name: if (at_step == 0) "no load yet" else "none yet", kind: Outline, gap: inner }] else [],
 			if (k.planned) [{ name: "planned", kind: Dashed, gap: inner }] else [],
 		])
-		List.concat(lines, if (at_step == 0 or List.is_empty(kinds)) kinds else List.prepend(kinds, { name: "load", kind: Word, gap: Theme.key_gap }))
+		List.concat(lines, if (at_step == 0 or List.is_empty(kinds)) kinds else List.prepend(kinds, { name: "load", kind: Word, gap: Marks.word_gap }))
 	}
 
 	# the key's items at a step from (x0, y0), an item that would pass the
