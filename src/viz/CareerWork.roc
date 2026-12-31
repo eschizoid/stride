@@ -276,6 +276,18 @@ CareerWork :: [].{
 	# the longest axis a page's sessions draw on
 	page_axis : List(Db.Work) -> { top : I64, step : I64 }
 	page_axis = |sessions| longest_axis(List.fold(List.keep_if(sessions, told), 0, |a, w| I64.max(a, w.stored.longest_s)))
+
+	# the months of a series that set a new best, by index and value: the
+	# first measured month, then each that beat every month before it
+	bests_of : List(Db.CareerMonth) -> List({ i : U64, v : I64 })
+	bests_of = |months|
+		(
+			List.fold(
+				List.map_with_index(months, |m, i| { m, i }),
+				{ run: 0.I64, out: [] },
+				|st, x| if (x.m.spine_v > st.run) { run: x.m.spine_v, out: List.append(st.out, { i: x.i, v: x.m.spine_v }) } else st,
+			)
+		).out
 }
 
 # a reading as the fixtures store one: told with `work` of `read` seconds

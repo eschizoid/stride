@@ -1645,7 +1645,7 @@ Career :: [].{
 	# month before it. A series that never moved has one.
 	best_dots : Geom -> List({ x : F32, y : F32, i : U64, v : I64 })
 	best_dots = |g|
-		if (!(g.ready)) [] else List.keep_oks(bests_of(g.months), |b| if (xf(g, b.i) <= g.head_x) Ok({ x: xf(g, b.i), y: yf(g, b.v), i: b.i, v: b.v }) else Err(Ahead))
+		if (!(g.ready)) [] else List.keep_oks(CareerWork.bests_of(g.months), |b| if (xf(g, b.i) <= g.head_x) Ok({ x: xf(g, b.i), y: yf(g, b.v), i: b.i, v: b.v }) else Err(Ahead))
 
 	# the threshold line's end: its last month's place and value, when that
 	# month was measured (a carried end names its month instead), once the
@@ -1692,18 +1692,6 @@ Career :: [].{
 			Err(Narrow) => Bool.False
 			_ => Bool.True
 		}
-
-	# the months of a series that set a new best, by index and value: the
-	# first measured month, then each that beat every month before it
-	bests_of : List(Db.CareerMonth) -> List({ i : U64, v : I64 })
-	bests_of = |months|
-		(
-			List.fold(
-				List.map_with_index(months, |m, i| { m, i }),
-				{ run: 0.I64, out: [] },
-				|st, x| if (x.m.spine_v > st.run) { run: x.m.spine_v, out: List.append(st.out, { i: x.i, v: x.m.spine_v }) } else st,
-			)
-		).out
 
 	# the dots the threshold panel draws: every new best
 	threshold_dots : Geom -> List({ x : F32, y : F32, i : U64 })
@@ -2769,8 +2757,8 @@ expect {
 # the same value add none
 expect {
 	mo = |v| { month: "2026-01", load: 100, spine_v: v, fit: 100, partial: Bool.False }
-	Career.bests_of([mo(0), mo(770), mo(770), mo(0), mo(770)]) == [{ i: 1, v: 770 }]
-		and Career.bests_of([mo(1790), mo(1850), mo(1700), mo(1850), mo(2710), mo(2350)]) == [{ i: 0, v: 1790 }, { i: 1, v: 1850 }, { i: 4, v: 2710 }]
+	CareerWork.bests_of([mo(0), mo(770), mo(770), mo(0), mo(770)]) == [{ i: 1, v: 770 }]
+		and CareerWork.bests_of([mo(1790), mo(1850), mo(1700), mo(1850), mo(2710), mo(2350)]) == [{ i: 0, v: 1790 }, { i: 1, v: 1850 }, { i: 4, v: 2710 }]
 		and Career.month_name("2023-04") == "Apr 2023" and Career.fit_word(375) == "38" and Career.fit_word(3) == "0.3" and Career.fit_word(94) == "9.4" and Career.fit_word(95) == "10"
 }
 
