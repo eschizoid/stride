@@ -627,8 +627,13 @@ Board :: [].{
 	# A plot that cannot keep plot_least once the notes and the tiles have
 	# given way gives way itself, its key with it: one line takes the
 	# chart's place (gone_text), and no day card opens.
+	# the plot's least height on a window that keeps its charts but is not
+	# Full, where the band and the tiles have given way
+	plot_floor : Ui.Model -> F32
+	plot_floor = |model| if (Chrome.keeps_charts(model.win) and narrow(model.win.w)) 100.0 else plot_least
+
 	plot_gone : Ui.Model -> Bool
-	plot_gone = |model| plotted(model) and plot_h_for(model, key_rows(model), compact(model)) < plot_least
+	plot_gone = |model| plotted(model) and !(Chrome.keeps_charts(model.win)) and plot_h_for(model, key_rows(model), compact(model)) < plot_least
 
 	# whether the board draws its plot
 	plot_drawn : Ui.Model -> Bool

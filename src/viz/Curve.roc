@@ -1040,7 +1040,7 @@ Curve :: [].{
 		# its end
 		one_h = card_head + ((List.first(ls)).map_ok(|l| l.h) ?? table_pitch) + 2.0 * Scroll.more_room + card_foot
 		gone =
-			if (!stacked or top + chart_need(key_stack, top) + cards_gap + one_h <= bottom) Drawn
+			if (!stacked or Chrome.keeps_charts(win) or top + chart_need(key_stack, top) + cards_gap + one_h <= bottom) Drawn
 			else if (top + hidden_h + cards_gap + one_h <= bottom) Curve
 			else Both
 		side_y = if (gone == Drawn) F32.max(top + chart_low + cards_gap, bottom - need_of(ls)) else top + hidden_h + cards_gap
