@@ -393,8 +393,10 @@ Table :: [].{
 			}
 		pos = if (pos_text == "") [] else [fix(Scene.data(Str.join_with(Wrap.fit(caption_text(pos_text, seed_text(model)), Wrap.cols_for(inner.w, 7.8), 1), ""), 13.0, ink_muted), inner.x, caption_y, Left, card)]
 		head = List.join([
-			# the title gives way where the chip row cannot hold it, as on a Narrow view
-			if (Days.title_x + measure(title_text, 15.0, Prose) <= Theme.right_edge(model.win.w)) [fix(Scene.prepared(model.plan.table_title, title_text, 15.0, Prose, ink_muted), Days.title_x, 70.0, Left, panel)] else [],
+			# the title on the chip row, or where the row cannot hold it at its
+			# size, as on a Narrow view, wrapped smaller into the room beside the
+			# mode control, never dropped
+			if (Days.title_x + measure(title_text, 15.0, Prose) <= Theme.right_edge(model.win.w)) [fix(Scene.prepared(model.plan.table_title, title_text, 15.0, Prose, ink_muted), Days.title_x, 70.0, Left, panel)] else List.map_with_index(Wrap.to_room(measure, title_text, 12.0, Prose, Theme.right_edge(model.win.w) - Days.title_x), |l, i| fix(Scene.prose(l, 12.0, ink_muted), Days.title_x, Theme.chip_top + U64.to_f32(i) * 13.0, Left, panel)),
 			# the column headers head the rows, so with no row there are none and
 			# one line in the card says what fills the table
 			if (List.is_empty(model.data)) List.map_with_index(Wrap.to_width(empty_text(model), inner.w, |s| measure(s, 13.0, Data)), |ln, i| fix(Scene.data(ln, 13.0, ink_muted), inner.x, inner.y + U64.to_f32(i) * 17.0, Left, card)) else List.keep_oks(

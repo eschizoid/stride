@@ -235,7 +235,7 @@ Plan :: [].{
 	# for a second line where its weather block has one (`wx2`), so every row
 	# of one line stands one pitch from the next, written or done.
 	row_height : Db.PlanRow, U64, F32, Bool -> F32
-	row_height = |p, cols, drop, wx2| (drop + U64.to_f32(List.len(row_lines(p, cols))) * 18.0 + U64.to_f32(List.len(Wrap.wrap(result_text(p), cols))) * 16.0 + 12.0).max(if (wx2) wx_row_h else row_pitch)
+	row_height = |p, cols, drop, wx2| (drop + U64.to_f32(List.len(row_lines(p, cols))) * 18.0 + U64.to_f32(List.len(result_lines(p, cols))) * 16.0 + 12.0).max(if (wx2) wx_row_h else row_pitch)
 
 	# one row's pitch, a line and its gap
 	row_pitch : F32
@@ -262,6 +262,11 @@ Plan :: [].{
 				)
 			).out
 		}
+
+	# a row's outcome wrapped between words to its column, a number never
+	# parted from its unit (Wrap.to_room, measured in the data face's cells)
+	result_lines : Db.PlanRow, U64 -> List(Str)
+	result_lines = |p, cols| Wrap.to_room(|s, _size, _face| U64.to_f32(Str.count_utf8_bytes(s)) * 7.2, result_text(p), 11.0, Data, U64.to_f32(cols) * 7.2)
 
 	# where a row's prescription starts
 	text_x : F32
@@ -374,8 +379,11 @@ Plan :: [].{
 	# fills the window's height whatever its rows' heights.
 	ladder : Ui.Model -> { heights : List(F32), top : F32, room : F32, cols : U64, wide : U64, card_y : F32 }
 	ladder = |model| {
-		cols = Wrap.cols_for((if (wx_shown(model)) wx_x(model) else status_x(model)) - 16.0 - text_at(model.win.w), 7.2)
-		wide = Wrap.cols_for(status_x(model) - 16.0 - text_at(model.win.w), 7.2)
+		# a Narrow view drops a row's words under its day, type and status,
+		# so they run to the card's inner right edge
+		right = if (narrow(model.win.w)) inner_right(model.win.w) + 16.0 else status_x(model)
+		cols = Wrap.cols_for((if (wx_shown(model) and !(narrow(model.win.w))) wx_x(model) else right) - 16.0 - text_at(model.win.w), 7.2)
+		wide = Wrap.cols_for(right - 16.0 - text_at(model.win.w), 7.2)
 		base = 100.0 + (today_card(model)).h + Theme.card_gap + Theme.card_pad
 		heights = List.map2(model.plan.rows, wx_twos(model), |p, two| row_height(p, if (p.past) wide else cols, text_drop(model.win.w), two))
 		# a list that overflows keeps the room of its "more above" line over
@@ -1006,7 +1014,7 @@ Plan :: [].{
 							fix(Scene.data(chip_text(r.p, (type_pill(r.top)).w - 8.0, |t| measure(t, 11.0, Data)), 11.0, type_color(r.p.typ)), 196.0, (type_pill(r.top)).y + pill_text_y, Center, type_pill(r.top)),
 						],
 						List.map_with_index(pl, |ln, i| fix(Scene.data(ln, 12.0, ink), tx, ty + U64.to_f32(i) * 18.0, Left, card)),
-						List.map_with_index(Wrap.wrap(result_text(r.p), r.cols), |ln, i| fix(Scene.data(ln, 11.0, rcol), tx, ty + nl * 18.0 + U64.to_f32(i) * 16.0, Left, card)),
+						List.map_with_index(result_lines(r.p, r.cols), |ln, i| fix(Scene.data(ln, 11.0, rcol), tx, ty + nl * 18.0 + U64.to_f32(i) * 16.0, Left, card)),
 						[fix(Scene.data(row_status(model.plan.rows, r.p), 12.0, scol), inner_right(model.win.w), r.top, Right, card)],
 					])
 				},

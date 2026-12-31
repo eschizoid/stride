@@ -176,7 +176,11 @@ Zones :: [].{
 	# without one; a strap's hard session judges the 60-day windows that
 	# hold it (ADR 0024), the clause each sentence ends with.
 	settle : List(Str), Bool -> Str
-	settle = |sports, agent| Say.coach_or(agent, "Tell the coach one recent ${one_sport(sports)}race or best time and that settles the last two months;", "Telling stride one recent ${one_sport(sports)}race or best time (`${tell_for(one_sport(sports))}`) settles the last two months;")
+	settle = |sports, agent| Say.coach_or(agent, "Tell the coach one recent ${one_sport(sports)}race or best time and that settles the last two months;", "Telling stride one recent ${one_sport(sports)}race or best time settles the last two months - `${tell_for(one_sport(sports))}`;")
+
+	# the step alone, the form a headline short of room keeps
+	settle_short : List(Str), Bool -> Str
+	settle_short = |sports, agent| Say.coach_or(agent, "Tell the coach one recent ${one_sport(sports)}race or best time.", "Tell stride one recent ${one_sport(sports)}race or best time - `${tell_for(one_sport(sports))}`.")
 
 	# the told effort's command for the sport the words name, as the engine
 	# writes it (core Say.tells), the bare command for any other
@@ -194,20 +198,23 @@ Zones :: [].{
 	# boundary its shares read is an estimate, for which sports when not all,
 	# and what their zones came from; then shorter forms of it the layout
 	# falls back to, in turn, while a longer one would leave the plot under
-	# plot_least: with the hours not known in one clause, then without them.
-	# The estimate stays in every form, and the tiles still give the hours
-	# not known.
+	# plot_least: the hours not known in one clause with the step that
+	# settles them, then that clause and the step alone. Every form keeps the
+	# step and the estimate, and the tiles still give the hours not known.
 	headlines : Ui.Model -> List(Str)
 	headlines = |model| {
 		weeks = model.weeks.zones
 		base = base_headline(weeks)
 		est = estimate_text(shown_zones(model))
 		u = List.fold(weeks, 0, |a, w| a + w.unjudged_s)
-		short = if (u > 0) "${unknown_short(u)}." else ""
+		sports = model.weeks.basis.unjudged_sports
+		agent = model.coach.on
+		short = if (u > 0) "${unknown_short(u)}. ${settle(sports, agent)} a heart-rate strap on one hard session settles the two months after it." else ""
+		shorter = if (u > 0) "${unknown_short(u)}. ${settle_short(sports, agent)}" else ""
 		[
-			joined([base, unknown_text(weeks, model.weeks.basis.unjudged_sports, model.coach.on), est]),
+			joined([base, unknown_text(weeks, sports, agent), est]),
 			joined([base, short, est]),
-			joined([base, est]),
+			joined([base, shorter, est]),
 		]
 	}
 
@@ -554,12 +561,22 @@ Zones :: [].{
 	empty_pitch = 18.0
 
 	empty_lines : Ui.Model, Scene.Measure -> List(Str)
-	empty_lines = |model, measure| wrap(measure, empty_text(model), empty_size, Data, Theme.right_edge(model.win.w) - Theme.edge_l - 2.0 * Theme.card_pad)
+	empty_lines = |model, measure| {
+		f = empty_face(model)
+		wrap(measure, empty_text(model), f.size, f.face, Theme.right_edge(model.win.w) - Theme.edge_l - 2.0 * Theme.card_pad)
+	}
+
+	# the empty card's face: the lead's, prose at head_size in ink, while it
+	# says the hours not known, so that sentence looks the same as the lead
+	# that carries it beside a chart; the data face otherwise
+	empty_face : Ui.Model -> { size : F32, pitch : F32, face : Scene.Face, color : Color.Rgba }
+	empty_face = |model|
+		if (List.any(model.weeks.zones, |w| w.unjudged_s > 0)) { size: head_size, pitch: head_pitch, face: Prose, color: Theme.ink } else { size: empty_size, pitch: empty_pitch, face: Data, color: Theme.ink_muted }
 
 	empty_card : Ui.Model, Scene.Measure -> Labels.Rect
 	empty_card = |model, measure| {
 		n = U64.max(1, List.len(empty_lines(model, measure)))
-		{ x: Theme.edge_l, y: Theme.body_top, w: Theme.right_edge(model.win.w) - Theme.edge_l, h: F32.max(2.0 * Theme.card_pad + U64.to_f32(n - 1) * empty_pitch + empty_size, model.win.h - Theme.card_floor - Theme.body_top) }
+		{ x: Theme.edge_l, y: Theme.body_top, w: Theme.right_edge(model.win.w) - Theme.edge_l, h: F32.max(2.0 * Theme.card_pad + U64.to_f32(n - 1) * (empty_face(model)).pitch + (empty_face(model)).size, model.win.h - Theme.card_floor - Theme.body_top) }
 	}
 
 	# the card and the tiles the view draws, the one list it draws them
@@ -704,7 +721,7 @@ Zones :: [].{
 			if !(charted(model)) {
 				# the empty chart's line, inside its card, wrapped to its room
 				card = empty_card(model, measure)
-				List.map_with_index(empty_lines(model, measure), |l, i| fix(Scene.data(l, empty_size, ink_muted), inner_x, card.y + Theme.card_pad + U64.to_f32(i) * empty_pitch, Left, card))
+				List.map_with_index(empty_lines(model, measure), |l, i| fix(if ((empty_face(model)).face == Prose) Scene.prose(l, (empty_face(model)).size, (empty_face(model)).color) else Scene.data(l, empty_size, ink_muted), inner_x, card.y + Theme.card_pad + U64.to_f32(i) * (empty_face(model)).pitch, Left, card))
 			} else {
 				lay = layout(model, measure)
 				card = lay.card
@@ -1161,7 +1178,7 @@ expect {
 		# agent at hand, the command in a terminal without one
 		and Zones.unjudged_empty(181800, ["Run"], Bool.True) == "stride can't tell how hard your 50.5 h of sessions in the last 12 weeks were: it knows no hard running effort to compare them with. Tell the coach one recent race or best time and that settles the last two months; wearing a heart-rate strap for one hard session settles the two months after it."
 		and Zones.unknown_text([{ ..unknown, unjudged_s: 16200 }], ["Rowing", "VirtualRow"], Bool.True) == "stride can't tell how hard 4.5 h of these weeks were: it knows no hard rowing effort to compare them with. Tell the coach one recent rowing race or best time and that settles the last two months; a heart-rate strap on one hard session settles the two months after it."
-		and Zones.unknown_text([unknown], ["Rowing"], Bool.False) == "stride can't tell how hard 2.0 h of these weeks were: it knows no hard rowing effort to compare them with. Telling stride one recent rowing race or best time (in a terminal: stride tell row <metres>m/<time>) settles the last two months; a heart-rate strap on one hard session settles the two months after it."
+		and Zones.unknown_text([unknown], ["Rowing"], Bool.False) == "stride can't tell how hard 2.0 h of these weeks were: it knows no hard rowing effort to compare them with. Telling stride one recent rowing race or best time settles the last two months - in a terminal: stride tell row <metres>m/<time>; a heart-rate strap on one hard session settles the two months after it."
 		and Zones.unknown_text([unknown], ["Ride", "Rowing"], Bool.True) == "stride can't tell how hard 2.0 h of these weeks were: it knows no hard cycling or rowing effort to compare them with. Tell the coach one recent race or best time and that settles the last two months; a heart-rate strap on one hard session settles the two months after it."
 		and List.all([Zones.unjudged_empty(7200, ["Rowing"], Bool.True), Zones.lift_note, Zones.avg_only_text, Zones.unknown_cell, Zones.marks_note], |s| List.all(Str.to_utf8(s), |b| b < 128))
 		and !(Str.contains(Zones.unjudged_empty(7200, [], Bool.True), "FTP")) and !(Str.contains(Zones.unjudged_empty(7200, [], Bool.True), "judged"))
