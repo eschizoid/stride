@@ -29,7 +29,7 @@ UpdateCurve :: [].{
 	# The power view's window and curve for this frame: a directive's, a
 	# chip's or a key's.
 	window_step : { model : Ui.Model, d : Devices.Snapshot, view : U8, directive : Ui.Asked, clicked_chip : U64, win : { w : F32, h : F32 }, m0 : { x : F32, y : F32 } } -> { want_days : I64, want_family : Str }
-	window_step = |{ model, d, view, directive, clicked_chip, win, m0 }| {
+	window_step = |{ model, d, view, directive, clicked_chip, win: _win, m0 }| {
 		# on the curve view "range" MEANS the curve window: a directive saying
 		# (view 1, range 30), a range chip and 1/2/3 all re-window the ladder
 		# and its CP fit, keeping what the user was looking at
@@ -45,7 +45,7 @@ UpdateCurve :: [].{
 			else model.curve.days
 		# the power view's curve: a directive's (a refused one changes nothing),
 		# or the curve or mode chip clicked on the power view
-		clicked_family = if (view == 1 and d.mouse.is_button_pressed(Left)) (Curve.family_at(Curve.row(win.w, model.curve.keys, model.curve.shown.fam, model.curve.shown.days), m0.x, m0.y)) else ""
+		clicked_family = if (view == 1 and d.mouse.is_button_pressed(Left)) (Curve.family_at(Curve.row_of(model), m0.x, m0.y)) else ""
 		want_family =
 			if (directive.has_d and directive.family != "" and Bus.family_refusal(directive.family) == "" and curve_on_record(model.curve.keys, directive.family)) Db.resolve_setting(model.curve.keys, directive.family)
 			else if (clicked_family != "") Db.resolve_setting(model.curve.keys, clicked_family)

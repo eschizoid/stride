@@ -299,7 +299,7 @@ Plan :: [].{
 
 	ladder_box : Ui.Model -> Labels.Rect
 	ladder_box = |model| {
-		y = (ladder(model)).top - Theme.card_pad
+		y = ladder_head(model) - Theme.card_pad
 		{ x: Theme.edge_l, y, w: Theme.right_edge(model.win.w) - Theme.edge_l, h: F32.max(0.0, model.win.h - card_foot - y) }
 	}
 
@@ -316,11 +316,16 @@ Plan :: [].{
 	# update: every row's height, where the list starts, and its room, which
 	# runs down to the `more below` line over the load strip, so the list
 	# fills the window's height whatever its rows' heights.
+	# the ladder card's first line, one card padding under its top; a
+	# scrolled list starts a count's line lower, the "N more above" in it
+	ladder_head : Ui.Model -> F32
+	ladder_head = |model| 100.0 + (today_card(model)).h + Theme.card_gap + Theme.card_pad
+
 	ladder : Ui.Model -> { heights : List(F32), top : F32, room : F32, cols : U64, wide : U64 }
 	ladder = |model| {
 		cols = Wrap.cols_for((if (wx_shown(model)) wx_x(model) else status_x(model)) - 16.0 - text_at(model.win.w), 7.2)
 		wide = Wrap.cols_for(status_x(model) - 16.0 - text_at(model.win.w), 7.2)
-		top = 100.0 + (today_card(model)).h + Theme.card_gap + Theme.card_pad
+		top = ladder_head(model) + (if (model.plan.week_off > 0.0) Scroll.more_room else 0.0)
 		room = (model.win.h - list_foot - top).max(30.0)
 		{ heights: List.map(model.plan.rows, |p| row_height(p, if (p.past) wide else cols, text_drop(model.win.w))), top, room, cols, wide }
 	}
@@ -814,7 +819,7 @@ Plan :: [].{
 			# the week's load line, cut to one line of the card with three dots
 			if (Chrome.first_run(model)) [] else [fix(Scene.data(Str.join_with(Wrap.fit(strip_text(model.plan.week_tss), Wrap.cols_for((ladder_box(model)).w - 2.0 * Theme.card_pad, 7.8), 1), ""), 13.0, ink_muted), day_x, strip_y(win_h), Left, ladder_box(model))],
 			List.map(coach_lines(model.bus_note), |ln| fix(Scene.data(ln, 11.0, ink_faint), 36.0, win_h - 66.0, Left, panel)),
-			[fix(Chrome.hint(model, measure, Scene.prepared(model.plan.hint, hint_text, 13.0, Prose, ink_faint), 36.0), 36.0, win_h - 30.0, Left, panel)],
+			Chrome.foot(model, measure, hint_text),
 		])
 		List.join([head, quest, card_texts, Scroll.px_hints(measure, s.at, s.heights, s.pos, ladder_box(model)), foot, Days.chip_texts(model, measure)])
 	}

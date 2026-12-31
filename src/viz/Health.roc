@@ -9,6 +9,7 @@ import Scene
 import Scroll
 import Theme
 import Ui
+import Wrap
 
 Health :: [].{
 	# The health tab (view 14): what stride knows about the athlete's data,
@@ -69,31 +70,13 @@ Health :: [].{
 	title_size : F32
 	title_size = 15.0
 
-	# the title, wrapped to the content width
-	title_lines : Scene.Measure, F32 -> List(Str)
-	title_lines = |measure, win_w| wrap_to(measure, title_text, title_size, Prose, content_w(win_w))
-
-	title_top : Scene.Measure, F32 -> F32
-	title_top = |measure, win_w| if (List.len(title_lines(measure, win_w)) > 1) 60.0 else 70.0
-
+	# the cards start under the view's title row (Chrome.title_row)
 	cards_top : Scene.Measure, F32 -> F32
-	cards_top = |measure, win_w| F32.max(Theme.body_top, title_top(measure, win_w) + U64.to_f32(List.len(title_lines(measure, win_w))) * (title_size + 3.0) + 8.0)
+	cards_top = |measure, win_w| Theme.body_top + (Chrome.title_row(measure, win_w, title_text, [])).drop
 
-	# a line wrapped between words to a width: each line takes the most
-	# words that fit, and a word wider than the width stands alone
+	# a line wrapped between words to a width (Wrap.to_room)
 	wrap_to : Scene.Measure, Str, F32, Scene.Face, F32 -> List(Str)
-	wrap_to = |measure, s, size, face, room| {
-		words = List.keep_if(Str.split_on(s, " "), |w| w != "")
-		last = List.fold(
-			words,
-			{ done: [], cur: "" },
-			|acc, w|
-				if (acc.cur == "") { ..acc, cur: w }
-				else if (measure("${acc.cur} ${w}", size, face) <= room) { ..acc, cur: "${acc.cur} ${w}" }
-				else { done: List.append(acc.done, acc.cur), cur: w },
-		)
-		if (last.cur == "") last.done else List.append(last.done, last.cur)
-	}
+	wrap_to = |measure, s, size, face, room| Wrap.to_room(measure, s, size, face, room)
 
 	# One text a block writes, placed from the block's top left: its words,
 	# size, face and colour.
@@ -105,6 +88,10 @@ Health :: [].{
 
 	line_pitch : F32
 	line_pitch = 15.0
+
+	# the pitch of a wrapped value line
+	value_pitch : F32
+	value_pitch = 18
 
 	small : F32
 	small = 12.0
@@ -226,13 +213,16 @@ Health :: [].{
 	marker_block = |measure, mk, w| {
 		sub = wrap_to(measure, mk.sub, small, Data, w)
 		nx = if (Str.is_empty(mk.next)) [] else wrap_to(measure, "next: ${mk.next}", small, Data, w)
+		# the value wraps at the card's inside edge, as the evidence does
+		values = wrap_to(measure, mk.value, value_size, Data, w)
+		below = 38.0 + U64.to_f32(U64.max(1, List.len(values)) - 1) * value_pitch
 		lines = List.join([
 			[{ text: mk.label, size: label_size, face: Data, color: Theme.ink_muted, x: 0.0, y: 0.0 }],
-			[{ text: mk.value, size: value_size, face: Data, color: mk.color, x: 0.0, y: 16.0 }],
-			stacked(sub, 0.0, 38.0, Theme.ink_muted, small),
-			stacked(nx, 0.0, 38.0 + U64.to_f32(List.len(sub)) * line_pitch, Theme.ink, small),
+			List.map_with_index(values, |v, i| { text: v, size: value_size, face: Data, color: mk.color, x: 0.0, y: 16.0 + U64.to_f32(i) * value_pitch }),
+			stacked(sub, 0.0, below, Theme.ink_muted, small),
+			stacked(nx, 0.0, below + U64.to_f32(List.len(sub)) * line_pitch, Theme.ink, small),
 		])
-		{ lines, dots: [], h: 38.0 + U64.to_f32(List.len(sub) + List.len(nx)) * line_pitch + 14.0 }
+		{ lines, dots: [], h: below + U64.to_f32(List.len(sub) + List.len(nx)) * line_pitch + 14.0 }
 	}
 
 	heading_block : Str -> Block
@@ -354,9 +344,9 @@ Health :: [].{
 	# narrow window's is the room its boxes scroll through, drawn bare.
 	Shelf : { key : Str, panel : Labels.Rect, heading : Str, room : { x : F32, top : F32, bottom : F32, w : F32 }, blocks : List(Block), off : U64, frames : List(Frame) }
 
-	# Which box a narrow window's block belongs to (each area its own tile,
-	# the thresholds and the easy training each a card) and the space above
-	# the block's part of that box: card_gap before a box's first block, none
+	# Which box a narrow window's block belongs to (the checks one card, the
+	# thresholds and the easy training each a card) and the space above the
+	# block's part of that box: card_gap before a box's first block, none
 	# inside one.
 	Frame : { group : U64, gap : F32 }
 
@@ -389,9 +379,9 @@ Health :: [].{
 	}
 
 	# the lists under the cards: thresholds at the left and the easy work at
-	# the right on a wide window; on a narrow one a single list of boxes,
-	# each area in a tile of its own as a row, then the thresholds' card and
-	# the easy training's card
+	# the right on a wide window; on a narrow one a single list of cards,
+	# the checks as rows of one card, then the thresholds' card and the easy
+	# training's card
 	lists : Ui.Model, Scene.Measure, Db.Doctor -> List(Shelf)
 	lists = |model, measure, d| {
 		ww = model.win.w
@@ -405,14 +395,14 @@ Health :: [].{
 			lr = room_of(left)
 			rr = room_of(right)
 			[
-				{ key: "the thresholds card", panel: left, heading: thr_heading, room: lr, blocks: thr_blocks(measure, d, lr.w), off: model.health.off.thr, frames: [] },
-				{ key: "the easy training card", panel: right, heading: easy_heading, room: rr, blocks: easy_blocks(measure, d, rr.w), off: model.health.off.easy, frames: [] },
+				reserved({ key: "the thresholds card", panel: left, heading: thr_heading, room: lr, blocks: thr_blocks(measure, d, lr.w), off: model.health.off.thr, frames: [] }),
+				reserved({ key: "the easy training card", panel: right, heading: easy_heading, room: rr, blocks: easy_blocks(measure, d, rr.w), off: model.health.off.easy, frames: [] }),
 			]
 		} else {
-			# the scroll hints stand bare over and under the boxes' room
 			p = { x: Theme.edge_l, y: top, w: content_w(ww), h: bottom - top }
 			r = { x: p.x + Theme.card_pad, top: p.y + 16.0, bottom: p.y + p.h - 16.0, w: p.w - bar_room - 2.0 * Theme.card_pad }
-			rows = List.map_with_index(card_areas, |n, i| { group: i, block: row_block(measure, area_of(d, n), r.w) })
+			last_area = List.len(card_areas) - 1
+			rows = List.map_with_index(card_areas, |n, i| { group: 0, block: ruled(row_block(measure, area_of(d, n), r.w), i > 0, i < last_area) })
 			in_group = |g, bs| List.map(bs, |b| { group: g, block: b })
 			f = framed(
 				List.join([
@@ -421,7 +411,20 @@ Health :: [].{
 					in_group(6, List.prepend(easy_blocks(measure, d, r.w), heading_block(easy_heading))),
 				]),
 			)
-			[{ key: "the health list", panel: p, heading: "", room: r, blocks: f.blocks, off: model.health.off.thr, frames: f.frames }]
+			[reserved({ key: "the health list", panel: p, heading: "", room: r, blocks: f.blocks, off: model.health.off.thr, frames: f.frames })]
+		}
+	}
+
+	# A list that outruns its room keeps a line under its last whole row for
+	# the count of the rows it hides, and a line above its first only while
+	# it is scrolled (Scroll.more_room).
+	reserved : Shelf -> Shelf
+	reserved = |l| {
+		r = l.room
+		if Scroll.px_total(List.map(l.blocks, |b| b.h)) > r.bottom - r.top {
+			{ ..l, room: { ..r, top: r.top + (if (l.off > 0) Scroll.more_room else 0.0), bottom: r.bottom - Scroll.more_room } }
+		} else {
+			l
 		}
 	}
 
@@ -433,8 +436,11 @@ Health :: [].{
 	off_of : Shelf -> U64
 	off_of = |l| l.off.min(Scroll.last_offset(heights(l), l.room.bottom - l.room.top))
 
+	# the blocks a list shows: every whole one that fits from its offset,
+	# and never the thresholds' or the easy training's heading without the
+	# row under it (the checks have no heading)
 	shown_of : Shelf -> U64
-	shown_of = |l| Scroll.shown(heights(l), off_of(l), l.room.bottom - l.room.top)
+	shown_of = |l| Scroll.shown_headed(heights(l), off_of(l), l.room.bottom - l.room.top, Scroll.heads_of(List.map(l.frames, |f| f.group), |g| g == 5 or g == 6))
 
 	# each shown block with the top it is drawn at
 	placed_blocks : Shelf -> List({ block : Block, top : F32 })
@@ -452,7 +458,10 @@ Health :: [].{
 	# its last block's foot, so a box the scroll cuts ends at the room's
 	# edge. A wide window's lists draw none here; their panels are cards.
 	runs : Shelf -> List({ group : U64, box : Labels.Rect })
-	runs = |l| {
+	runs = |l| reach(l, runs_of(l))
+
+	runs_of : Shelf -> List({ group : U64, box : Labels.Rect })
+	runs_of = |l| {
 		shown = List.map2(placed_blocks(l), List.take_first(List.drop_first(l.frames, off_of(l)), shown_of(l)), |p, f| { p, f })
 		List.fold(
 			shown,
@@ -462,8 +471,24 @@ Health :: [].{
 				y1 = e.p.top + e.p.block.h
 				match List.last(acc) {
 					Ok(r) if r.group == e.f.group => List.append(List.drop_last(acc, 1), { ..r, box: { ..r.box, h: y1 - r.box.y } })
-					_ => List.append(acc, { group: e.f.group, box: { x: l.panel.x, y: y0, w: l.panel.w - bar_room, h: y1 - y0 } })
+					_ => List.append(acc, { group: e.f.group, box: { x: l.panel.x, y: y0, w: l.panel.w, h: y1 - y0 } })
 				}
+			},
+		)
+	}
+
+	# The cards of a list run its full height: the first card shown starts
+	# at its top and the last ends at its foot, the counts of hidden rows
+	# inside them.
+	reach : Shelf, List({ group : U64, box : Labels.Rect }) -> List({ group : U64, box : Labels.Rect })
+	reach = |l, rs| {
+		n = List.len(rs)
+		List.map_with_index(
+			rs,
+			|r, i| {
+				top = if (i == 0) l.panel.y else r.box.y
+				bottom = if (i + 1 == n) l.panel.y + l.panel.h else r.box.y + r.box.h
+				{ ..r, box: { ..r.box, y: top, h: bottom - top } }
 			},
 		)
 	}
@@ -473,7 +498,27 @@ Health :: [].{
 	run_mark = |r|
 		if (r.group == 5) Marks.figure("thresholds", r.box)
 		else if (r.group == 6) Marks.figure("easy training", r.box)
-		else Marks.tile((List.get(card_areas, r.group)) ?? "area", r.box)
+		else Marks.figure("checks", r.box)
+
+	# the room between a check's row and the rule over or under it
+	rule_gap : F32
+	rule_gap = 10.0
+
+	# a check's row in the checks' card: rule_gap under the rule over it and
+	# over the rule under it
+	ruled : Block, Bool, Bool -> Block
+	ruled = |b, above, below| {
+		dy = if (above) rule_gap else 0.0
+		{ ..b, lines: List.map(b.lines, |l| { ..l, y: l.y + dy }), dots: List.map(b.dots, |dt| { ..dt, y: dt.y + dy }), h: b.h + dy + (if (below) rule_gap else 0.0) }
+	}
+
+	# A narrow window's checks are rows of one card, a rule over each
+	# but the first, as the settings rows are.
+	check_rules : Shelf -> List(Labels.Rect)
+	check_rules = |l| {
+		frs = List.take_first(List.drop_first(l.frames, off_of(l)), shown_of(l))
+		List.join(List.map2(placed_blocks(l), frs, |pb, f| if (f.group == 0 and f.gap == 0.0 and pb.top > l.room.top) [{ x: l.room.x, y: pb.top, w: l.room.w, h: 1.0 }] else []))
+	}
 
 	# each shown block with its top and the box its text is written in: its
 	# run's box on a narrow window, the list's card on a wide one
@@ -489,7 +534,21 @@ Health :: [].{
 	}
 
 	scroll_at : Shelf -> { x : F32, top : F32, bottom : F32, hint_x : F32 }
-	scroll_at = |l| { x: l.panel.x + l.panel.w - 10.0, top: l.room.top, bottom: l.room.bottom, hint_x: l.room.x }
+	scroll_at = |l| Scroll.card_at(l.panel, l.room.top, l.room.bottom)
+
+	# the counts' places: the scrollbar's, the count below under the last
+	# block shown
+	counts_at : Shelf -> { x : F32, top : F32, bottom : F32, hint_x : F32 }
+	counts_at = |l| { x: l.panel.x + l.panel.w, top: l.room.top, bottom: List.fold(placed_blocks(l), l.room.top, |a, pb| F32.max(a, pb.top + pb.block.h)), hint_x: l.panel.x + Theme.card_pad }
+
+	# the cards a list's counts are written in: the one at its top for the
+	# count above, the one at its foot for the count below, its panel where
+	# it draws no card of its own
+	top_card : Shelf -> Labels.Rect
+	top_card = |l| ((List.first(runs(l))).map_ok(|r| r.box)) ?? l.panel
+
+	foot_card : Shelf -> Labels.Rect
+	foot_card = |l| ((List.last(runs(l))).map_ok(|r| r.box)) ?? l.panel
 
 	# which list a wheel at (x, y) scrolls: 1 over the easy list, 0 for the
 	# thresholds list anywhere else
@@ -532,7 +591,7 @@ Health :: [].{
 	# not run, ran past its deadline or answered with an error or in a
 	# shape this window does not read.
 	waiting_text : Str
-	waiting_text = "reading what stride knows about your data..."
+	waiting_text = "reading what stride knows about your data"
 
 	unread_text : Str -> Str
 	unread_text = |why| "stride doctor could not be read: ${why} - press R to try again"
@@ -544,8 +603,8 @@ Health :: [].{
 	texts = |model, measure| {
 		ww = model.win.w
 		panel = Labels.panel(model.win)
-		title = List.map_with_index(title_lines(measure, ww), |t, i| Scene.fixed(measure, Scene.prose(t, title_size, Theme.ink_muted), { x: Theme.edge_l, y: title_top(measure, ww) + U64.to_f32(i) * (title_size + 3.0), align: Left }, panel))
-		foot = Scene.fixed(measure, Chrome.hint(model, measure, Scene.data(hint_text, 13.0, Theme.ink_faint), Theme.edge_l), { x: Theme.edge_l, y: model.win.h - 30.0, align: Left }, panel)
+		title = Chrome.title_texts(measure, ww, Chrome.title_row(measure, ww, title_text, []), panel)
+		foot = Chrome.foot(model, measure, hint_text)
 		note = |t| List.map_with_index(wrap_to(measure, t, 13.0, Data, content_w(ww)), |l, i| Scene.fixed(measure, Scene.data(l, 13.0, Theme.ink_muted), { x: Theme.edge_l, y: cards_top(measure, ww) + U64.to_f32(i) * 17.0, align: Left }, panel))
 		body =
 			match model.health.read {
@@ -560,13 +619,13 @@ Health :: [].{
 								|l| List.join([
 									if (Str.is_empty(l.heading)) [] else [Scene.fixed(measure, Scene.prose(l.heading, title_size, Theme.ink), { x: l.room.x, y: l.panel.y + Theme.card_pad, align: Left }, l.panel)],
 									List.join(List.map(placed_in(l), |pb| block_labels(measure, pb.block, l.room.x, pb.top, pb.region))),
-									Scroll.hints(measure, scroll_at(l), off_of(l), shown_of(l), List.len(l.blocks), if (List.is_empty(l.frames)) l.panel else panel),
+									Scroll.hints_in(measure, counts_at(l), off_of(l), shown_of(l), List.len(l.blocks), top_card(l), foot_card(l)),
 								]),
 							),
 						),
 					)
 			}
-		List.join([title, body, [foot]])
+		List.join([title, body, foot])
 	}
 
 	scene : Ui.Model, Scene.Measure -> List(Labels.Placed(Scene.Item))
@@ -622,6 +681,7 @@ Health :: [].{
 					Marks.boxes(boxes(model, measure)),
 					List.join(List.map(dots(model, measure), |dt| Marks.dot({ x: dt.x, y: dt.y }, Mid, dt.color))),
 					List.join(List.map(lists(model, measure, d), |l| Scroll.shapes(scroll_at(l), off_of(l), shown_of(l), List.len(l.blocks)))),
+					List.join(List.map(lists(model, measure, d), |l| List.join(List.map(check_rules(l), |r| Marks.block(r, Color.with_alpha(Theme.ink_faint, Theme.a_grid)))))),
 				])
 			_ => []
 		}

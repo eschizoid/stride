@@ -206,17 +206,14 @@ A view takes its layout from the width it is given, at the breakpoints defined i
   - the tab bar shows icons only;
   - a row of cards stacks, but a C2 view (below) keeps its chart and card side by side while the chart has room;
   - a table drops columns, least needed first;
-  - a long line wraps, and outside a C2 view (below) and the lifts view may end in three dots where its box holds fewer
-    lines.
-
-The lifts view goes further, at every width: a long line wraps at a word, a date staying whole, and a value too wide
-beside its label goes to the next line, right-aligned; nothing on it ends in three dots.
+  - a long line wraps at a word (rule 10); a table cell held to one line may end in three dots on a view outside the
+    shared-look gate's `held` list.
 
 **The type ladder.** Text is drawn at the sizes of `Theme.type_ladder`, in logical points: 30, 18, 16, 15, 14, 13, 12,
 11 and 10. One size changes with the width: a view's lead sentence is 18 points on a Full view and one fixed step down
-the ladder, 16, below it (the lifts view's lead, a line in the data face, is 15 at every width), as beside the coach
-panel (`Theme.lead_size`; the design canvas draws the same step as 24 to 22 px). The lead never shrinks further, and no
-other text shrinks to fit: every other size is the same beside the coach panel as without it. The full list is in
+the ladder, 16, below it, as beside the coach panel (`Theme.lead_size`; the design canvas draws the same step as 24 to
+22 px). The lead never shrinks further, and no other text shrinks to fit: every other size is the same beside the coach
+panel as without it. The full list is in
 [Widths](viz.md#widths).
 
 **C2: a lead over a chart and its card.** A view whose lead sentence stands over a chart with a card beside it, which
@@ -231,8 +228,8 @@ views keep their cards in a row above their charts), lays out as the canvas's Na
 - only where the chart cannot keep that width beside the card does the chart stand over the card, both at the content's
   width, the card as tall as its rows and the chart giving up height down to its floor;
 - a card whose rows still outrun it keeps the note right under its table and the curve's line after it, so the note's
-  status shows first, and then scrolls, a whole row at a time, its heading kept, a scrollbar at its edge and the rows it
-  hides counted on its title row.
+  status shows first, and then scrolls, a whole row at a time, its heading kept, a scrollbar inside its edge and the
+  rows it hides counted at its left (rule 10).
 
 **Enforced by:**
 
@@ -338,6 +335,56 @@ means something:
 **Enforced by** the marks guard in `src/viz/Gate.roc` (`Marks.findings`): a view gives `Marks.round` its radius only as
 a Theme token, sets no corner of its own and names none of a key's sizes, so every key comes from Marks. Marks' expects
 hold the bar, stack and key geometry. Whether a new kind of mark takes the right corner is reviewed by eye.
+
+### 10. Every page shares one title row, one footer and one right edge
+
+The parts every page has are drawn by one helper each, so the pages line up:
+
+- **The title row** (`Chrome.title_row`). The lead starts at x 36, in the prose face at `Theme.lead_size`, muted, its
+  top centred on the chip row. The row's controls are right-aligned to end at width − 40, in the view's order,
+  `group_gap` apart, a status pill the last. Where the lead and the controls fit between the edges the row is one line;
+  else the lead takes its line, wrapping at a word, the controls take the line under it, 22 high and `row_gap` below,
+  and the cards start that much lower.
+- **The footer** (`Chrome.foot`). Prose 13, faint, each hint its key and its words one space apart, 14 points apart from
+  x 36, never past width − 40. A line too wide drops whole hints: the window's (resize, glow, record, screenshot,
+  update, reload, quit), then the TAB hint, then the view's own from the end down to its first three, then the coach
+  panel's but its first, then those three, and the coach panel's first key last. Its baseline stands at least 6 above
+  the pane's inside foot.
+- **Notes** (`Wrap.to_room`, `Wrap.items`). A note wraps at a word and never ends in three dots; a date stays whole, a
+  number stays with its unit, and a list wraps between its items.
+- **A scrolling card** (`Scroll.card_at`, `Scroll.hints`). The list scrolls inside its card, which runs its column's
+  full height. The scrollbar is 3 wide, 6 in from the card's right edge, from the list's first row to its last. "N more
+  below" is 11, faint, at the card's inside left, on a line of its own 8 under the last whole row, and "N more above"
+  takes the first line the same way while the list is scrolled.
+- **A chart's key** (`Marks.key_row`, `Chrome.key_texts`). Prose 13, muted, each item its mark from Marks then its name;
+  every mark a chart draws has an item, and an item names only what is drawn. A key is one row. When it does not fit,
+  kinds of the same mark join one group under its noun, the first kind shown by its swatch alone (load, its filled
+  square, then none yet and planned), then a long label shortens to its name and its meaning stays on the axis line it
+  explains ("Form (above 0 = fresh)" becomes "Form", the zero rule keeping its "fresh above"); a second row is the last
+  resort. On the form board a projected day's load bar is a dashed outline named planned, and a plain outline means only
+  no load yet.
+- **When a page does not fit** (a short narrow window, as 432 x 566 and 500 x 566 beside the coach panel). These go
+  first, in this order. Notes after the first drop whole, from the end of their order, into "N more notes - make the
+  window taller"; the first note, the no-load note where there is one, never drops, it wraps. The form board's tiles
+  stand in one compact row of four, the event card reading the days to the event over "to" and its name ("59 days", "to
+  Spring ride"), the name wrapping at a word to three lines at most, never cut, and past them reading "to your event";
+  the event's date and projection stay on the Full card. A chart gives way once its plot cannot keep its least height
+  (140 points on form, 40 elsewhere); key and plot go together, and one line takes the chart's place: "the curve is
+  hidden - make the window taller", or "the chart is hidden - make the window taller" for bars. A card's rows go into
+  its count, whole rows only. A card that cannot show one row and its count is not drawn, and a line names what it
+  holds: "your bests, N durations - make the window taller". Never dropped: the title row with its controls, the lead,
+  the first note, a count line, a threshold's status with its next step, and on lifts in suggested mode the "left out:"
+  line, which wraps. At the default window with the coach open at the default split (views 500 x 566) and on anything
+  larger, no chart hides and no card gives way whole: the plot keeps 100 points there, 140 staying the goal at Full, and
+  hiding starts only below that size.
+- **The right edge.** Every card, the map and every right-aligned title item ends at width − 40, and cards side by side
+  share a bottom edge.
+
+**Enforced by** the shared-look gate in `src/viz/GateLook.roc`, run by `just viz-test`: over every fixture athlete of
+the views it holds, at every gate size and in both faces, no text stands past the content's edges, none ends in three
+dots, no line opens with a unit its number left behind, every count of hidden rows stands inside a card, the title row's
+controls end on the right edge and its lead starts on the left, and cards side by side share a bottom edge where both
+end their columns or both stand over one card. Its own expects prove each check by a scene that breaks it.
 
 ## Reference designs
 

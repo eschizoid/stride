@@ -218,7 +218,8 @@ expect {
 # and the footer is on screen with them: on every view a scored ride
 # fills, at every gate size the views fill alone, in both faces, some
 # placed text names U; beside the open coach panel the window's keys may
-# drop for room, and some placed text names the panel's keys instead
+# drop for room, and some placed text names the panel's first key, the
+# one hint that outlasts every other, instead
 expect {
 	scored = List.keep_if(GateEmpty.empty_models, |e| Str.contains(e.name, " with a scored ride at "))
 	names = |e, face, key| List.any(GateEmpty.view_owned(e.model, face), |o| Str.contains(o.key, key))
@@ -226,7 +227,7 @@ expect {
 	beside = List.keep_if(scored, |e| GateKit.beside(e.model.win))
 	!(List.is_empty(alone)) and !(List.is_empty(beside))
 		and List.all(alone, |e| names(e, GateKit.measure, "U update") and names(e, GateKit.builtin_measure, "U update"))
-		and List.all(beside, |e| names(e, GateKit.measure, "Ctrl+Tab coach") and names(e, GateKit.builtin_measure, "Ctrl+` hide coach"))
+		and List.all(beside, |e| names(e, GateKit.measure, "Ctrl+Tab coach") and names(e, GateKit.builtin_measure, "Ctrl+Tab coach"))
 }
 
 # the scale beside the chip after a Ctrl +/- press, at every gate size in
@@ -338,7 +339,7 @@ expect {
 	found = coached(StateCoach.searched(unset, Bool.True))
 	without = [coached(unset), coached(StateCoach.searched(unset, Bool.False)), coached(StateCoach.searched(StateCoach.initial(Off), Bool.True))]
 	bare = coached({ ..unset, on: Bool.False })
-	hint = |m| Chrome.hint_text(m.coach.on, m.pane, GateKit.measure, "TAB views", 13.0, Prose, 900.0)
+	hint = |m| Str.join_with(Chrome.foot_groups(m.coach.on, m.pane, GateKit.measure, 900.0, "TAB views"), "   ")
 	words = |m| List.map(Scene.owned(Chrome.placed(m, GateKit.measure)), |o| o.key)
 	Chrome.coach_mark(found) != [] and found.coach.link == Idle and !(found.pane.open) and Str.contains(hint(found), "coach")
 		and List.all(without, |m| Chrome.coach_mark(m) == [] and Chrome.marks(m) == Chrome.marks(bare) and words(m) == words(bare) and hint(m) == hint(bare) and !(Str.contains(hint(m), "coach")))

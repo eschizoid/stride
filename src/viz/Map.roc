@@ -382,7 +382,7 @@ Map :: [].{
 	# The footer while the list is open: its own keys alone, and with the
 	# map the drag, the click into a group and the step out of it. Above the
 	# list the footer has less room, and a footer too wide drops keys from
-	# its end (Chrome.hint_text), so there it opens with how a place is
+	# its end (Chrome.foot_groups), so there it opens with how a place is
 	# picked, a click on its dot or its row, then Escape's step back, each
 	# in its shortest words.
 	list_hint : Str
@@ -1664,7 +1664,7 @@ Map :: [].{
 		title_fits = tx + measure(title_text(model.view), 15.0, Prose) <= Theme.right_edge(model.win.w)
 		List.join([
 			if (title_fits) [fix(Scene.prose(title_text(model.view), 15.0, Theme.ink_muted), tx, 70.0, Left, panel)] else [],
-			[fix(Chrome.hint(model, measure, Scene.prose(hint_line(model), 13.0, Theme.ink_faint), 36.0), 36.0, model.win.h - 30.0, Left, panel)],
+			Chrome.foot(model, measure, hint_line(model)),
 			corner,
 			match key_chip(model, measure) {
 				Ok(k) => [fix(Scene.data(k.key.lo, 11.0, Theme.ink_muted), k.lo_x, k.y, Left, r), fix(Scene.data(k.key.hi, 11.0, Theme.ink_muted), k.hi_x, k.y, Left, r)]

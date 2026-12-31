@@ -25,15 +25,15 @@ SI. Rowing and swim paces keep /500m and /100m in every unit culture.
 
 Every view carries a thin XP rail on the panel's left edge. Career hours set an athlete level (reaching level L takes
 5·L·(L+1) hours, so each level costs ten hours more than the last), the rail fills with progress through the current
-level, and the level number sits at its foot under the word "level". Hovering the rail opens the sheet: the level and
-the hours trained, hours to the next level, and the current training streak in consecutive Mon–Sun weeks with any load.
-The detail lives where it belongs — the career view wears the level chip, XP bar and streak flame, and marks each
-sport's peak fitness in gold on its fitness line; the plan view turns the week into a row of seven pips (one per
-weekday, Monday first, colored by what became of that day, gold when done, pulsing when every session is done); and the
-form board wears the form verdict as a status chip naming the band `stride summary` names for the same value, from the
-same TSB the teal line ends on (ADR 0030). The chip is too narrow for the CLI's longer labels, so it carries each band's
-short form: very high fatigue / training-block fatigue / balanced / fresh / fresh, as after a taper / fresh, fitness
-falling.
+level, and the level number alone sits at its foot, centred on the meter and at least 4 points inside the pane. Hovering
+the rail opens the sheet: the level and the hours trained, hours to the next level, and the current training streak in
+consecutive Mon–Sun weeks with any load. The detail lives where it belongs — the career view wears the level chip, XP
+bar and streak flame, and marks each sport's peak fitness in gold on its fitness line; the plan view turns the week into
+a row of seven pips (one per weekday, Monday first, colored by what became of that day, gold when done, pulsing when
+every session is done); and the form board wears the form verdict as a status chip naming the band `stride summary`
+names for the same value, from the same TSB the teal line ends on (ADR 0030). The chip is too narrow for the CLI's
+longer labels, so it carries each band's short form: very high fatigue / training-block fatigue / balanced / fresh /
+fresh, as after a taper / fresh, fitness falling.
 
 ## What the form board shows
 
@@ -107,10 +107,9 @@ holds the latest of them instead. The day card opens below the band the key and 
 projected day it says "projected", names its load by its source ("Planned load", "Estimated load", "Recent daily avg",
 "rest" or "no estimate"), and carries no line of what was done.
 
-The subtitle always carries the as-of day, and the TSB zero rule is captioned "fresh above" just over the rule: at its
-right end, else its left, else the first spot along it clear of every load bar, preferring one no line crosses; when
-bars cover the whole rule the caption rises to just above the tallest bar. The caption annotates the plot and stands
-bare in the chart's card, as every in-place label does ("Boxes" below).
+The lead always carries the as-of day. The TSB zero rule carries no caption, which a line would cross; the legend's Form
+item says what it means, `Form (above 0 = fresh)`, and its last item, `daily load`, names the faint bars under the plot
+by a square in their own ink, so they never read as negative form.
 
 ## The day tab: week, log and year
 
@@ -373,10 +372,10 @@ field that keeps none says so and counts the lifts logged.
 
 A click on a row opens its lift; down or N opens the next lift in the list and up the one before it; while the field is
 open a letter opens the best match, up and down step among the matches, backspace takes a letter back, ENTER closes the
-field on the lift it opened and ESC closes it, and the field takes every key, as a settings field does, so ESC never
-quits (`UpdateLifts`). A lift opened by a key or a directive scrolls its row into view. The open lift is kept by its
-name, so a reload keeps it, and with no lift named the list's first is open. A key works whether or not the footer names
-it.
+field on the lift it opened and ESC closes it on the lift open before the slash, and the field takes every key, as a
+settings field does, so ESC never quits (`UpdateLifts`). A lift opened by a key or a directive scrolls its row into
+view. The open lift is kept by its name, so a reload keeps it, and with no lift named the list's first is open. A key
+works whether or not the footer names it.
 
 The stage (`LiftStage`) is the open lift's movement on a 3D body while one is drawn for it (the lift demo, below). A
 lift with no movement keeps the stage for words saying why (`no 3D movement matches this lift for certain`,
@@ -421,7 +420,7 @@ row of its name and a bar 36 long at most, from the strip's left edge in the fir
 square at its baseline and rounded at its value end, scaled to the muscle that works most, in the body's muscle colour,
 all faint while a mistake is shown; a click on a muscle's row shows that muscle alone. A card too short for all of it
 drops from the end, the muscles first, whole rows from the end, the most working kept, while their heading and a row
-still fit, then the strip, then facts from the bottom, and ends in `2 more below: the window is too short`
+still fit, then the strip, then facts from the bottom, and ends in `2 more below - make the window taller`
 (`2 more below` where the words do not fit). While no lift has its sets logged one card spans the stage's and the
 numbers' columns and says once, at 13 points, what stands there and what fills it: a set line such as `3 x 10 • 18 kg`
 pasted under the lift's name in a session's description on Strava, then U to sync, since a description reaches stride
@@ -435,15 +434,16 @@ faint rule at every round count (steps of 1, 2 or 5 sessions, at most five ticks
 bars (`12 weeks ago`, `this week so far`; the running week alone where both do not fit). Beside it,
 `monthly weight moved - volume, not strength` runs its card's width, one equal slot per calendar month, newest on the
 right, as many months (up to twelve) as leave each slot room for its texts; a month with no strength session keeps its
-slot. Under each slot the axis names the month (`Sep`, the month in progress `Dec so far`, which ends at the card's
-edge), and each plotted month states its total over its point (`1.2 t`), on a scale from zero. The total rises and falls
-with how many sessions had their sets logged, so a finished month with at least half its sessions logged is whole: whole
-months wear a dot and join with a smoothed line, and a month under half logged, like the month in progress, wears a
-hollow ring joined dashed in the neutral grey. Whenever a month shown is under half logged, a row under the names says
-how many of each month's sessions had their sets logged (`5 of 9 logged`) and the card's last row is the key: the ring
-alone, `under half, or so far`, and on a card whose inside is at least 266 wide the dot's `half or more logged` before
-it on the same row; the plot gives them the room. A month with no sets logged has no total, so it has no point and
-breaks the line, never a zero. The chart draws from the second finished month: before it, the chart's place says
+slot. Under each slot the axis names the month (`Sep`, the month in progress `Dec` too, held inside the card's edge),
+and each plotted month states its total over its point (`1.2 t`, the month in progress `9.3 t so far`), on a scale from
+zero; the slots keep 12 points between their texts. The total rises and falls with how many sessions had their sets
+logged, so a finished month with at least half its sessions logged is whole: whole months wear a dot and join with a
+smoothed line, and a month under half logged, like the month in progress, wears a hollow ring joined dashed in the
+neutral grey. Whenever a month shown is under half logged, a row under the names says how many of each month's sessions
+had their sets logged (`5 of 9 logged`) and the card's last row is the key: the ring alone, `under half, or so far`, and
+on a card whose inside is at least 266 wide the dot's `half or more logged` before it on the same row; the plot gives
+them the room. A month with no sets logged has no total, so it has no point and breaks the line, never a zero. The chart
+draws from the second finished month: before it, the chart's place says
 `no month finished yet; the chart starts once two have` (or `one month finished so far; ...`), and under the words a
 line each names the last complete month and the month in progress "so far", each with its coverage
 (`Dec 1.8 t so far, 1 of 1 logged`). With no month logged it says `no sets logged in any month yet, so no total`, never
@@ -453,8 +453,8 @@ the monthly totals to this tab.
 The footer's hints stand 14 points apart from the content's left edge and end inside its right edge: with the body,
 `drag turn`, `SPACE pause`, `, slower`, `1 2 3 watch for`, `W wrong/right`, `B body`, `up/down a lift`, the coach
 panel's ``Ctrl+` coach``, `R reload`, `S screenshot` and `ESC quit`; without it, `click or up/down a lift`, `/ find`,
-`TAB career` and the window's keys. Where they do not fit, the window's keys drop from the end first, then the tab's
-own, and the coach panel's never.
+`TAB career` and the window's keys. Where they do not fit, they drop in every footer's order (design rule 10): the
+window's first, then the TAB hint, then the tab's own, the coach panel's last.
 
 Every chart on the tab draws through the chart module in lifting's one olive (the sessions without sets in the neutral
 grey), and the direction marks teal up, coral down and muted level. With no strength session on record the tab is one
@@ -663,11 +663,15 @@ tab. A directive with view 14 opens the tab.
 ## The settings view
 
 The `settings` pill (view 15, captured as `settings.png`), the last tab, shows every setting the engine reads, what each
-does and where each value comes from, and changes the ones a person sets. Its title line names the view and says it
-shows where each value comes from, and the line under it says what the last change did ("Your units changed to
-imperial."), which entries the engine refused ("One entry was refused: age, below."), a write still on its way, and that
-the engine checks every change exactly as on the command line. Seven cards hold the settings, the person's own at the
-left on a Full view and the rest at the right; a narrower view has one list. Each list scrolls a block at a time.
+does and where each value comes from, and changes the ones a person sets. Its title row's lead names the view and says
+it shows where each value comes from, and the you card's note under its heading says what the last change did ("Your
+units changed to imperial."), which entries the engine refused ("One entry was refused: age, below."), a write still on
+its way, and that the engine checks every change. Seven cards hold the settings, the person's own at the left on a Full
+view and the rest at the right; a narrower view has one list. Each list scrolls a block at a time inside its cards,
+which run the column's full height, so the two columns share a bottom edge; the scrollbar and the counts of hidden
+blocks stand inside them (design rule 10). Every field ends in one column, a 40-point slot after it for its unit, and
+every row of a card stands its control beside its words or under them alike. A row names its config key beside its label
+only where the two differ.
 
 - **you**: `units` (metric or imperial, a choice), `timezone` (words), `utc_offset_minutes` (a whole number of minutes),
   `age` (whole years), `strength_log_weight` (per hand or total) and `workout_is_lifting` (a switch, off unless on).
@@ -1250,10 +1254,10 @@ hollow box otherwise. While the coach has the keyboard the views see no key but 
 coach the window's ways back, ``Ctrl+Tab``, ``Ctrl+` ``, the coach chip and a click on the views, always work. The mouse
 works on both sides whichever has the keyboard. The views' hint line names the panel's keys after the view's own
 (`Ctrl+Tab coach   Ctrl+` hide coach`, or `Ctrl+` coach` while the panel is closed), and while the coach has the
-keyboard it names only those ways back and the key that hides the panel; a line wider than the room drops the window's
-keys from its end first, and never the panel's. The coach's own hint line names, while it has the keyboard, that keys
-type into the coach and, once the terminal is live, the paste chord, then the same ways back, which a narrow panel never
-drops.
+keyboard it names only those ways back and the key that hides the panel; a line wider than the room drops whole hints in
+the footer's order (design rule 10), the panel's last. The coach's own hint line names, while it has the keyboard, that
+keys type into the coach and, once the terminal is live, the paste chord, then the same ways back, which a narrow panel
+never drops.
 
 ``Ctrl+Tab`` reaches the window on every system, macOS included: AppKit takes the chord for its key-view loop unless the
 view with the keyboard claims it first, and the GLFW in the roc-ray release the window names claims it (roc-ray
@@ -2030,14 +2034,11 @@ that was clear.
 `src/viz/Scene.roc` is the layer a view writes its strings through. Fixed text (titles, chips, tile and card text, axis
 labels, legends, the career strip's legend among them, table cells, footers, and every string of the power view) keeps
 one spot and never drops. Essential text with somewhere else to go keeps, trying its spots in order: the career view's
-peak and latest fitness, the threshold's best and test kinds; the form board's line-end values, its event warning, the
-zero rule's "fresh above" caption and the projection's key; and the session trace's unit label and zoom note. Text that
-another surface also shows may drop: the career view's year names, the form board's event marker name (the event tile)
-and its key hint when the stale note needs the footer row (the controls section lists the keys), and the trace footer's
-shared keys (every other view's footer carries them). The map's place and street names may drop too, being the street
-map's own detail rather than anything the engine measured. The view's own placement rules are the candidate lists: the
-zero rule's caption tries the rule's right end, its left end, steps inward from the right, the column past the rule's
-end, and last the same row lifted to just above the tallest load bar.
+peak and latest fitness, the threshold's best and test kinds; the form board's line-end values, its event warning and
+the projection's key; and the session trace's unit label and zoom note. Text that another surface also shows may drop:
+the career view's year names, the form board's event marker name (the event tile). A footer drops whole hints in a fixed
+order where its row is short (Chrome.foot). The map's place and street names may drop too, being the street map's own
+detail rather than anything the engine measured. The view's own placement rules are the candidate lists.
 
 Hover cards and tooltips (the form board's day card, the XP rail's sheet, the map's route card) draw over everything
 through the same layer, as fixed text inside their card. The year's day line is fixed text in the calendar's own card,
@@ -2775,20 +2776,21 @@ unit once, on its top tick (`300 W`, `150 bpm`, `4:10 /km`), so the two can neve
 the heart-rate red on every sport, power and pace in the sport's colour, and a compared session in the neutral grey.
 Both axes carry labelled gridlines, and the x step follows the VISIBLE span, so zooming in earns finer ticks.
 
-Beside its primary signal the trace draws three layers the athlete turns on and off, from one segmented control after
-the heading or with `B`, `H` and `W`: `blocks`, the detector's blocks shaded behind the trace; `heart rate`, the
-session's heart rate as a thinner red line on an axis of its own at the right, in bpm from zero with round ticks and no
-gridlines of its own; and `W′ balance`, the capacity above critical power left through the session, as a thinner line in
+Beside its primary signal the trace draws three layers the athlete turns on and off, from one segmented control on the
+title row, right-aligned before the session's name, or with `B`, `H` and `W`: `blocks`, the detector's blocks shaded
+behind the trace; `heart rate`, the session's heart rate as a thinner red line on an axis of its own at the right, in
+bpm from its lowest beat rounded down to 25 with round ticks and no gridlines of its own, as a heart-rate trace's own
+axis starts; and `W′ balance`, the capacity above critical power left through the session, as a thinner line in
 fatigue's violet on the same right-hand axis, in kJ from zero to a tenth over the W′ it is read against. Heart rate and
 W′ balance share that axis, so turning one on turns the other off. Each segment shows only while the session can show
 that layer: blocks where the detector found any, heart rate where the stream carries it and the primary signal is power
 or pace (a heart-rate trace, lifting included, offers no second heart-rate line), and W′ balance on every power trace.
 Blocks start on and the right axis empty; the choice holds from one session to the next and is kept in config as
 `trace_layers` for the next launch. With blocks off the heading still counts them. While heart rate or W′ balance is
-drawn a key under the heading names both lines, their units and the side each axis reads on: `power (W, left)` and
+drawn a key in the card names both lines, their units and the side each axis reads on: `power (W, left)` and
 `heart rate (bpm, right)` or `W′ balance (kJ, right)`. A compared session's ghost is its primary signal only, and the
 right-hand line is the shown session's alone, so the plot never carries more than three lines; the comparison row then
-says so, `compare (grey, power only)`.
+says so, `compare, power only: <name>  <date>`, after a line in the compared session's own ink.
 
 W′ balance is the engine's: `stride activity` decides whether the session has one, by the rule core `WPrime` states (the
 CP fit of the 90 days before the session is `fitted`, the watts are a meter's, and the balance never falls below zero),

@@ -29,6 +29,46 @@ Scroll :: [].{
 		if (walk.first >= n) (if (n == 0) 0 else n - 1) else walk.first
 	}
 
+	# The blocks a list shows when some blocks head a card: every whole one
+	# that fits from the offset, and never a heading as the last shown, its
+	# card then left to the count; with only that heading in room, none.
+	shown_headed : List(F32), U64, F32, List(Bool) -> U64
+	shown_headed = |heights, off, room, heads| {
+		n = shown(heights, off, room)
+		if (n == 0) 0 else if ((List.get(heads, off + n - 1)) ?? Bool.False) n - 1 else n
+	}
+
+	# which blocks head a card: the first of a run of one group, in a group
+	# `headed` names, with a block of the same group under it
+	heads_of : List(U64), (U64 -> Bool) -> List(Bool)
+	heads_of = |groups, headed| {
+		at = |i| List.get(groups, i)
+		List.map_with_index(
+			groups,
+			|g, i| {
+				first = if (i == 0) Bool.True else at(i - 1) != Ok(g)
+				headed(g) and first and at(i + 1) == Ok(g)
+			},
+		)
+	}
+
+	# the offset that keeps row `i` in view: the one asked while it shows
+	# the row, else the nearest that does, so a list follows its selection
+	follow : List(F32), U64, F32, U64 -> U64
+	follow = |heights, off, room, i|
+		if i < off {
+			i
+		} else {
+			(
+				List.fold(
+					List.repeat({}, i - off + 1),
+					{ o: off, done: Bool.False },
+					|acc, _k|
+						if (acc.done or i < acc.o + shown(heights, acc.o, room)) { ..acc, done: Bool.True } else { o: acc.o + 1, done: Bool.False },
+				)
+			).o
+		}
+
 	# how many rows starting at `off` fit in `room`, at least one when any remain
 	shown : List(F32), U64, F32 -> U64
 	shown = |heights, off, room| {
@@ -69,13 +109,59 @@ Scroll :: [].{
 		}
 	}
 
-	# the `N more above` / `N more below` hints at the list's top and bottom
-	# edges, as fixed text in the region given
+	# ── the scrolling card ───────────────────────────────────────────────
+	# A list that scrolls stands inside its card, and the card runs its
+	# column's full height. The scrollbar is Theme.scroll_w wide, bar_in in
+	# from the card's right edge, from the list's first row to its last. The
+	# counts of rows hidden, "N more below" and "N more above", are
+	# more_size, faint, at the card's inside left, each on a line of its own
+	# the list reserves (more_room): "N more below" more_gap under the last
+	# whole row, "N more above" more_gap above the first row shown, only
+	# while the list is scrolled.
+	bar_in : F32
+	bar_in = 6
+
+	more_size : F32
+	more_size = 11
+
+	more_gap : F32
+	more_gap = 8
+
+	# the room a count's line takes from the list
+	more_room : F32
+	more_room = more_size + more_gap
+
+	# the scrollbar's and the counts' places for a list from `top` to
+	# `bottom` in `card`
+	card_at : Labels.Rect, F32, F32 -> { x : F32, top : F32, bottom : F32, hint_x : F32 }
+	card_at = |card, top, bottom| { x: card.x + card.w - bar_in - Theme.scroll_w, top, bottom, hint_x: card.x + Theme.card_pad }
+
+	# a count's words
+	more_text : U64, Str -> Str
+	more_text = |n, word| "${U64.to_str(n)} more ${word}"
+
+	# the two counts, each where it is not zero
+	more_lines : Scene.Measure, { x : F32, top : F32, bottom : F32, hint_x : F32 }, U64, U64, Labels.Rect -> List(Labels.Label(Scene.Item))
+	more_lines = |measure, at, above, below, region| {
+		line = |n, word, y| if (n > 0) [Scene.fixed(measure, Scene.data(more_text(n, word), more_size, Theme.ink_faint), { x: at.hint_x, y, align: Left }, region)] else []
+		List.concat(line(above, "above", at.top - more_gap - more_size), line(below, "below", at.bottom + more_gap))
+	}
+
+	# the `N more above` / `N more below` counts at the list's top and bottom
+	# edges, as fixed text in the region given (more_line)
 	hints : Scene.Measure, { x : F32, top : F32, bottom : F32, hint_x : F32 }, U64, U64, U64, Labels.Rect -> List(Labels.Label(Scene.Item))
 	hints = |measure, at, off, n_shown, total, region| {
 		h = hidden(off, n_shown, total)
-		line = |n, word, y| if (n > 0) [Scene.fixed(measure, Scene.data("${U64.to_str(n)} more ${word}", 10.0, Theme.ink_faint), { x: at.hint_x, y, align: Left }, region)] else []
-		List.concat(line(h.above, "above", at.top - 14.0), line(h.below, "below", at.bottom + 2.0))
+		more_lines(measure, at, h.above, h.below, region)
+	}
+
+	# the two counts where a list runs through several cards: the count above
+	# written in the card it stands in at the list's top, the count below in
+	# the one at its foot
+	hints_in : Scene.Measure, { x : F32, top : F32, bottom : F32, hint_x : F32 }, U64, U64, U64, Labels.Rect, Labels.Rect -> List(Labels.Label(Scene.Item))
+	hints_in = |measure, at, off, n_shown, total, top_card, foot_card| {
+		h = hidden(off, n_shown, total)
+		List.concat(more_lines(measure, at, h.above, 0, top_card), more_lines(measure, at, 0, h.below, foot_card))
 	}
 
 	# ── the pixel offset, for a list whose rows differ in height ───────────
@@ -210,8 +296,7 @@ Scroll :: [].{
 	px_hints : Scene.Measure, { x : F32, top : F32, bottom : F32, hint_x : F32 }, List(F32), F32, Labels.Rect -> List(Labels.Label(Scene.Item))
 	px_hints = |measure, at, heights, pos, region| {
 		h = px_hidden(heights, pos, at.bottom - at.top)
-		line = |n, word, y| if (n > 0) [Scene.fixed(measure, Scene.data("${U64.to_str(n)} more ${word}", 10.0, Theme.ink_faint), { x: at.hint_x, y, align: Left }, region)] else []
-		List.concat(line(h.above, "above", at.top - 14.0), line(h.below, "below", at.bottom + 2.0))
+		more_lines(measure, at, h.above, h.below, region)
 	}
 
 	# Draws `body` clipped to `r`, a rectangle in the window's logical units,
@@ -298,3 +383,22 @@ expect {
 
 # the data table walks a row a notch, or a row an arrow, the wheel first
 expect Scroll.table_rows(-1, Bool.False, Bool.True) == -1 and Scroll.table_rows(0, Bool.True, Bool.False) == -1 and Scroll.table_rows(0, Bool.False, Bool.True) == 1 and Scroll.table_rows(0, Bool.False, Bool.False) == 0
+
+# counts of no hidden row write nothing
+expect List.is_empty(Scroll.more_lines(|t, _size, _face| U64.to_f32(Str.count_utf8_bytes(t)), Scroll.card_at({ x: 0.0, y: 0.0, w: 200.0, h: 300.0 }, 20.0, 280.0), 0, 0, { x: 0.0, y: 0.0, w: 200.0, h: 300.0 }))
+
+# a heading is never the last block shown, and a heading alone shows none
+expect {
+	heads = Scroll.heads_of([0, 0, 0, 1, 1, 2], |g| g != 2)
+	heads == [Bool.True, Bool.False, Bool.False, Bool.True, Bool.False, Bool.False]
+		and Scroll.shown_headed([30, 40, 40, 30, 40, 40], 0, 120, heads) == 3
+		and Scroll.shown_headed([30, 40, 40, 30, 40, 40], 0, 140, heads) == 3
+		and Scroll.shown_headed([30, 40, 40, 30, 40, 40], 3, 35, heads) == 0
+		and Scroll.shown_headed([30, 40, 40, 30, 40, 40], 3, 80, heads) == 2
+}
+
+# a list follows its selection: a row above the offset brings it up, a
+# row below what shows brings it down until it shows, one in view keeps it
+expect Scroll.follow([30, 30, 30, 30, 30], 3, 70, 1) == 1
+	and Scroll.follow([30, 30, 30, 30, 30], 0, 70, 1) == 0
+	and Scroll.follow([30, 30, 30, 30, 30], 0, 70, 4) == 3

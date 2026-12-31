@@ -26,6 +26,11 @@ StateBoard :: [].{
 		ev_tile_name : List(Txt),
 		ev_tile_proj : List(Txt),
 		ev_tile_sub : Txt,
+		# the compact event card's days and name (Board.ev_short_of)
+		ev_short : { lead : Str, name : Str },
+		# the form board's band and whether its tiles stand compact, laid out
+		# once for a frame (Board.laid); a model the window keeps holds none
+		laid : [Unlaid, Laid({ band : { notes : List({ note : [Warn, Key, Check, Fam, Filled, Seed], lines : List(Str) }), dropped : U64, rows : U64 }, compact : Bool })],
 		# the note that the series is behind today, and whether it is
 		stale : Text.Prepared,
 		stale_found : Bool,

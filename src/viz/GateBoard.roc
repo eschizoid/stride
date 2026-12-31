@@ -2,11 +2,13 @@ import rr.Text
 import core.Load
 import Board
 import Chart
+import Chrome
 import Db
 import GateKit
 import Labels
 import Marks
 import Scene
+import Segmented
 import Theme
 import Ui
 
@@ -129,6 +131,7 @@ GateBoard :: [].{
 				kpis: List.map([0.U8, 1, 2], |sel| { v: p, cap: p, sel }),
 				ev_tile_name: List.map(name.lines, |l| txt(l, name.size)),
 				ev_tile_sub: txt(if (ev == 0) "in 100d, ${long_day}" else if (ev == 2) "in 7d, 2026-11-19" else "today, 2026-11-12", 11.0),
+				ev_short: Board.ev_short_of(if (ev == 0) long_day else if (ev == 2) "2026-11-19" else "2026-11-12", event, if (ev == 0) 100 else if (ev == 2) 7 else 0, event, 3),
 				ev_tile_proj: if (ev == 0) List.map(Board.tile_lines(long_day, "2027-03-12", projection, to_event), |l| txt(l, 10.0)) else if (ev == 2) List.map(Board.tile_lines("2026-11-19", "2026-11-19", projection, projection), |l| txt(l, 10.0)) else [],
 				proj: proj,
 				proj_keys: List.map([30.U64, 60, 90], |r| { r, t: txt(Board.key_text(plan_end, Board.drawn(proj, r)), 11.0) }),
@@ -150,6 +153,10 @@ GateBoard :: [].{
 	board_models = board_models_in(GateKit.prose_font)
 
 	# every board fixture, its event names fitted in `face`
+	# the boards in the built-in face, the gate measuring them as they lay out
+	board_models_builtin : {} -> List({ name : Str, model : Ui.Model })
+	board_models_builtin = |{}| List.map(board_models_in(GateKit.builtin_font), |f| { ..f, model: GateKit.builtin_model(f.model) })
+
 	board_models_in : Text.Font -> List({ name : Str, model : Ui.Model })
 	board_models_in = |face| {
 		per_athlete = List.join(
@@ -187,6 +194,16 @@ GateBoard :: [].{
 		List.concat(per_athlete, bare)
 	}
 
+	# a note the board writes but leaves out: dropped whole into the band's
+	# count, the count's line standing for it, or gone with the chart on a
+	# window too short for the plot
+	dropped_note : Ui.Model, Board.KeyNote -> Bool
+	dropped_note = |m, note| {
+		b = Board.notes_band(m)
+		written = !(List.is_empty(Board.key_lines(m, note)))
+		written and (Board.plot_gone(m) or (List.is_empty(Board.lines_in(b, note)) and b.dropped > 0))
+	}
+
 	# the day card the cursor opens over every day a plotted board with a
 	# key draws: each measured day counted back from the latest, and each
 	# projected day counted on past it. Its lines clear one another and stay
@@ -198,7 +215,7 @@ GateBoard :: [].{
 	card_failures = |boards, face_measure|
 		List.join(
 			List.map(
-				List.keep_if(boards, |f| Board.plotted(f.model) and !(List.is_empty(f.model.board.proj_keys))),
+				List.keep_if(boards, |f| Board.plot_drawn(f.model) and !(List.is_empty(f.model.board.proj_keys))),
 				|f| {
 					g = Board.geom(f.model)
 					plot = Board.plot_box(g)
@@ -208,7 +225,7 @@ GateBoard :: [].{
 						List.map_with_index(List.repeat({}, g.meas), |_u, b| { back: U64.to_i64_wrap(b), ahead: 0, at: "day -${U64.to_str(b)}" }),
 						List.map_with_index(List.repeat({}, List.len(Board.shown_proj(f.model))), |_u, k| { back: 0, ahead: k + 1, at: "day +${U64.to_str(k + 1)}" }),
 					)
-					if List.is_empty(key) {
+					if List.is_empty(key) and !(dropped_note(f.model, Key)) {
 						["${f.name}: the board placed no projection key"]
 					} else {
 						List.join(
@@ -237,9 +254,9 @@ GateBoard :: [].{
 												} else {
 													List.join([
 														if (List.contains(texts, "'${day}'")) [] else ["the card does not name its day"],
-														# a plot too short for a line under the card's rows, as a Narrow
-														# view's may be, leaves the note out
-														if (Board.note_room(g) == 0 or List.any(texts, |t| t != "''" and Str.starts_with("'${note}'", Str.drop_suffix(t, "'")))) [] else ["the card does not carry the day's note"],
+														# a note the card cannot hold whole, under its rows on the plot it
+														# stands on, is left out
+														if (List.is_empty(Board.day_note_lines(g, note)) or List.any(texts, |t| t != "''" and Str.starts_with("'${note}'", Str.drop_suffix(t, "'")))) [] else ["the card does not carry the day's note"],
 													])
 												}
 											List.map(
@@ -268,28 +285,30 @@ GateBoard :: [].{
 # in the brand faces and in the built-in face; no text over a chip, a
 # tile, a load bar or a planned load bar
 expect GateKit.failures(|m| GateKit.judge(Board.owned(m, GateKit.measure), Board.marks(m)), GateBoard.board_models) == []
-expect GateKit.failures(|m| GateKit.judge(Board.owned(m, GateKit.builtin_measure), Board.marks(m)), GateBoard.board_models_in(GateKit.builtin_font)) == []
+expect GateKit.failures(|m| GateKit.judge(Board.owned(m, GateKit.builtin_measure), Board.marks(m)), GateBoard.board_models_builtin({})) == []
 
 # the forecast check's line is placed on every board with a projection,
 # in the brand faces and in the built-in face alike: the measured check
 # on the long projection's boards, the line saying there is too little
-# history on the short one's, and no line where nothing is projected
+# history on the short one's, and no line where nothing is projected;
+# a band too short for the check drops its note whole into the count
 expect {
 	shows = |models, measure|
 		List.all(
 			models,
 			|f| {
-				texts = List.map(Board.owned(f.model, measure), |o| o.key)
-				# a line a Narrow view cut ends in three dots after a start of it
-				drawn = |s| List.any(texts, |t| Str.starts_with(t, "'${s}") or (Board.narrow(f.model.win.w) and Str.ends_with(t, "...'") and Str.starts_with("'${s}", Str.drop_suffix(t, "...'"))))
+				owned = Board.owned(f.model, measure)
+				# a line a narrow room wraps reads whole across its lines
+				drawn = |s| GateKit.writes(owned, s)
 				measured = drawn("8 weeks to 11-08, 2 weeks out: fitness forecast off by 2.1 on average, 2.1 if fitness stayed put")
 				short = drawn("too little history yet to check the forecast at 2 weeks out")
-				if (Str.contains(f.name, "event=0")) measured and !short
+				if (GateBoard.dropped_note(f.model, Check)) !measured and !short
+				else if (Str.contains(f.name, "event=0")) measured and !short
 				else if (Str.contains(f.name, "event=2")) short and !measured
 				else !measured and !short
 			},
 		)
-	shows(GateBoard.board_models, GateKit.measure) and shows(GateBoard.board_models_in(GateKit.builtin_font), GateKit.builtin_measure)
+	shows(GateBoard.board_models, GateKit.measure) and shows(GateBoard.board_models_builtin({}), GateKit.builtin_measure)
 }
 
 # the projection fixtures draw what the gate claims: a board whose event
@@ -299,9 +318,10 @@ expect {
 # never past it; each draws hollow bars among its load bars and the
 # projection's key on the plot, the key naming only the days its range
 # draws. A board with no plan ahead draws no projection, no hollow bar,
-# and a key that says so
+# and a key that says so. A band too short for the key drops it whole into
+# the count, and a board whose plot gives way is not judged here.
 expect List.all(
-	List.keep_if(GateBoard.board_models, |f| Str.contains(f.name, "event=")),
+	List.keep_if(GateBoard.board_models, |f| Str.contains(f.name, "event=") and Board.plot_drawn(f.model)),
 	|f| {
 		keys = List.map(Board.marks(f.model), |m| m.key)
 		texts = List.map(Board.owned(f.model, GateKit.measure), |o| o.key)
@@ -310,7 +330,7 @@ expect List.all(
 		cap = U64.min(Board.reach_cap(r), 18)
 		if Str.contains(f.name, "event=1") {
 			List.is_empty(drawn)
-				and List.any(texts, |t| GateKit.opens(t, Board.no_plan_text))
+				and (List.any(texts, |t| GateKit.opens(t, Board.no_plan_text)) or GateBoard.dropped_note(f.model, Key))
 				and !(List.any(keys, |k| Str.starts_with(k, "the planned load bar")))
 		} else {
 			reach =
@@ -321,7 +341,7 @@ expect List.all(
 				}
 			reach
 				and List.any(keys, |k| Str.starts_with(k, "the planned load bar on 2026-11-1"))
-				and List.any(texts, |t| GateKit.opens(t, Board.proj_key_text(drawn)))
+				and (List.any(texts, |t| GateKit.opens(t, Board.proj_key_text(drawn))) or GateBoard.dropped_note(f.model, Key))
 		}
 	},
 )
@@ -348,7 +368,7 @@ expect List.all(
 # plot, the first and the last included, at every range, event state and
 # size; and the boards hold both kinds of bar, the last day's among them.
 expect {
-	plotted = List.keep_if(GateBoard.board_models, |f| Board.plotted(f.model))
+	plotted = List.keep_if(GateBoard.board_models, |f| Board.plot_drawn(f.model))
 	List.all(
 		plotted,
 		|f| {
@@ -398,7 +418,8 @@ expect {
 # a board whose plan exists but whose projection could not be read draws
 # no forecast, and its key says the forecast could not be worked out, never
 # that no plan lies ahead; at every size, in the brand faces and in the
-# built-in face, no text lands on a mark and the day card clears the key
+# built-in face, no text lands on a mark and the day card clears the key;
+# a band too short for the key drops it whole into the count
 expect {
 	a = GateKit.first_athlete
 	failed = |face|
@@ -415,12 +436,12 @@ expect {
 			|f| {
 				texts = List.map(Board.owned(f.model, measure), |o| o.key)
 				List.is_empty(Board.shown_proj(f.model))
-					and List.any(texts, |t| GateKit.opens(t, Board.no_forecast_text))
+					and (List.any(texts, |t| GateKit.opens(t, Board.no_forecast_text)) or GateBoard.dropped_note(f.model, Key))
 					and !(List.any(texts, |t| GateKit.opens(t, Board.no_plan_text)))
 			},
 		)
 	brand = failed(GateKit.prose_font)
-	builtin = failed(GateKit.builtin_font)
+	builtin = List.map(failed(GateKit.builtin_font), |f| { ..f, model: GateKit.builtin_model(f.model) })
 	says(brand, GateKit.measure)
 		and says(builtin, GateKit.builtin_measure)
 		and GateKit.failures(|m| GateKit.judge(Board.owned(m, GateKit.measure), Board.marks(m)), brand) == []
@@ -432,7 +453,8 @@ expect {
 # a warning takes the key band's first row, the key its second and the
 # forecast check its third, all above the plot; at every size, in the brand
 # faces and in the built-in face, no text lands on a mark, and the day card
-# over every drawn day stays clear of them
+# over every drawn day stays clear of them; a band too short for the check
+# drops it whole into the count, the warning kept
 expect {
 	a = GateKit.first_athlete
 	warn = "event record unreadable - the events table holds a row the window could not read, so no event is marked"
@@ -452,14 +474,18 @@ expect {
 				owned = Board.owned(f.model, measure)
 				checks = List.keep_if(owned, |o| List.any(f.model.board.proj_check, |t| GateKit.opens(o.key, t.s)))
 				warns = List.keep_if(owned, |o| GateKit.opens(o.key, warn))
-				Board.key_rows(f.model) == 3
-					and !(List.is_empty(checks))
-					and !(List.is_empty(warns))
-					and List.all(checks, |o| o.box.y + o.box.h <= g.top + 0.5 and List.all(warns, |w| o.box.y >= w.box.y + Board.key_row * 2.0 - 0.5))
+				if GateBoard.dropped_note(f.model, Check) {
+					!(List.is_empty(warns)) and List.is_empty(checks)
+				} else {
+					Board.key_rows(f.model) >= 3
+						and !(List.is_empty(checks))
+						and !(List.is_empty(warns))
+						and List.all(checks, |o| o.box.y + o.box.h <= g.top + 0.5 and List.all(warns, |w| o.box.y >= w.box.y + Board.key_row * 2.0 - 0.5))
+				}
 			},
 		)
 	brand = low(GateKit.prose_font)
-	builtin = low(GateKit.builtin_font)
+	builtin = List.map(low(GateKit.builtin_font), |f| { ..f, model: GateKit.builtin_model(f.model) })
 	lowest(brand, GateKit.measure)
 		and lowest(builtin, GateKit.builtin_measure)
 		and GateKit.failures(|m| GateKit.judge(Board.owned(m, GateKit.measure), Board.marks(m)), brand) == []
@@ -597,8 +623,15 @@ expect {
 # the day card the cursor opens over every measured and projected day of
 # every board that draws a projection, judged as GateBoard.card_failures states,
 # in the brand faces and in the built-in face
-expect GateBoard.card_failures(GateBoard.board_models, GateKit.measure) == []
-expect GateBoard.card_failures(GateBoard.board_models_in(GateKit.builtin_font), GateKit.builtin_measure) == []
+expect {
+	fails = List.concat(GateBoard.card_failures(GateBoard.board_models, GateKit.measure), GateBoard.card_failures(GateBoard.board_models_builtin({}), GateKit.builtin_measure))
+	if List.is_empty(fails) {
+		Bool.True
+	} else {
+		dbg List.take_first(fails, 40)
+		Bool.False
+	}
+}
 
 # the event the projection reaches is marked on the projection's last day
 expect {
@@ -616,25 +649,26 @@ expect {
 	g.n == 1 and g.meas == 1
 }
 
-# The board's key rows sit in their own band over the plot, and the
-# families' fitness on the legend's row above it: in both faces on every
-# board that plots, the projection's key, the forecast check and the
-# families' fitness end above the plot's top, and no fitness, fatigue or
-# form point the plot draws falls inside any of their text; boards with
+# The board's key notes sit in their own band over the plot, the split by
+# sport among them: in both faces on every board that plots, the
+# projection's key, the forecast check and the split end above the plot's
+# top, and no fitness, fatigue or form point the plot draws falls inside
+# any of their text; boards with the key, the check and the split are
+# among them.
 # the key, the check and the families' line are among them.
 expect {
 	ok = |models, measure|
 		List.all(
-			List.keep_if(models, |f| Board.plotted(f.model)),
+			List.keep_if(models, |f| Board.plot_drawn(f.model)),
 			|f| {
 				g = Board.geom(f.model)
-				keys = List.keep_if(List.join([List.map(List.keep_if(f.model.board.proj_keys, |k| k.r == f.model.range), |k| k.t.s), List.map(f.model.board.proj_check, |t| t.s), [Board.fam_line(f.model, measure)]]), |k| k != "")
+				keys = List.join(List.map([Key, Check, Fam], |n| Board.key_lines(f.model, n)))
 				placed = List.keep_if(Board.scene(f.model, measure), |p| List.contains(keys, p.item.text))
 				pts = List.join(List.map_with_index(g.data, |pt, i| List.map([0.U8, 1, 2], |s| { x: Board.x_at(g, i), y: Board.y_at(g, Board.value_of(pt, s)) })))
 				List.all(placed, |p| p.box.y + p.box.h <= g.top + 0.5 and !(List.any(pts, |q| q.x >= p.box.x and q.x <= p.box.x + p.box.w and q.y >= p.box.y and q.y <= p.box.y + p.box.h)))
 			},
 		)
-	ok(GateBoard.board_models, GateKit.measure) and ok(GateBoard.board_models_in(GateKit.builtin_font), GateKit.builtin_measure)
+	ok(GateBoard.board_models, GateKit.measure) and ok(GateBoard.board_models_builtin({}), GateKit.builtin_measure)
 		and List.any(GateBoard.board_models, |f| Board.key_rows(f.model) >= 2 and !(List.is_empty(f.model.board.proj_check)) and Load.split_shown(Board.range_parts(f.model)))
 }
 
@@ -660,7 +694,7 @@ expect List.all(
 expect {
 	ok = |models, measure|
 		List.all(
-			List.keep_if(models, |f| Board.plotted(f.model)),
+			List.keep_if(models, |f| Board.plot_drawn(f.model)),
 			|f| {
 				g = Board.geom(f.model)
 				ts = Board.ticks(g)
@@ -674,14 +708,14 @@ expect {
 					and List.all(placed, |p| (p.box.x + p.box.w - (g.left - Theme.tick_gap)).abs() < 0.5 and p.item.color == Theme.ink_faint)
 			},
 		)
-	ok(GateBoard.board_models, GateKit.measure) and ok(GateBoard.board_models_in(GateKit.builtin_font), GateKit.builtin_measure)
+	ok(GateBoard.board_models, GateKit.measure) and ok(GateBoard.board_models_builtin({}), GateKit.builtin_measure)
 }
 
 # On every board that plots: the end values are ink at value_size, each
 # wearing its line's colour on the dot at the line's end, and no text the
 # board places is in the fatigue violet.
 expect {
-	plotted = List.keep_if(GateBoard.board_models, |f| Board.plotted(f.model))
+	plotted = List.keep_if(GateBoard.board_models, |f| Board.plot_drawn(f.model))
 	List.all(
 		plotted,
 		|f| {
@@ -703,20 +737,21 @@ expect {
 # the two its range holds, fittest first, each beside its sport's plain name
 # and its two readings, and the third as the earlier sports, and a 60-day
 # board all three with nothing left over; on both the parts sum to every
-# family's fitness and fatigue, the values the tiles read; the line sits on
-# the legend's row over the plot, inside the chart card's room, and names no
+# family's fitness and fatigue, the values the tiles read; the split sits in
+# the key band over the plot, inside the chart card's room, and names no
 # form; a board with no family, one family alone, or no plot, writes no
 # split, and one family beside earlier sports does; and on every board
-# fixture at every size the line fits the room past the legend or is cut
-# after a whole part, never between a sport and its numbers.
+# fixture at every size the split is written whole, wrapped between its
+# sports, each line inside the band, or dropped whole into the band's
+# count.
 expect {
 	a = { name: "three sports", units: Metric, sports: [{ sport: "Ride", sessions: 90 }, { sport: "Run", sessions: 40 }, { sport: "Rowing", sessions: 20 }] }
 	List.all(
 		GateKit.sizes,
 		|sz| {
 			at = |r| GateBoard.board_model_in(GateKit.prose_font, GateKit.athlete_model(a, sz), a, 0, r, 0)
-			line = |m| Board.fam_line(m, GateKit.measure)
-			owned = |m| List.keep_if(Board.owned(m, GateKit.measure), |o| Str.contains(o.key, "by sport"))
+			line = |m| Str.join_with(Board.key_lines(m, Fam), " ")
+			owned = |m| List.keep_if(Board.owned(m, GateKit.measure), |o| List.contains(List.map(Board.key_lines(m, Fam), |l| "'${l}'"), o.key))
 			sums = |m| {
 				parts = Board.range_parts(m)
 				(List.fold(parts, 0.0, |t, p| t + p.ctl) - List.fold(m.board.fam_fit, 0.0, |t, f| t + f.fit)).abs() < 0.000001
@@ -730,10 +765,10 @@ expect {
 				and List.map(Board.range_parts(at(30)), |p| p.name) == ["cycling", "running", "earlier sports"]
 				and sums(at(30))
 				and sums(at(60))
-				and (line(at(60)) == "fitness / fatigue by sport: cycling 148.2 / 120.4, running 141.7 / 114.9, rowing 135.2 / 109.4" or Str.ends_with(line(at(60)), ", ..."))
-				and (line(at(30)) == "fitness / fatigue by sport: cycling 148.2 / 120.4, running 141.7 / 114.9, earlier sports 135.2 / 109.4" or Str.ends_with(line(at(30)), ", ..."))
+				and line(at(60)) == "fitness / fatigue by sport: cycling 148.2 / 120.4, running 141.7 / 114.9, rowing 135.2 / 109.4"
+				and line(at(30)) == "fitness / fatigue by sport: cycling 148.2 / 120.4, running 141.7 / 114.9, earlier sports 135.2 / 109.4"
 				and !(Str.contains(line(at(30)), "form"))
-				and (List.len(owned(at(30))) == 1 or Board.narrow(sz.w))
+				and (GateBoard.dropped_note(at(30), Fam) or (List.len(owned(at(30))) == List.len(Board.key_lines(at(30), Fam)) and List.len(owned(at(30))) >= 1))
 				and List.all(owned(at(30)), |o| o.box.y + o.box.h <= (Board.geom(at(30))).top + 0.5)
 				and List.all([30, 60], |r| List.all(owned(at(r)), |o| Labels.inside(o.box, Marks.room(Board.chart_card(at(r))))))
 				and List.is_empty(Board.range_fams(GateKit.with_board(at(30), |t| { ..t, fam_fit: [] })))
@@ -748,12 +783,98 @@ expect {
 		and List.all(
 			GateBoard.board_models,
 			|f| {
-				l = Board.fam_line(f.model, GateKit.measure)
+				ls = Board.key_lines(f.model, Fam)
 				parts = Board.range_parts(f.model)
-				room = Board.fam_room(f.model, GateKit.measure)
-				dropped = !(Load.split_shown(parts)) or GateKit.measure(Board.fam_text(parts, 1), Board.fam_size, Prose) > room
-				drawn = List.keep_if(Board.owned(f.model, GateKit.measure), |o| Str.contains(o.key, "by sport"))
-				(dropped and List.is_empty(drawn)) or (GateKit.measure(l, Board.fam_size, Prose) <= room and !(Str.ends_with(l, ", ..."))) or (Str.ends_with(l, ", ...") and List.len(Str.split_on(l, ", ")) <= List.len(parts))
+				whole = Str.join_with(Board.fam_items(parts), ", ")
+				drawn = List.keep_if(Board.owned(f.model, GateKit.measure), |o| List.contains(List.map(ls, |l| "'${l}'"), o.key))
+				if Load.split_shown(parts) {
+					Str.join_with(ls, " ") == whole and (if (GateBoard.dropped_note(f.model, Fam)) List.is_empty(drawn) else List.len(drawn) == List.len(ls)) and List.all(ls, |l| GateKit.measure(l, Board.fam_size, Prose) <= Board.key_room(f.model.win.w) + 0.01)
+				} else {
+					List.is_empty(ls) and List.is_empty(drawn)
+				}
 			},
 		)
+}
+
+# The board's title row: the range control ends a group gap short of the
+# status chip, which ends on the content's right edge on the same line, or
+# where both do not fit one line each ends there on a line of its own, or
+# with no day to read the chip from the range ends there, at every
+# board model's width, on the lead's line or on the line under it; a click
+# on its middle segment picks 60 days, and one past it picks none.
+expect List.all(
+	GateBoard.board_models,
+	|f| {
+		m = { ..f.model, range: 60 }
+		c = Board.range_control(m)
+		v = Board.verdict_box(m)
+		y = c.box.y + 1.0
+		edge = Theme.right_edge(m.win.w)
+		same_line = v.y == c.box.y
+		placed = if (List.is_empty(m.data)) (Segmented.end(c) - edge).abs() < 0.01 else if (same_line) (Segmented.end(c) + Theme.group_gap - v.x).abs() < 0.01 and (v.x + v.w - edge).abs() < 0.01 else (Segmented.end(c) - edge).abs() < 0.01 and (v.x + v.w - edge).abs() < 0.01 and v.y > c.box.y
+		placed
+			and List.map(c.segs, |s| s.on) == [Bool.False, Bool.True, Bool.False]
+			and Segmented.hit(c, Segmented.end(c) - 60.0, y) == Ok(1)
+			and Segmented.hit(c, Segmented.end(c) + 1.0, y) == Err(Miss)
+	},
+)
+
+# A measured day whose session has no load takes an outline at its place,
+# where a day with no session takes none (ADR 0009)
+expect {
+	f = (List.first(List.keep_if(GateBoard.board_models, |x| Board.plot_drawn(x.model)))) ?? { name: "", model: GateKit.empty_model(GateKit.default_size) }
+	bare = { ..f.model, data: List.map(f.model.data, |p| { ..p, tss: 0.0 }) }
+	g = Board.geom(bare)
+	day = (List.first(g.days)) ?? ""
+	marked = Board.unloaded_bars({ ..bare, unloaded: [day] }, g)
+	List.len(marked) == 1 and List.all(marked, |b| b.h == Board.unloaded_h and (b.y + b.h - (g.top + g.ph)).abs() < 0.01)
+		and Board.unloaded_bars({ ..bare, unloaded: [] }, g) == []
+}
+
+# A plot too short for plot_least once the notes and tiles have given way
+# gives way with its key: the chart's card says so in one line and draws
+# no load bar; every plot the board draws keeps its floor (plot_floor);
+# and the smallest share beside the panel meets the first case.
+expect {
+	ok = |f|
+		if Board.plot_gone(f.model) {
+			texts = List.map(Board.owned(f.model, GateKit.measure), |o| o.key)
+			List.any(texts, |t| GateKit.opens(t, Board.gone_text)) and !(List.any(Board.marks(f.model), |k| Str.starts_with(k.key, "the load bar")))
+		} else if Board.plot_drawn(f.model) {
+			(Board.geom(f.model)).ph >= Board.plot_floor(f.model) - 0.5
+		} else {
+			Bool.True
+		}
+	GateKit.all_named(GateBoard.board_models, ok) and List.any(GateBoard.board_models, |f| Board.plot_gone(f.model))
+}
+
+# At the default split and on every larger window the board's key stands
+# in one row in the brand face, and where its tiles give way they stand in
+# one row, four of them with the event card; at Full the key reads its
+# lines' full names, and it names planned bars only where the range draws
+# them.
+expect {
+	kept = List.keep_if(GateBoard.board_models, |f| Board.plot_drawn(f.model) and Chrome.keeps_charts(f.model.win))
+	one_row = |f| {
+		ks = Board.legend_keys(f.model)
+		y0 = (List.first(ks)).map_ok(|e| e.k.y) ?? 0.0
+		tops = List.map(Board.tiles_shown(f.model), |i| (Board.tile_box(f.model, i)).y)
+		List.all(ks, |e| e.k.y == y0) and (!(Board.compact(f.model)) or (List.len(tops) == 4 and List.all(tops, |y| y == (List.first(tops) ?? 0.0))))
+	}
+	names = |f| List.map(Board.legend_keys(f.model), |e| e.k.name)
+	full = List.keep_if(kept, |f| Theme.full(f.model.win.w))
+	!(List.is_empty(full)) and List.any(kept, |f| Board.compact(f.model))
+		and GateKit.all_named(kept, one_row)
+		and GateKit.all_named(full, |f| List.take_first(names(f), 3) == ["Fitness", "Fatigue", "Form (above 0 = fresh)"])
+		and GateKit.all_named(kept, |f| List.contains(names(f), "planned") == (Board.bar_kinds(f.model)).planned)
+}
+
+# A board's compact event card reads the days to its event over "to" and
+# the name, whole on at most three lines, or "to your event" past them
+expect {
+	small = List.keep_if(GateBoard.board_models, |f| Board.plot_drawn(f.model) and Board.compact(f.model) and Str.contains(f.name, "event=2"))
+	!(List.is_empty(small)) and GateKit.all_named(
+		small,
+		|f| f.model.board.ev_short.lead == "7 days" and Str.starts_with(f.model.board.ev_short.name, "to ") and List.len(Board.ev_compact_lines(f.model)) <= 3 and (Str.join_with(Board.ev_compact_lines(f.model), " ") == f.model.board.ev_short.name or Str.join_with(Board.ev_compact_lines(f.model), " ") == "to your event"),
+	)
 }

@@ -37,6 +37,7 @@ import GateCurve
 import GateEmpty
 import GateKit
 import GateLifts
+import GateLook
 import GateTrace
 import LiftFacts
 import GateWeeks
@@ -827,8 +828,10 @@ Shapes :: [].{
 	# repeat where two sports hold as many sessions, so its texts are not
 	# held to the axis rule
 	shape_judge : Scene.Measure -> (Fixture -> List(Str))
-	shape_judge = |face| |f| {
-		placed = scene_of(f.model, face)
+	shape_judge = |face| |f| shape_rules(face, f, scene_of(f.model, face))
+
+	shape_rules : Scene.Measure, Fixture, List(Labels.Placed(Scene.Item)) -> List(Str)
+	shape_rules = |face, f, placed| {
 		# the lifts tab, the health tab and the settings view draw no plot, so
 		# no point to judge
 		charted = f.model.view != 9 and f.model.view != 14 and f.model.view != Settings.view
@@ -836,6 +839,31 @@ Shapes :: [].{
 		axes = List.keep_if(placed, |p| !(List.any(legend, |l| Labels.same(l.box, p.box) and l.item.text == p.item.text)))
 		List.join([if (charted) axis_repeats(axes) else [], if (charted and f.model.view != 0) twice_at_a_point(placed) else [], non_numbers(placed), empty_words(f.empty, placed)])
 	}
+
+	# One pass over the fixtures in a face: each laid out once, its scene and
+	# marks handed to every judge that reads them. The label gate (labels:
+	# the brand face only) reads the view's own texts and the chrome's, the
+	# shape rules its scene, and the shared look (GateLook) its scene and
+	# marks for the views it holds.
+	Pass : { labels : List(Str), shape : List(Str), look : List(Str) }
+
+	one_pass : Scene.Measure, Bool, (Fixture -> Bool), List(Fixture) -> Pass
+	one_pass = |face, labelled, looked, fs|
+		List.fold(
+			fs,
+			{ labels: [], shape: [], look: [] },
+			|acc, f| {
+				placed = scene_of(f.model, face)
+				held = List.contains(GateLook.held, f.model.view) and looked(f)
+				marks = if (labelled or held) marks_of(f.model, face) else []
+				named = |es| List.map(es, |e| "${f.name}: ${e}")
+				{
+					labels: if (labelled) List.concat(acc.labels, named(GateKit.judge(List.concat(Scene.owned(Chrome.placed(f.model, face)), Scene.owned(placed)), marks))) else acc.labels,
+					shape: List.concat(acc.shape, named(shape_rules(face, f, placed))),
+					look: if (held) List.concat(acc.look, named(GateLook.judge_parts(f.model.win.w, f.model.view, placed, marks))) else acc.look,
+				}
+			},
+		)
 
 	failures : (Fixture -> List(Str)), List(Fixture) -> List(Str)
 	failures = |rule, fs| List.join(List.map(fs, |f| List.map(rule(f), |e| "${f.name}: ${e}")))
@@ -889,14 +917,34 @@ expect {
 		)
 }
 
-# the label gate over every shape: no two texts overlap, none leaves its
-# region or covers a shape but its own, and the wording rule holds
-expect Shapes.failures(|f| GateKit.judge(Shapes.owned_of(f.model, GateKit.measure), Shapes.marks_of(f.model, GateKit.measure)), Shapes.fixtures) == []
+# One pass over every shape in the window's face: the label gate (no two
+# texts overlap, none leaves its region or covers a shape but its own, the
+# wording rule holds), the shape properties, and for the views GateLook
+# holds the shared look.
+expect {
+	w = Shapes.one_pass(GateKit.measure, Bool.True, |_| Bool.True, Shapes.fixtures)
+	fails = List.join([w.labels, w.shape, w.look])
+	if List.is_empty(fails) {
+		Bool.True
+	} else {
+		dbg List.take_first(fails, 40)
+		Bool.False
+	}
+}
 
-# the shape properties over every shape, in the brand faces and in the
-# built-in face
-expect Shapes.failures(Shapes.shape_judge(GateKit.measure), Shapes.fixtures) == []
-expect Shapes.failures(Shapes.shape_judge(GateKit.builtin_measure), List.map(Shapes.fixtures, |f| { ..f, model: { ..f.model, font: GateKit.builtin_font } })) == []
+# One pass in the built-in face: the shape properties over every shape,
+# and the shared look over the narrow sizes of the views it holds, where
+# the built-in face's wider glyphs first run out of room.
+expect {
+	w = Shapes.one_pass(GateKit.builtin_measure, Bool.False, |f| Theme.narrow(f.model.win.w), List.map(Shapes.fixtures, |f| { ..f, model: GateKit.builtin_model(f.model) }))
+	fails = List.concat(w.shape, w.look)
+	if List.is_empty(fails) {
+		Bool.True
+	} else {
+		dbg List.take_first(fails, 40)
+		Bool.False
+	}
+}
 
 # the new athlete's running week, whose one session scored no load, reads
 # unscored under its date in the load mode at every size, never a 0
@@ -1084,9 +1132,9 @@ expect {
 }
 
 # a view narrower than Full (Theme.width), as every share beside the coach
-# panel is, has one list: each area's tile as a row, then the thresholds'
-# card and the easy training's card, each under its heading, every box its
-# own; a Full view, every window of the views' own, stands the five tiles
+# panel is, has one list: the checks as rows of one card, then the
+# thresholds' card and the easy training's card, each under its heading;
+# a Full view, every window of the views' own, stands the areas' tiles
 # side by side over two cards
 expect {
 	rich = List.keep_if(Shapes.health_fixtures, |f| Str.starts_with(f.name, "rich health at"))
@@ -1100,7 +1148,7 @@ expect {
 	tops = |f| List.map(List.take_first(Health.boxes(f.model, GateKit.measure), 2), |b| b.key)
 	!(List.is_empty(narrow)) and !(List.is_empty(wide)) and List.all(narrow, |f| GateKit.beside(f.model.win)) and List.all(wide, |f| !(GateKit.beside(f.model.win)))
 		and List.all(narrow, |f| parts(f) == { cards: 0, lists: [5 + 2 + 4 + 4] })
-		and List.all(List.keep_if(narrow, |f| f.model.health.off.thr == 0), |f| tops(f) == ["the DATA tile", "the SCORING tile"])
+		and List.all(List.keep_if(narrow, |f| f.model.health.off.thr == 0), |f| List.take_first(tops(f), 1) == ["the checks card"])
 		and List.all(wide, |f| parts(f) == { cards: 5, lists: [4, 4] })
 }
 
@@ -1279,4 +1327,17 @@ expect {
 expect {
 	models = List.join(List.map(List.keep_if(Shapes.lifts_fixtures, |f| f.empty == ""), |f| [f.model, GateLifts.moving(f.model, None), GateLifts.moving(f.model, Wrong("heels"))]))
 	List.all(models, |m| List.all([GateKit.measure, GateKit.builtin_measure], |face| List.all(Strength.scene(m, face), |p| !(Str.ends_with(p.item.text, "...")) and !(Str.ends_with(p.item.text, "…")))))
+}
+
+# At the default window with the coach panel open at the default split,
+# and on every larger window, no chart hides: form, power and the trace
+# draw their charts for every fixture athlete (Chrome.keeps_charts).
+expect {
+	big = List.keep_if(Shapes.fixtures, |f| Chrome.keeps_charts(f.model.win))
+	hides = |f|
+		if (f.model.view == 0) Board.plot_gone(f.model)
+		else if (f.model.view == 1) Curve.has_records(f.model) and (Curve.story(f.model, GateKit.measure)).hidden != Drawn
+		else if (f.model.view == 2) Trace.plot_gone(f.model, GateKit.measure)
+		else Bool.False
+	!(List.is_empty(big)) and List.any(big, |f| f.model.win.w == 500.0) and !(List.any(big, hides))
 }
