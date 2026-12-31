@@ -1212,8 +1212,9 @@ expect {
 # sizes beside the coach panel included: never cut short
 expect {
 	seeded = List.keep_if(GateCareer.career_models, |f| Str.contains(f.name, "career seeded"))
-	labels = |f| List.keep_if(Career.owned(f.model, GateKit.measure), |o| Str.contains(o.key, "fitness starts on"))
+	labels = |f| List.keep_if(Career.owned(f.model, GateKit.measure), |o| Str.contains(o.key, "first four weeks"))
 	!(List.is_empty(seeded))
-		and List.all(seeded, |f| List.all(labels(f), |o| Str.contains(o.key, "the history's first four weeks")))
+		and List.all(seeded, |f| List.all(labels(f), |o| List.any(Career.seed_forms(Career.seed_text(f.model, Career.spine_at(f.model.career.spines, f.model.career.spine_idx))), |t| o.key == "'${t}'")))
 		and List.any(seeded, |f| !(List.is_empty(labels(f))))
+		and List.any(seeded, |f| f.model.win.w < 600.0 and List.any(labels(f), |o| Str.contains(o.key, "your first four weeks")))
 }
