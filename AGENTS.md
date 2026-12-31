@@ -211,8 +211,9 @@ Each folder below says what lives there, then what a new module in it needs.
   the tasks a step asks for. Its state is one field of `Ui.Model`, a record declared in its `State<View>` module with
   the value a load opens it with and what a finished reload keeps of it (a type in `Update<View>` would make an import
   cycle with `Ui`, which Roc refuses); the fields every view or the frame loop reads stay at the top of the model. A new
-  module needs an entry in `Gate.sources` in `src/viz/Gate.roc` (the `Gate` modules excepted); a new importer of the
-  coach terminal's modules or of `Pane` moves the coach rule in `tools/layer-check.sh`.
+  module needs an entry in `Gate.sources` in `src/viz/Gate.roc` (the `Gate` modules excepted); a new `Gate` module is
+  imported by another or by `GateAll`, never by the window (`tools/layer-check.sh`); a new importer of the coach
+  terminal's modules or of `Pane` moves the coach rule in `tools/layer-check.sh`.
 - `term/`: stride-term, the coach panel's Zig helper (ADR 0027); `term/src/protocol.zig` is the one source of every
   value both sides share. A new module needs nothing in Roc; it is reached over loopback TCP, never imported.
 - `tests/`: the e2e harness, one binary in several roles: `e2e.roc` is its entry, whose header lists the roles and
