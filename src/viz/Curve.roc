@@ -465,9 +465,9 @@ Curve :: [].{
 	# curve when no best is in the window; a curve level at every duration,
 	# or level from its shortest rung on, says no effort went past that best
 	# over those durations; a duration with no best says the window holds
-	# none there; with an earlier window to compare, how many durations fell
-	# against it, or that nothing fell; with none, that there is nothing to
-	# compare with.
+	# none there; with an earlier window to compare, how many of the durations
+	# the table lists (table_rows) fell against it, or that nothing fell; with
+	# none, that there is nothing to compare with.
 	suggestion : Str, [Metric, Imperial], I64, List(Best) -> Str
 	suggestion = |curve, units, days, bs| {
 		noun = effort_noun(curve)
@@ -491,9 +491,10 @@ Curve :: [].{
 				Ok(b) => "No ${adjective(b.secs)} ${noun} ${window} holds a best, so the curve has none there."
 				Err(_) =>
 					if List.any(bs, |b| b.prev > 0) {
-						fell = List.len(List.keep_if(bs, |b| (change_of(curve, units, b)).dir == Down))
+						rows = table_rows(bs)
+						fell = List.len(List.keep_if(rows, |b| (change_of(curve, units, b)).dir == Down))
 						if (fell == 0) "Nothing fell against the ${I64.to_str(days)} days before."
-						else "${fell.to_str()} of ${List.len(bs).to_str()} durations fell against the ${I64.to_str(days)} days before."
+						else "${fell.to_str()} of ${List.len(rows).to_str()} durations fell against the ${I64.to_str(days)} days before."
 					} else {
 						"Every duration holds a best; the ${I64.to_str(days)} days before hold none to compare with."
 					}
@@ -2137,7 +2138,7 @@ expect {
 		"No 60-minute ride in the last 90 days holds a best, so the curve has none there.",
 		"No ride in the last 90 days was recorded with a power meter, so this window has no curve.",
 		"Nothing fell against the 90 days before.",
-		"6 of 9 durations fell against the 90 days before.",
+		"6 of 8 durations fell against the 90 days before.",
 	]
 		and List.all(notes, |n| !(Str.contains(n, "would")) and !(Str.contains(n, "efforts")))
 }

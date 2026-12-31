@@ -741,11 +741,11 @@ Chart :: [].{
 	shapes = |ss| List.join(List.map(ss, series_shapes))
 
 	# ── value labels ─────────────────────────────────────────────────────
-	# A value a chart states at a point: a peak, the latest value (now), a
-	# best, or the value a line ends on. Its text is the ink and its colour
-	# sits on the dot beside it: the highlight for a best, gold for a peak,
-	# the series' colour for now and an end.
-	Kind : [Peak, Now, Best, End]
+	# A value a chart states at a point: a peak, today's value (now), the value
+	# the last session left (named by its noun), a best, or the value a line ends on. Its
+	# text is the ink and its colour sits on the dot beside it: the highlight for a best, gold for a peak,
+	# the series' colour for the rest.
+	Kind : [Peak, Now, Last(Str), Best, End]
 
 	Value : { kind : Kind, at : Pt, value : Str, role : Role }
 
@@ -754,12 +754,13 @@ Chart :: [].{
 		match k {
 			Peak => "highest"
 			Now => "now"
+			Last(noun) => "last ${noun}"
 			Best => "best"
 			End => ""
 		}
 
-	# A value's words: "highest 38", "now 32", "best 271 W"; an end value is
-	# its number alone.
+	# A value's words: "highest 38", "now 32", "last ride 235 W", "best 271 W"; an
+	# end value is its number alone.
 	words : Kind, Str -> Str
 	words = |k, v| if (kind_word(k) == "") v else "${kind_word(k)} ${v}"
 
@@ -1074,7 +1075,7 @@ expect {
 		and List.len(Chart.value_dots(one)) == 1
 		and List.map(two, |s| s.text) == ["highest 38", "now 32"] and List.map(two, |s| s.dot) == [Theme.gold_c, Theme.ctl_c]
 		and List.map(split, |s| s.text) == ["12.0", "-3.0"]
-		and Chart.words(Best, "271 W") == "best 271 W"
+		and Chart.words(Best, "271 W") == "best 271 W" and Chart.words(Last("ride"), "235 W") == "last ride 235 W"
 }
 
 # a best draws the highlight's dot, alone or merged with a peak and a now

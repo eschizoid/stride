@@ -966,7 +966,7 @@ expect {
 			and List.any(texts, |t| t == "share of each session running" or t == "share running")
 			and List.contains(texts, "longest continuous running")
 			and List.contains(texts, "0 %") and List.contains(texts, "100 %") and List.contains(texts, "20:00")
-			and !(List.any(texts, |t| Str.starts_with(t, "now ") or Str.starts_with(t, "not set") or Str.starts_with(t, "threshold")))
+			and !(List.any(texts, |t| Str.starts_with(t, "now ") or Str.starts_with(t, "last ") or Str.starts_with(t, "not set") or Str.starts_with(t, "threshold")))
 			and List.map((Career.kind_chips(m)).control.segs, |s| s.label) == ["work share", "fitness"]
 	}
 	List.len(runs) == List.len(GateKit.sizes) and List.all(runs, ok)
@@ -1134,17 +1134,16 @@ expect List.all(
 	},
 )
 
-# a threshold line ends in a dot with its value, as the fitness line does:
-# "now" at its last month, or the best's label naming it now when the best
-# is that month
+# a threshold line ends in a dot with its value, called the last one, since
+# it is what the last session was scored with and not today's threshold; the
+# best's label names it the last too when the best is that month
 expect {
 	cur = |m| Career.spine_at(m.career.spines, m.career.spine_idx)
 	pages = List.keep_if(GateCareer.career_models, |e| Str.starts_with(e.name, "Ride only career at ") and (cur(e.model)).kind == "power" and (Career.geom(e.model)).ready)
 	ends = |m| {
 		g = Career.geom(m)
-		texts = List.map(Career.milestones(m.units, g), |s| s.text)
 		match Career.th_now(g) {
-			Ok(t) => List.any(Career.milestones(m.units, g), |s| (s.at.x - t.x).abs() < 0.5 and (s.at.y - t.y).abs() < 0.5) and List.any(texts, |s| Str.contains(s, "now"))
+			Ok(t) => List.any(Career.milestones(m.units, g), |s| (s.at.x - t.x).abs() < 0.5 and (s.at.y - t.y).abs() < 0.5 and Str.contains(s.text, "last") and !(Str.contains(s.text, "now")))
 			Err(_) => Bool.True
 		}
 	}

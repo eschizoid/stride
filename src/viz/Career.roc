@@ -1886,9 +1886,10 @@ Career :: [].{
 				Ok(d) => [{ kind: Best, at: { x: d.x, y: d.y }, value: thr_words(units, d.v, g.cur.kind, g.cur.fam), role: Sport(g.cur.fam) }]
 				Err(_) => []
 			}
-		# the threshold line's end, where "now" stands as on the fitness line
+		# the threshold line's end: the threshold the last session was scored
+		# with, which today's may have left behind as its efforts age
 		now = match th_now(g) {
-			Ok(t) => [{ kind: Now, at: { x: t.x, y: t.y }, value: thr_words(units, t.v, g.cur.kind, g.cur.fam), role: Sport(g.cur.fam) }]
+			Ok(t) => [{ kind: Last(effort_noun(g.cur.fam)), at: { x: t.x, y: t.y }, value: thr_words(units, t.v, g.cur.kind, g.cur.fam), role: Sport(g.cur.fam) }]
 			Err(_) => []
 		}
 		Chart.stated(List.join([fit, best, now]))
