@@ -83,6 +83,19 @@ Agent :: [].{
 				}
 		}
 
+	# Whether the setting picks an agent that was found: none named and one
+	# found, or the named one found; the shell, a missing agent, a name it
+	# does not know and an unread setting answer no sentence
+	answers : Str, Found -> Bool
+	answers = |setting, found|
+		match choose(Ok(setting), found) {
+			Run(Shell) => Bool.False
+			Run(_) => Bool.True
+			_ => Bool.False
+		}
+
+	expect answers("", { claude: Bool.True, codex: Bool.False, agy: Bool.False }) and !(answers("codex", { claude: Bool.True, codex: Bool.False, agy: Bool.False })) and !(answers("shell", { claude: Bool.True, codex: Bool.True, agy: Bool.True })) and answers("codex", { claude: Bool.False, codex: Bool.True, agy: Bool.False }) and !(answers("", { claude: Bool.False, codex: Bool.False, agy: Bool.False }))
+
 	# the name the panel's chip gives what runs, and an agent named but
 	# missing is called by its own name
 	name : Choice -> Str

@@ -47,6 +47,7 @@ import Health
 import Labels
 import Ramp
 import Scene
+import StateCoach
 import Settings
 import Strength
 import Theme
@@ -922,7 +923,7 @@ expect {
 
 # Beside a coach agent no text the window draws names a stride command,
 # over every shape: each step reads in the coach's words (core Say).
-expect Shapes.failures(|f| List.keep_oks(Shapes.owned_of({ ..f.model, coach: { ..f.model.coach, on: Bool.True, found: Bool.True } }, GateKit.measure), |o| if (Say.names_command(o.key)) Ok("${o.key} names a stride command beside a coach") else Err(Clean)), Shapes.fixtures) == []
+expect Shapes.failures(|f| List.keep_oks(Shapes.owned_of({ ..f.model, coach: { ..f.model.coach, on: Bool.True, found: Bool.True, agents: { claude: Bool.True, codex: Bool.False, agy: Bool.False } } }, GateKit.measure), |o| if (Say.names_command(o.key)) Ok("${o.key} names a stride command beside a coach") else Err(Clean)), Shapes.fixtures) == []
 
 # One pass over every shape in the window's face: the label gate (no two
 # texts overlap, none leaves its region or covers a shape but its own, the
@@ -1327,12 +1328,16 @@ expect {
 }
 
 # A sentence names the coach only where an agent can answer: the panel on
-# with no agent found, or with the shell chosen, reads as having none
+# with no agent found, with the shell chosen, or with an agent chosen that
+# is not on the PATH reads as having none
 expect {
 	m = GateKit.athlete_model(GateKit.first_athlete, GateKit.default_size)
-	on = { ..m, coach: { ..m.coach, on: Bool.True, found: Bool.True } }
+	claude = { claude: Bool.True, codex: Bool.False, agy: Bool.False }
+	on = { ..m, coach: StateCoach.searched_for({ ..m.coach, on: Bool.True, setting: On }, claude) }
 	st = on.settings.stored
-	shell = { ..on, settings: { ..on.settings, stored: { ..st, values: List.append(st.values, { key: "coach_agent", value: "shell" }) } } }
-	Chrome.answers(on) and !(Chrome.answers({ ..on, coach: { ..on.coach, found: Bool.False } })) and !(Chrome.answers(shell)) and !(Chrome.answers({ ..on, coach: { ..on.coach, on: Bool.False } }))
-		and Chrome.first_run_text(Chrome.answers(shell)) == Chrome.first_run_text(Bool.False)
+	chosen = |name| { ..on, settings: { ..on.settings, stored: { ..st, values: List.append(st.values, { key: "coach_agent", value: name }) } } }
+	none = { ..on, coach: StateCoach.searched_for(on.coach, { claude: Bool.False, codex: Bool.False, agy: Bool.False }) }
+	Chrome.answers(on) and Chrome.answers(chosen("claude")) and !(Chrome.answers(none)) and !(Chrome.answers(chosen("shell"))) and !(Chrome.answers(chosen("codex")))
+		and !(Chrome.answers({ ..on, coach: { ..on.coach, on: Bool.False } }))
+		and Chrome.first_run_text(Chrome.answers(chosen("shell"))) == Chrome.first_run_text(Bool.False)
 }

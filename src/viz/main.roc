@@ -977,7 +977,7 @@ Msg : [
 	SyncDone({ outcome : Sync.Outcome, last : I64 }),
 	# the search of the PATH for a coaching agent, whether it found one
 	# (Agent.found!)
-	AgentsSearched(Bool),
+	AgentsSearched(Agent.Found),
 	# the coach terminal's start, a session or why there is none, the line
 	# that says which agent runs when the panel has not said it before, the
 	# next frame its helper sent, and whether a write to it went out (Term)
@@ -1088,7 +1088,7 @@ update! = |model0, program_input, io| {
 				LayersStored => acc
 				PaneStored(r) => { ..acc, pane_save: { ..acc.pane_save, busy: Bool.False, err: save_why(r) } }
 				Published(pb) => { ..acc, publish: Sync.answered(acc.publish, pb.started, pb.why, acc.tick, Frame.ticks_per_second), coach: (if (pb.why == "") { ..acc.coach, published: Published(pb.coach) } else acc.coach) }
-				AgentsSearched(found) => { ..acc, coach: StateCoach.searched(acc.coach, found) }
+				AgentsSearched(found) => { ..acc, coach: StateCoach.searched_for(acc.coach, found) }
 				Polled(note) => { ..acc, bus_note: note }
 				# a write that landed clears the header chip's failure
 				FocusWritten => { ..acc, focus_err: Sync.focus_answer(acc.focus_err, Landed, acc.now_secs) }
@@ -1670,7 +1670,7 @@ update! = |model0, program_input, io| {
 		# setting the window wrote, so an agent installed meanwhile is found;
 		# never a frame's work, and a frame never waits on it.
 		_ = if (model.booting and program_input.time.cycle_count == 0) or d.is_key_pressed(KeyR) or setting_changed(program_input.messages) {
-			Task.spawn!(program_input, || AgentsSearched(Agent.any(Agent.found!(io, (Platform.system!(io)).system))))
+			Task.spawn!(program_input, || AgentsSearched(Agent.found!(io, (Platform.system!(io)).system)))
 		}
 		# R is the full reload: every table, for an athlete who just synced,
 		# and a sync that changed them runs it too. A chip is a curve change,
