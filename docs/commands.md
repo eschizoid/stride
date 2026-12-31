@@ -180,9 +180,9 @@ Unmarks a threshold test. The next `stride analyze` scores the sessions it cover
 _My best recent effort was this._ Keeps one recent best effort per sport in the athlete's own words, and the threshold
 it sets through a published relation (ADR 0032): a run's distance and time from 1.5 km to a half marathon
 (`run 5k/25:00`, Riegel's equation carried to an hour), a ride's 20-minute or hour's average power from a power meter
-(`ride 20m/210W`, the relation `ftp20` reads), an erg piece of 20 minutes or more by its distance and time or by the
-monitor's average watts (`row 5000m/21:40`, `row 20m/180W`, through Concept2's formula and cycling's 0.95, for which no
-rowing study was found), and a swim's all-out 400 and 200 (`swim 400m/8:10,200m/3:50`, or in yards, critical swim
+(`ride 20min/210W`, the relation `ftp20` reads), an erg piece of 20 minutes or more by its distance and time or by the
+monitor's average watts (`row 5000m/21:40`, `row 20min/180W`, through Concept2's formula and cycling's 0.95, for which
+no rowing study was found), and a swim's all-out 400 and 200 (`swim 400m/8:10,200m/3:50`, or in yards, critical swim
 speed). `--date` is the day the effort was made, today when left out; `--open-water` says a swim's times were swum in
 open water, so they set the open-water swims' threshold and not the pool's. `none` keeps that the athlete has no such
 effort, so `stride setup` does not ask again. Telling a sport again replaces what was kept for it.
@@ -645,8 +645,8 @@ that read above zero, so coasting, stops and the rests between pieces are left o
 within the bridge the pace bests use, so a pause counts for no seconds. Each work rep under the `shape` line carries its
 own rate beside its power or pace (`rep 1  4:00 @ 230W · 92 rpm`), read over every second from its start to the next
 block's, so a rep with a pause inside it is read on both sides of the pause. A row whose watts are a power meter's also
-shows its work a stroke, the work of its seconds over the strokes in them (`480 J a stroke`), for the session and each
-rep. A session without a rate says only what stride's copy of the recording shows:
+shows its work a stroke, the work of its seconds over the strokes in them (`480 J of work a stroke`), for the session
+and each rep. A session without a rate says only what stride's copy of the recording shows:
 `cadence: none in stride's copy of this recording` when its stored streams hold no cadence (the device recorded none, or
 the streams were fetched before cadence was asked of Strava), `every cadence reading is 0`, or that the copy does not
 decode; a session with no stored streams, not fetched yet or imported from a summary, prints no line, and its reps carry

@@ -2845,12 +2845,12 @@ session's exercises line standing as before.
 rows or note, in the words and units of `stride activity`'s cadence line (core `Cadence`), each phrase after the one
 before it as the work share's are: the session's rate while moving in the bright ink, then a row's work a stroke and the
 work blocks' rates in the muted ink:
-`stroke rate 24 strokes/min while rowing · 480 J a stroke · work blocks 28 · 29 · 30 strokes/min`. Each block reads
-every second from its start to the next block's, a block without a rate keeps its place as `-`, and past six blocks the
-row gives their count and range instead (`30 work blocks, 158 to 164 steps/min`), so a long run/walk takes no more rows
-than a short one. The window reads them from the session's stored stream by the rule the engine prints, so the numbers
-are the engine's. A session whose stored streams hold no cadence, or read 0 throughout, and a sport with none, has no
-rows: a ride without a cadence sensor is common and says nothing of the session, so its absence is not a note;
+`stroke rate 24 strokes/min while rowing - 480 J of work a stroke - work blocks 28 · 29 · 30 strokes/min`. Each block
+reads every second from its start to the next block's, a block without a rate keeps its place as `-`, and past six
+blocks the row gives their count and range instead (`30 work blocks, 158 to 164 steps/min`), so a long run/walk takes no
+more rows than a short one. The window reads them from the session's stored stream by the rule the engine prints, so the
+numbers are the engine's. A session whose stored streams hold no cadence, or read 0 throughout, and a sport with none,
+has no rows: a ride without a cadence sensor is common and says nothing of the session, so its absence is not a note;
 `stride activity` says what is known of it.
 
 The ghost overlay compares the live session against another of the same KIND — same sport, same unit — because an honest

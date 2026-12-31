@@ -506,7 +506,7 @@ Sports :: [].{
 	# of them.
 	tell_effort_how : Str -> Str
 	tell_effort_how = |sport| {
-		effort = if (sport == "run") "5k/25:00" else if (sport == "ride") "20m/210W" else if (sport == "row") "5000m/21:40" else if (sport == "swim") "400m/8:10,200m/3:50" else "<effort>"
+		effort = if (sport == "run") "5k/25:00" else if (sport == "ride") "20min/210W" else if (sport == "row") "5000m/21:40" else if (sport == "swim") "400m/8:10,200m/3:50" else "<effort>"
 		"Tell stride one recent race or best time for each sport you train, and it scores your sessions from today - `stride tell ${sport} ${effort}`"
 	}
 

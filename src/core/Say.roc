@@ -209,20 +209,20 @@ Say :: [].{
 	tell_for = |sports| {
 		fams = List.fold(List.map(sports, |s| Sports.population_family(Sports.canonical(s))), [], |acc, f| if (List.contains(acc, f)) acc else List.append(acc, f))
 		form = match fams {
-			["Ride"] => "stride tell ride 20m/<watts>W"
-			["Rowing"] => "stride tell row <metres>m/<time>"
-			["Run"] => "stride tell run <distance>/<time>"
-			["Swim"] => "stride tell swim 400m/<time>,200m/<time>"
+			["Ride"] => "stride tell ride 20min/210W"
+			["Rowing"] => "stride tell row 5000m/21:40"
+			["Run"] => "stride tell run 5k/25:00"
+			["Swim"] => "stride tell swim 400m/8:10,200m/3:50"
 			_ => "stride tell <sport> <effort>"
 		}
 		"`${form}`"
 	}
 
-	expect tell_for(["Rowing", "VirtualRow"]) == "`stride tell row <metres>m/<time>`" and tell_for(["Ride", "Run"]) == "`stride tell <sport> <effort>`"
+	expect tell_for(["Rowing", "VirtualRow"]) == "`stride tell row 5000m/21:40`" and tell_for(["Ride", "Run"]) == "`stride tell <sport> <effort>`"
 
 	# the told efforts a step names, as the commands the engine writes
 	tells : List(Str)
-	tells = ["stride tell <sport> <effort>", "stride tell ride 20m/<watts>W", "stride tell row <metres>m/<time>", "stride tell run <distance>/<time>", "stride tell swim 400m/<time>,200m/<time> --open-water", "stride tell swim 400m/<time>,200m/<time>"]
+	tells = ["stride tell <sport> <effort>", "stride tell ride 20min/210W", "stride tell row 5000m/21:40", "stride tell run 5k/25:00", "stride tell swim 400m/8:10,200m/3:50 --open-water", "stride tell swim 400m/8:10,200m/3:50"]
 
 	# ── what stride can't tell ─────────────────────────────────────────────
 	# a threshold, or a split, that heart rate has not confirmed (the code
@@ -243,9 +243,13 @@ Say :: [].{
 	# heart rate, stride can't tell whether the sessions behind it were hard,
 	# so it may be the athlete's easy output. One sentence for the engine's
 	# doctor and the window's note.
+	# a family's sessions in plain words, "runs" or "rowing sessions"
+	sessions_of : Str -> Str
+	sessions_of = |fam| if (fam == "Run") "runs" else if (fam == "Ride") "rides" else if (fam == "Rowing") "rowing sessions" else if (fam == "Swim") "swims" else "sessions"
+
 	unconfirmed_why : Str -> Str
 	unconfirmed_why = |fam| {
-		noun = if (fam == "Run") "runs" else if (fam == "Ride") "rides" else if (fam == "Rowing") "rowing sessions" else if (fam == "Swim") "swims" else "sessions"
+		noun = sessions_of(fam)
 		easy = if (fam == "Rowing") "ones" else noun
 		"with no heart rate, stride can't tell whether those ${noun} were hard, so it may come from easy ${easy}"
 	}
@@ -349,7 +353,7 @@ expect Say.cant_tell("how hard 4.5 h were", "it knows no hard rowing effort") ==
 # told effort, a rating and the zones' test.
 expect {
 	next = "one 20-minute effort with 5:00 above zone 3 sets it, or a marked test: `stride mark <id> 5k`"
-	settle = "a heart-rate strap on one hard session, or a 5K test, recent race or best time told to stride (`stride tell run <distance>/<time>`), settles it"
+	settle = "a heart-rate strap on one hard session, or a 5K test, recent race or best time told to stride (`stride tell run 5k/25:00`), settles it"
 	css = "a hard 400 m and a faster 200 m between rests in two swims within 60 days, or a CSS test (`stride mark <id> css`), sets one"
 	rated = "a rating on Strava's save screen (\"How did that activity feel?\") or `stride rate <id> <1-10>` scores one from your rating"
 	Say.step(Bool.True, next) == "one 20-minute effort with 5:00 above zone 3 sets it, or tell the coach which run was a 5K test"

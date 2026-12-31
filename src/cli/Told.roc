@@ -420,8 +420,8 @@ Told :: [].{
 	example : Str -> Str
 	example = |sport|
 		if (sport == "run") "5k/25:00"
-		else if (sport == "ride") "20m/210W or 60m/180W"
-		else if (sport == "row") "5000m/21:40 or 20m/180W"
+		else if (sport == "ride") "20min/210W or 60min/180W"
+		else if (sport == "row") "5000m/21:40 or 20min/180W"
 		else if (sport == "swim") "400m/8:10,200m/3:50 (or 400yd/8:10,200yd/3:50)"
 		else ""
 

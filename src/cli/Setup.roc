@@ -345,7 +345,7 @@ Setup :: [].{
 				}
 			"efforts" => {
 				needs: List.map(owed, effort_key),
-				instruction: "Ask the athlete, in conversation, for one recent best effort in each sport needs names, and pass each answer as it was given with `stride setup <sport>_effort=<effort>`: a run's distance and time without walking breaks (run_effort=5k/25:00), a ride's 20-minute or hour's average power from a power meter (ride_effort=20m/210W), an erg piece of 20 minutes or more by distance and time or by the monitor's average watts (row_effort=5000m/21:40 or row_effort=20m/180W), a swim's all-out 400 and 200 (swim_effort=400m/8:10,200m/3:50, or in yards). Never invent one or press for one: when the athlete has none or would rather not say, pass `<sport>_effort=none`, which setup keeps so it asks no more.",
+				instruction: "Ask the athlete, in conversation, for one recent best effort in each sport needs names, and pass each answer as it was given with `stride setup <sport>_effort=<effort>`: a run's distance and time without walking breaks (run_effort=5k/25:00), a ride's 20-minute or hour's average power from a power meter (ride_effort=20min/210W), an erg piece of 20 minutes or more by distance and time or by the monitor's average watts (row_effort=5000m/21:40 or row_effort=20min/180W), a swim's all-out 400 and 200 (swim_effort=400m/8:10,200m/3:50, or in yards). Never invent one or press for one: when the athlete has none or would rather not say, pass `<sport>_effort=none`, which setup keeps so it asks no more.",
 				url: "",
 			}
 			"sync" => {
