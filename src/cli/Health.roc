@@ -599,10 +599,12 @@ Health :: [].{
 	}
 
 	# The answer for one threshold: `fit_status` is the fit's status over
-	# the days (`fitted` when core Fit accepts it), `fit_points` how many of
-	# its 5-, 10- and 20-minute rungs hold a best and `bests` which ones, in
-	# seconds; `test_in_force` whether a marked test of the population is.
-	test_due : { known : Bool, source : Str, signal : Str, sport : Str, next : Str, test_in_force : Bool, fit_status : Str, fit_points : I64, bests : List(I64) } -> TestDue
+	# the days (`fitted` when core Fit accepts it), or for critical swim
+	# speed the status of the days' 400 m and 200 m efforts (Db.css_status!);
+	# `bests` names the 5-, 10- and 20-minute rungs that hold a best and
+	# `unhard` those of them heart rate did not judge hard, in seconds;
+	# `test_in_force` whether a marked test of the population is.
+	test_due : { known : Bool, source : Str, signal : Str, sport : Str, next : Str, test_in_force : Bool, fit_status : Str, bests : List(I64), unhard : List(I64) } -> TestDue
 	test_due = |t| {
 		pace = t.signal == "pace"
 		thr_name = if (pace) "threshold pace" else "FTP"
@@ -610,6 +612,7 @@ Health :: [].{
 		verb = effort_verb(t.sport)
 		noun = if (verb == "go") "session" else verb
 		days = test_due_days.to_str()
+		were = |xs| if (List.len(xs) == 1) "was" else "were"
 		if !(t.known) or t.source == Scoring.self_reported_source or t.test_in_force or t.source == "test" {
 			no_test_due
 		} else if t.source == Scoring.unjudged_source {
@@ -618,8 +621,13 @@ Health :: [].{
 			no_test_due
 		} else {
 			reason =
-				if (t.fit_points < 2) "too few hard 5 to 20-minute efforts in the last ${days} days to check your ${thr_name}"
-				else "${bests_named(t.bests)} of the last ${days} days ${if (List.len(t.bests) == 1) "was" else "were"} not flat out"
+				if (t.fit_status == "css_too_few") "stride found fewer than two hard 400 m swims, or no hard 200 m, in the last ${days} days"
+				else if (t.fit_status == "css_not_hard") "your fastest 400 m and 200 m of the last ${days} days are too close in pace for both to be flat out"
+				else if (t.fit_status == "css_not_all_out") "your fastest 400 m of the last ${days} days is too slow beside your 200 m to have been flat out"
+				else if (t.fit_status == "css_implausible") "your fastest 400 m and 200 m of the last ${days} days give a pace no swimmer holds, so stride doesn't use them"
+				else if (t.fit_status == "too_few_bests") "stride has fewer than two of your 5, 10 and 20-minute bests from the last ${days} days, so it can't check your ${thr_name} yet"
+				else if (t.fit_status == "no_hard_effort") "${bests_named(t.unhard)} of the last ${days} days ${were(t.unhard)} not flat out by heart rate"
+				else "${bests_named(t.bests)} of the last ${days} days don't fit one curve, so stride can't read a threshold from them"
 			how =
 				if (swim) "a 400 m and a 200 m swum flat out set a new one"
 				else if (pace) "a 20-minute ${noun} as hard as you can hold, without stopping, sets a new threshold pace"
@@ -2531,24 +2539,37 @@ expect {
 		and Health.verdict_sentence([Health.data_area(counts0), Health.scoring_area(counts0), Health.sync_area(counts0), one], Health.efficiency([], 0)) == "your data is sound; 1 of 2 thresholds is not set yet; the one set may stand on easy sessions."
 }
 
-# A new test is due for a set threshold whose 90-day fit no rule accepts,
-# over the fixed days, and for one heart rate judged none of the bests
-# behind; none is due for one a test, a told effort or an accepted fit
-# stands on, nor for an absent one.
+# A new test is due for a set threshold whose 90-day evidence no rule
+# accepts, over the fixed days, and for one heart rate judged none of the
+# bests behind; none is due for one a test, a told effort or accepted
+# evidence stands on, nor for an absent one. Each status says its own
+# reason: bests that were hard by heart rate are never called not flat out,
+# and critical swim speed is read from its 400 m and 200 m.
 expect {
-	d = |source, status, points, bests, in_force, signal, sport| Health.test_due({ known: Bool.True, source, signal, sport, next: "settles", test_in_force: in_force, fit_status: status, fit_points: points, bests })
-	ride = |source, status, points, bests, in_force| d(source, status, points, bests, in_force, "power", "Ride")
-	ride("derived", "no_hard_effort", 3, [300, 600, 1200], Bool.False) == { due: Bool.True, code: "no_hard_effort", reason: "your 5, 10 and 20-minute bests of the last 90 days were not flat out", next: "a 20-minute ride as hard as you can hold sets a new FTP" }
-		and (ride("derived", "inconsistent", 2, [300, 1200], Bool.False)).reason == "your 5 and 20-minute bests of the last 90 days were not flat out"
-		and (ride("derived", "too_few_bests", 1, [1200], Bool.False)).reason == "too few hard 5 to 20-minute efforts in the last 90 days to check your FTP"
-		and ride("derived", "fitted", 3, [300, 600, 1200], Bool.False) == Health.no_test_due
-		and ride("derived", "no_hard_effort", 3, [300, 600, 1200], Bool.True) == Health.no_test_due
-		and ride("self_reported", "no_hard_effort", 3, [300, 600, 1200], Bool.False) == Health.no_test_due
-		and ride("test", "no_hard_effort", 3, [300, 600, 1200], Bool.False) == Health.no_test_due
-		and ride("unjudged", "fitted", 3, [300, 600, 1200], Bool.False) == { due: Bool.True, code: "unjudged", reason: "heart rate judged none of the bests behind it, so it may stand on easy sessions", next: "settles" }
-		and Health.test_due({ known: Bool.False, source: "none", signal: "power", sport: "Ride", next: "", test_in_force: Bool.False, fit_status: "too_few_bests", fit_points: 0, bests: [] }) == Health.no_test_due
-		and (d("derived", "no_hard_effort", 3, [300, 600, 1200], Bool.False, "pace", "Run")).next == "a 20-minute run as hard as you can hold, without stopping, sets a new threshold pace"
-		and (d("derived", "implausible", 3, [300, 600, 1200], Bool.False, "pace", "Swim")).next == "a 400 m and a 200 m swum flat out set a new one"
+	d = |source, status, bests, unhard, in_force, signal, sport| Health.test_due({ known: Bool.True, source, signal, sport, next: "settles", test_in_force: in_force, fit_status: status, bests, unhard })
+	ride = |source, status, bests, unhard, in_force| d(source, status, bests, unhard, in_force, "power", "Ride")
+	all3 = [300, 600, 1200]
+	swim = |status| d("derived", status, [], [], Bool.False, "pace", "Swim")
+	ride("derived", "no_hard_effort", all3, all3, Bool.False) == { due: Bool.True, code: "no_hard_effort", reason: "your 5, 10 and 20-minute bests of the last 90 days were not flat out by heart rate", next: "a 20-minute ride as hard as you can hold sets a new FTP" }
+		and (ride("derived", "no_hard_effort", all3, [600, 1200], Bool.False)).reason == "your 10 and 20-minute bests of the last 90 days were not flat out by heart rate"
+		and (ride("derived", "no_hard_effort", [600, 1200], [1200], Bool.False)).reason == "your 20-minute best of the last 90 days was not flat out by heart rate"
+		and (ride("derived", "inconsistent", [300, 1200], [], Bool.False)).reason == "your 5 and 20-minute bests of the last 90 days don't fit one curve, so stride can't read a threshold from them"
+		and (ride("derived", "implausible", all3, [], Bool.False)).code == "implausible"
+		and (ride("derived", "contradicted", all3, [], Bool.False)).reason == "your 5, 10 and 20-minute bests of the last 90 days don't fit one curve, so stride can't read a threshold from them"
+		and (ride("derived", "too_few_bests", [1200], [1200], Bool.False)).reason == "stride has fewer than two of your 5, 10 and 20-minute bests from the last 90 days, so it can't check your FTP yet"
+		and (d("derived", "too_few_bests", [], [], Bool.False, "pace", "Run")).reason == "stride has fewer than two of your 5, 10 and 20-minute bests from the last 90 days, so it can't check your threshold pace yet"
+		and ride("derived", "fitted", all3, [], Bool.False) == Health.no_test_due
+		and ride("derived", "no_hard_effort", all3, all3, Bool.True) == Health.no_test_due
+		and ride("self_reported", "no_hard_effort", all3, all3, Bool.False) == Health.no_test_due
+		and ride("test", "no_hard_effort", all3, all3, Bool.False) == Health.no_test_due
+		and ride("unjudged", "fitted", all3, all3, Bool.False) == { due: Bool.True, code: "unjudged", reason: "heart rate judged none of the bests behind it, so it may stand on easy sessions", next: "settles" }
+		and Health.test_due({ known: Bool.False, source: "none", signal: "power", sport: "Ride", next: "", test_in_force: Bool.False, fit_status: "too_few_bests", bests: [], unhard: [] }) == Health.no_test_due
+		and (d("derived", "no_hard_effort", all3, all3, Bool.False, "pace", "Run")).next == "a 20-minute run as hard as you can hold, without stopping, sets a new threshold pace"
+		and swim("fitted") == Health.no_test_due
+		and swim("css_too_few") == { due: Bool.True, code: "css_too_few", reason: "stride found fewer than two hard 400 m swims, or no hard 200 m, in the last 90 days", next: "a 400 m and a 200 m swum flat out set a new one" }
+		and (swim("css_not_hard")).reason == "your fastest 400 m and 200 m of the last 90 days are too close in pace for both to be flat out"
+		and (swim("css_not_all_out")).reason == "your fastest 400 m of the last 90 days is too slow beside your 200 m to have been flat out"
+		and (swim("css_implausible")).reason == "your fastest 400 m and 200 m of the last 90 days give a pace no swimmer holds, so stride doesn't use them"
 }
 
 # A set threshold a test is due for reads "test due" on the THRESHOLDS
@@ -2558,10 +2579,10 @@ expect {
 	t0 = { value: 0.0, kind: "", date: "" }
 	no = { kind: "", date: "" }
 	set = Health.row(Metric, { sport: "Ride", setting: "", signal: "power", value: 241.0, test: t0, expired: no }, { ..w0, hard: 1, best: 254.0 })
-	due = Health.with_test_due(set, { due: Bool.True, code: "no_hard_effort", reason: "your 5, 10 and 20-minute bests of the last 90 days were not flat out", next: "a 20-minute ride as hard as you can hold sets a new FTP" })
+	due = Health.with_test_due(set, { due: Bool.True, code: "no_hard_effort", reason: "your 5, 10 and 20-minute bests of the last 90 days were not flat out by heart rate", next: "a 20-minute ride as hard as you can hold sets a new FTP" })
 	a = Health.thresholds_area(Metric, [due], [], [])
 	areas = [Health.data_area(counts0), Health.scoring_area(counts0), Health.sync_area(counts0), a]
-	List.map(a.items, |i| { code: i.reason_code, evidence: i.evidence, next: i.next }) == [{ code: "test_due", evidence: "test due: your 5, 10 and 20-minute bests of the last 90 days were not flat out", next: "a 20-minute ride as hard as you can hold sets a new FTP" }]
+	List.map(a.items, |i| { code: i.reason_code, evidence: i.evidence, next: i.next }) == [{ code: "test_due", evidence: "test due: your 5, 10 and 20-minute bests of the last 90 days were not flat out by heart rate", next: "a 20-minute ride as hard as you can hold sets a new FTP" }]
 		and a.state == "check"
 		and a.summary == "1 of 1 set; test due for cycling"
 		and Health.verdict_sentence(areas, Health.efficiency([], 0)) == "your data is sound; every threshold is set."

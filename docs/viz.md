@@ -82,36 +82,37 @@ for the sport"), unrated lifts whose heart-rate load is scaled by the athlete's 
 ("includes 47 sessions scored from your usual load for the sport, or from your ratings"); with none, the row is not
 there. The career page's fitness panel and the weeks tab's load mode carry the same note, counting the page's family
 over its whole arc and every sport from the first drawn week on; on a narrow window the load mode writes it on the row
-under its key. When the measured days the range draws hold sessions analyze scored with no load yet, a line says how
-many of their sessions (`2 of your 3 sessions have no load yet - rate how hard they felt on Strava, or tell the coach`,
-the command in its place when the window offers no coach), each of their days with no load at all takes a faint outline
-at the foot of the plot, never an empty slot that reads as rest, and the legend names that outline `no load yet`; the
-line and the outlines come from the one per-day read the notes on the table and the year grid come from
-(`Db.load_day_sessions!`). The board writes that line first among its notes, on a line of its own. When the drawn weeks'
-load is enough of an estimate to matter (core `Load.estimated_matters`, the rule `review`, `load` and `compare` read),
-the load mode's note adds the share
-(`73% of this load is estimated; a rating on Strava scores a session from your effort`). When the engine seeded fitness
-and fatigue (ADR 0029), the same row labels the seed after that count, or alone ("your history starts on 2026-10-20, so
-fitness and fatigue start at 50.0, the average of its first four weeks"), the start `stride summary` names, while the
-seed still moves the numbers the view draws: under 90 days from the history's first day to the board's first drawn day,
-to the load mode's first drawn week, and to the oldest day on the log's page, whose caption carries the label after the
-page's position. The career page draws every month from the first, so its fitness chart labels a seeded start for as
-long as the history has one ("fitness starts on 2026-10-20 at the average of the history's first four weeks"), on a page
-whose fitness line holds the history's first month. A start from zero writes nothing. The legend's row, right of the
-legend inside the chart card, names each sport family with load on a measured day the range draws beside its own fitness
-and fatigue, fittest first, and then every other family as the earlier sports ("fitness / fatigue by sport: cycling 34.0
-/ 40.1, strength 13.3 / 9.0, rowing 8.0 / 3.6, earlier sports 0.1 / 0.0"): the same 42-day and 7-day load averages as
-the fitness and fatigue tiles, walked over each family's load alone, on the series' last day, the values
-`stride summary` reports in `family_fitness`, read from `monthly_family_fitness`. The parts sum to the tiles, so the
-line keeps a large riding base from hiding a small running one and says how much of the fatigue each sport holds. The
-earlier sports are written while either of their readings is above 0.0, and a split of one part, as for an athlete of
-one sport, writes no line. Form has no split: a family's fitness less its fatigue is only its share of the form tile
-(ADR 0030). A window too narrow for the whole line writes as many whole parts as fit beside the legend and ends it with
-"...", so a number is never written without its sport. The pointer and the arrow cursor read projected days too: → walks
-on past the last measured day into them, one day a press, and past the last drawn one turns the cursor off; the table,
-which shows measured days only, holds the latest of them instead. The day card opens below the band the key and the
-check line take, and over a projected day it says "projected", names its load by its source ("Planned load", "Estimated
-load", "Recent daily avg", "rest" or "no estimate"), and carries no line of what was done.
+under its key. When the measured days the range draws hold sessions with no load yet, a line for each kind says how many
+of their sessions, by what gives them a load: those analyze scored with no load, which a rating scores
+(`2 of your 3 sessions have no load yet - rate how hard they felt on Strava, or tell the coach`), then those not scored
+yet, which analyze scores (`1 of your 3 sessions is not scored yet - ask the coach to score it`), each with its command
+in its place when no coach agent can answer. Each of their days with no load at all takes a faint outline at the foot of
+the plot, never an empty slot that reads as rest, and the legend names that outline `no load yet`; the lines and the
+outlines come from the one per-day read the notes on the table and the year grid come from (`Db.load_day_sessions!`).
+The board writes those lines first among its notes, together, each on lines of its own. When the drawn weeks' load is
+enough of an estimate to matter (core `Load.estimated_matters`, the rule `review`, `load` and `compare` read), the load
+mode's note adds the share (`73% of this load is estimated; a rating on Strava scores a session from your effort`). When
+the engine seeded fitness and fatigue (ADR 0029), the same row labels the seed after that count, or alone ("your history
+starts on 2026-10-20, so fitness and fatigue start at 50.0, the average of its first four weeks"), the start
+`stride summary` names, while the seed still moves the numbers the view draws: under 90 days from the history's first
+day to the board's first drawn day, to the load mode's first drawn week, and to the oldest day on the log's page, whose
+caption carries the label after the page's position. The career page draws every month from the first, so its fitness
+chart labels a seeded start for as long as the history has one ("fitness starts on 2026-10-20 at the average of the
+history's first four weeks"), on a page whose fitness line holds the history's first month. A start from zero writes
+nothing. The legend's row, right of the legend inside the chart card, names each sport family with load on a measured
+day the range draws beside its own fitness and fatigue, fittest first, and then every other family as the earlier sports
+("fitness / fatigue by sport: cycling 34.0 / 40.1, strength 13.3 / 9.0, rowing 8.0 / 3.6, earlier sports 0.1 / 0.0"):
+the same 42-day and 7-day load averages as the fitness and fatigue tiles, walked over each family's load alone, on the
+series' last day, the values `stride summary` reports in `family_fitness`, read from `monthly_family_fitness`. The parts
+sum to the tiles, so the line keeps a large riding base from hiding a small running one and says how much of the fatigue
+each sport holds. The earlier sports are written while either of their readings is above 0.0, and a split of one part,
+as for an athlete of one sport, writes no line. Form has no split: a family's fitness less its fatigue is only its share
+of the form tile (ADR 0030). A window too narrow for the whole line writes as many whole parts as fit beside the legend
+and ends it with "...", so a number is never written without its sport. The pointer and the arrow cursor read projected
+days too: → walks on past the last measured day into them, one day a press, and past the last drawn one turns the cursor
+off; the table, which shows measured days only, holds the latest of them instead. The day card opens below the band the
+key and the check line take, and over a projected day it says "projected", names its load by its source ("Planned load",
+"Estimated load", "Recent daily avg", "rest" or "no estimate"), and carries no line of what was done.
 
 The lead always carries the as-of day. The TSB zero rule carries no caption, which a line would cross; the legend's Form
 item says what it means, `Form (above 0 = fresh)`, and its last item, `daily load`, names the faint bars under the plot
@@ -2679,12 +2680,14 @@ the tab never shows a model the engine would not spend, and a fit's r2 never ref
 refuses a fit with a best more than 3% above its curve, which then reaches the tab as no fit. The note's cases, each
 written as its status, then a dash and its bullets:
 
-- due, naming what made the fit unusable:
-  `Test due: FTP now 241 W - your 5, 10 and 20-minute bests of the last 90 days were not flat out - a 20-minute ride as hard as you can hold sets a new FTP`
-  when the bests fall on no curve or leave an implausible reserve, which steady efforts give, naming only the durations
-  the window has a best at (`your 5 and 20-minute bests`);
-  `too few hard 5 to 20-minute efforts in the last 90 days to check your FTP` when fewer than two bests reach the fit. A
-  pace curve asks for 20 minutes as hard as you can without stopping and names the threshold pace, and a swim's says
+- due, with the engine's reason:
+  `Test due: FTP now 241 W - your 5, 10 and 20-minute bests of the last 90 days were not flat out by heart rate - a 20-minute ride as hard as you can hold sets a new FTP`
+  when fewer than two of the bests were hard by heart rate, naming only the durations heart rate did not judge hard
+  (`your 10 and 20-minute bests`); that they `don't fit one curve` and no threshold can be read from them when the hard
+  bests fall on no curve or leave an implausible reserve; that it has
+  `fewer than two of your 5, 10 and 20-minute bests from the last 90 days, so it can't check your FTP yet` when fewer
+  than two durations hold a best. A pace curve asks for 20 minutes as hard as you can without stopping and names the
+  threshold pace; a swim's reason reads its 400 m and 200 m efforts, and its step says
   `a 400 m and a 200 m swum flat out set a new one`;
 - a threshold a told effort set (ADR 0032): `told FTP 200 W`, teal, with doctor's words for the told effort;
 - a derived threshold no heart rate judged: `FTP 114 W, not confirmed`, gold, with why it may stand on easy sessions and
