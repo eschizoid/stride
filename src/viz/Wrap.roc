@@ -263,7 +263,7 @@ Wrap :: [].{
 
 	# the words a number keeps beside it
 	unit_words : List(Str)
-	unit_words = List.concat([Units.dist_unit(Metric), Units.dist_unit(Imperial)], ["kg", "lb", "m", "s", "min", "h", "W", "bpm", "rpm", "spm", "%", "t", "kJ", "kcal"])
+	unit_words = List.concat([Units.dist_unit(Metric), Units.dist_unit(Imperial)], ["kg", "lb", "m", "s", "min", "h", "W", "bpm", "rpm", "spm", "%", "t", "kJ", "kcal", "load"])
 }
 
 expect Wrap.wrap("", 10) == []
@@ -316,3 +316,6 @@ expect {
 		and Wrap.to_room(m, "\u(E9)\u(E9)\u(E9)", 11.0, Data, 1.0) == ["\u(E9)", "\u(E9)", "\u(E9)"]
 		and Wrap.keeping(m, "", 11.0, Data, 100.0, ["press U"]) == []
 }
+
+# a load stays with its number, as a plan's row writes it
+expect List.contains(Wrap.phrases("Ride - 45 min, 60 load"), "60 load") and List.contains(Wrap.phrases("Ride - 45 min, 60 load"), "45 min,")

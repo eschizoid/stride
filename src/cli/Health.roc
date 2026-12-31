@@ -949,7 +949,7 @@ Health :: [].{
 			"sport_not_read" => "a steady ride, run, row or swim of 20 minutes or more, recorded with heart rate, is what they read"
 			"no_output" => "a steady ride, run, row or swim recorded with heart rate and power or a distance is what they read"
 			"no_hr" => "a heart-rate strap, or a watch recording heart rate, gives them one"
-			"split_unjudged" => "heart rate recorded through a steady session gives them one; a recent race or best time told to stride (`stride tell`), or a heart-rate strap on one hard session, says which sessions were steady"
+			"split_unjudged" => "heart rate recorded through a steady session gives them one; a recent race or best time told to stride (`stride tell <sport> <effort>`), or a heart-rate strap on one hard session, says which sessions were steady"
 			"too_few" => "two steady sessions of one sport with heart rate in each half of ${marker_days.to_str()} days set it"
 			"no_drift" => "a steady session recorded with heart rate and power, or a run or swim with speed, gives a drift reading"
 			"output_not_held" => "a steady session whose second half holds its first half's output within ${Fmt.tenths(Fmt.tenths_of(steady_output_pct))}% gives one"
@@ -2830,4 +2830,32 @@ expect {
 	])
 	left = List.keep_if(texts, |t| Say.names_command(Say.step(Bool.True, t)))
 	List.len(texts) > 100 and List.is_empty(left)
+}
+
+# Every threshold step, for each cause of a ride's, a run's, a row's and a
+# swim's, and each zone remedy, reads whole in both forms the window gives
+# it: with a coach and without, no "with in a terminal" and no command
+# that lost its argument; and an erg rower's test is named as a session,
+# never a ride
+expect {
+	causes = [NoSessions, OtherPlace, ExportOnly, AwaitingStreams, NoPower, NoPace, NoBest, PaceUnreadable, TooSparse, OneBest, NoneHard, NoHrToJudge, NoHardPace, NotDerived, NoHard400, No200, OnePace, NotAllOut, PastRecord]
+	rows = [
+		{ signal: "power", family: "Ride", name: "cycling", setting: "" },
+		{ signal: "pace", family: "Run", name: "running", setting: "outdoor" },
+		{ signal: "power", family: "Rowing", name: "rowing", setting: "" },
+	]
+	z = { known: Bool.False, basis: "", z4_start: 0, implied_max: 0, recorded_max: 0, recorded_known: Bool.False, sessions_in_z4: 0, age: 0, age_known: Bool.False, tanaka_max: 0, finding: "no_zones" }
+	steps = List.join([
+		List.join(List.map(rows, |r| List.map(causes, |c| Health.next_by(r, c)))),
+		List.map(causes, |c| Health.css_next_by({ name: "swimming" }, c)),
+		List.join(List.map(["no_zones", "recorded_above_max"], |f| [Health.zone_next({ ..z, finding: f }, Bool.True), Health.zone_next({ ..z, finding: f }, Bool.False)])),
+		[Health.marker_next("split_unjudged")],
+	])
+	bare = |t| List.any(["tell", "mark", "rate"], |c| List.any(["|", ",", ")", ".", ";"], |p| Str.contains("${t}|", "stride ${c}${p}")))
+	broken = |t| Str.contains(t, "with in a terminal") or bare(t)
+	said = List.join(List.map(steps, |t| [Say.step(Bool.True, t), Say.step(Bool.False, t)]))
+	row_none = Health.next_by({ signal: "power", family: "Rowing", name: "rowing", setting: "" }, NoneHard)
+	List.is_empty(List.keep_if(said, broken))
+		and Str.contains(Say.step(Bool.True, row_none), "which session was a 20-minute test")
+		and !(Str.contains(Say.step(Bool.True, row_none), "which ride"))
 }
