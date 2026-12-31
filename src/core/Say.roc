@@ -209,7 +209,7 @@ Say :: [].{
 	tell_for = |sports| {
 		fams = List.fold(List.map(sports, |s| Sports.population_family(Sports.canonical(s))), [], |acc, f| if (List.contains(acc, f)) acc else List.append(acc, f))
 		form = match fams {
-			["Ride"] => "stride tell ride 20m/210W"
+			["Ride"] => "stride tell ride 20min/210W"
 			["Rowing"] => "stride tell row 5000m/21:40"
 			["Run"] => "stride tell run 5k/25:00"
 			["Swim"] => "stride tell swim 400m/8:10,200m/3:50"
@@ -222,7 +222,7 @@ Say :: [].{
 
 	# the told efforts a step names, as the commands the engine writes
 	tells : List(Str)
-	tells = ["stride tell <sport> <effort>", "stride tell ride 20m/210W", "stride tell row 5000m/21:40", "stride tell run 5k/25:00", "stride tell swim 400m/8:10,200m/3:50 --open-water", "stride tell swim 400m/8:10,200m/3:50"]
+	tells = ["stride tell <sport> <effort>", "stride tell ride 20min/210W", "stride tell row 5000m/21:40", "stride tell run 5k/25:00", "stride tell swim 400m/8:10,200m/3:50 --open-water", "stride tell swim 400m/8:10,200m/3:50"]
 
 	# ── what stride can't tell ─────────────────────────────────────────────
 	# a threshold, or a split, that heart rate has not confirmed (the code

@@ -180,9 +180,9 @@ Unmarks a threshold test. The next `stride analyze` scores the sessions it cover
 _My best recent effort was this._ Keeps one recent best effort per sport in the athlete's own words, and the threshold
 it sets through a published relation (ADR 0032): a run's distance and time from 1.5 km to a half marathon
 (`run 5k/25:00`, Riegel's equation carried to an hour), a ride's 20-minute or hour's average power from a power meter
-(`ride 20m/210W`, the relation `ftp20` reads), an erg piece of 20 minutes or more by its distance and time or by the
-monitor's average watts (`row 5000m/21:40`, `row 20m/180W`, through Concept2's formula and cycling's 0.95, for which no
-rowing study was found), and a swim's all-out 400 and 200 (`swim 400m/8:10,200m/3:50`, or in yards, critical swim
+(`ride 20min/210W`, the relation `ftp20` reads), an erg piece of 20 minutes or more by its distance and time or by the
+monitor's average watts (`row 5000m/21:40`, `row 20min/180W`, through Concept2's formula and cycling's 0.95, for which
+no rowing study was found), and a swim's all-out 400 and 200 (`swim 400m/8:10,200m/3:50`, or in yards, critical swim
 speed). `--date` is the day the effort was made, today when left out; `--open-water` says a swim's times were swum in
 open water, so they set the open-water swims' threshold and not the pool's. `none` keeps that the athlete has no such
 effort, so `stride setup` does not ask again. Telling a sport again replaces what was kept for it.

@@ -844,7 +844,7 @@ Command := [
 		}
 
 	tell_usage : Str
-	tell_usage = "tell <run|ride|row|swim> <effort|none> [--date=YYYY-MM-DD] [--open-water] — tell stride a recent best effort, e.g. run 5k/25:00, ride 20m/210W, row 5000m/21:40 or 20m/180W, swim 400m/8:10,200m/3:50"
+	tell_usage = "tell <run|ride|row|swim> <effort|none> [--date=YYYY-MM-DD] [--open-water] — tell stride a recent best effort, e.g. run 5k/25:00, ride 20min/210W, row 5000m/21:40 or 20min/180W, swim 400m/8:10,200m/3:50"
 
 	# a told effort's flags: the day it was made, and whether a swim's times
 	# were swum in open water; any other word is refused
