@@ -28,6 +28,11 @@ GateLook :: [].{
 	held : List(U8)
 	held = [0, 1, 2, 9, 14, 15]
 
+	# the views held to every rule but the title row's: their mode switch
+	# stands at the content's left edge
+	text_held : List(U8)
+	text_held = [6, 7, 8]
+
 	# ── the rules ──────────────────────────────────────────────────────────
 	right : Labels.Rect -> F32
 	right = |r| r.x + r.w
@@ -166,6 +171,13 @@ GateLook :: [].{
 	judge_parts = |ww, view, placed, marks| {
 		boxes = List.keep_if(marks, |m| is_box(m) or m.box.y <= Theme.chip_top + 6.0 * (Theme.chip_bottom - Theme.chip_top + Theme.row_gap))
 		List.map(List.join([outside(ww, placed), dotted(placed), parted(placed), counts_out(placed, boxes), title_row(ww, placed, boxes), bottoms(boxes)]), |e| "[view ${U8.to_str(view)}] ${e}")
+	}
+
+	# the same without the title row's rule, for the views text_held names
+	judge_text : F32, U8, List(Labels.Placed(Scene.Item)), List(Labels.Mark) -> List(Str)
+	judge_text = |ww, view, placed, marks| {
+		boxes = List.keep_if(marks, |m| is_box(m) or m.box.y <= Theme.chip_top + 6.0 * (Theme.chip_bottom - Theme.chip_top + Theme.row_gap))
+		List.map(List.join([outside(ww, placed), dotted(placed), parted(placed), counts_out(placed, boxes), bottoms(boxes)]), |e| "[view ${U8.to_str(view)}] ${e}")
 	}
 }
 

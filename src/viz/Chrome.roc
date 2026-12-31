@@ -19,6 +19,11 @@ import Weeks
 import Wrap
 
 Chrome :: [].{
+	# the count of the notes a page too short for them leaves out, in the
+	# place of the last of them
+	more_notes : U64 -> Str
+	more_notes = |n| if (n == 1) "1 more note - make the window taller" else "${U64.to_str(n)} more notes - make the window taller"
+
 	# ── the text every view shares: the wordmark, the update chip, the coach
 	# chip, the nav pills, the recording badge and the XP rail's level.
 	# main.roc draws it before the view, from these definitions, and each

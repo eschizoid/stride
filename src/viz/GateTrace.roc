@@ -847,13 +847,14 @@ expect {
 	List.len(boxes) == 3 and List.all(boxes, |b| b.w == Theme.rep_min and b.h == Theme.rep_h)
 }
 
-# Each set is named above the plot, centred over its span under its
-# bracket, in the tick type and the muted ink, and a name wider than its
-# set is left out: the easy swimmer's four sets, in order
+# Each set is named above the plot under its bracket, in the tick type and
+# the muted ink, centred over its span unless the plot's edge holds it in:
+# the easy swimmer's four sets, in order, each bracket drawn with its name
 expect {
 	m = pool_home
 	g = Trace.geom(m, GateKit.measure)
 	marks = Trace.set_marks(m, g)
+	names = Trace.set_names(m, GateKit.measure, g)
 	placed = Trace.scene(m, GateKit.measure)
 	brackets = List.keep_oks(
 		Trace.series(m, GateKit.measure),
@@ -862,23 +863,50 @@ expect {
 			_ => Err(Other)
 		},
 	)
-	named = |sm| List.keep_if(placed, |p| p.item.text == sm.name and p.box.y + p.box.h <= g.top)
-	fits = |sm| GateKit.measure(sm.name, Theme.tick_size, Data) <= sm.x1 - sm.x0 - 2.0 * Theme.label_gap
+	drawn = |n| List.count_if(placed, |p| p.item.text == n.name and p.item.color == Theme.ink_muted and p.item.size == Theme.tick_size and p.item.face == Data and (p.box.y - Trace.name_y(g, n.row)).abs() < 0.5 and p.box.y >= Trace.bracket_y(g) + Theme.bracket_h and p.box.y + p.box.h <= g.top) == 1
 	List.map(marks, |sm| sm.name) == ["200 m", "6 × 100 m", "4 × 200 m", "100 m"]
-		and List.all(
-			marks,
-			|sm| {
-				ps = named(sm)
-				if fits(sm) {
-					List.len(ps) == 1 and List.all(ps, |p| p.item.color == Theme.ink_muted and p.item.size == Theme.tick_size and p.item.face == Data and (p.box.x + p.box.w / 2.0 - (sm.x0 + sm.x1) / 2.0).abs() < 0.5 and p.box.y >= Trace.bracket_y(g) + Theme.bracket_h)
-				} else {
-					List.is_empty(ps)
-				}
-			},
-		)
-		and List.count_if(marks, fits) >= 3
+		and List.len(names) == List.len(marks)
+		and List.all(names, drawn)
 		and brackets == [{ spans: List.map(marks, |sm| { x0: sm.x0, x1: sm.x1 }), y: Trace.bracket_y(g) }]
 		and Trace.bracket_y(g) > Trace.row2_y(m) + 12.0
+}
+
+# On every pool swim at every size, beside the coach panel included, in
+# both faces: every set in view is named, but for a sliver a zoom leaves
+# at the plot's edge, and every bracket drawn carries its name, each name
+# whole or in its short form; a name stands centred over its span or
+# against the plot's edge, inside the plot and above it, and no two names
+# on a row come closer than the gap between them.
+expect {
+	pools = List.keep_if(GateTrace.trace_models, |f| Str.contains(f.name, "pool swim"))
+	bad = |measure, f| {
+		m = f.model
+		g = Trace.geom(m, measure)
+		marks = Trace.set_marks(m, g)
+		names = Trace.set_names(m, measure, g)
+		spans = List.keep_oks(
+			Trace.series(m, measure),
+			|s| match s {
+				Brackets(b) => Ok(b.spans)
+				_ => Err(Other)
+			},
+		)
+		lo = g.left
+		hi = g.left + g.pw
+		left = |n| n.x - n.w / 2.0
+		right = |n| n.x + n.w / 2.0
+		centred = |n| (n.x - (n.x0 + n.x1) / 2.0).abs() < 0.5 or (left(n) - lo).abs() < 0.5 or (right(n) - hi).abs() < 0.5
+		apart = List.all(names, |a| List.all(names, |b| a.x0 == b.x0 or a.row != b.row or right(a) + Trace.name_gap <= left(b) + 0.01 or right(b) + Trace.name_gap <= left(a) + 0.01))
+		formed = List.all(names, |n| List.any(marks, |sm| sm.x0 == n.x0 and (sm.name == n.name or Trace.short_name(sm.name) == n.name)))
+		# a zoomed swim may show a sliver of a set too narrow for any name
+		all_named = Str.contains(f.name, "zoomed") or List.len(names) == List.len(marks)
+		ok = all_named
+			and spans == [List.map(names, |n| { x0: n.x0, x1: n.x1 })]
+			and List.all(names, |n| centred(n) and left(n) >= lo - 0.01 and right(n) <= hi + 0.01 and Trace.name_y(g, n.row) + Theme.tick_size <= g.top)
+			and apart and formed
+		if (ok) [] else ["${f.name}: ${Str.join_with(List.map(names, |n| n.name), ", ")} over ${U64.to_str(List.len(marks))} sets"]
+	}
+	List.join(List.map(pools, |f| bad(GateKit.measure, f))) == [] and List.join(List.map(pools, |f| bad(GateKit.builtin_measure, { ..f, model: GateKit.builtin_model(f.model) }))) == []
 }
 
 # Zoomed and panned, each name stays over what shows of its set, every
@@ -891,7 +919,7 @@ expect {
 		marks = Trace.set_marks(m, g)
 		placed = Trace.scene(m, GateKit.measure)
 		List.all(marks, |sm| sm.x0 >= g.left and sm.x1 <= g.left + g.pw and sm.x1 > sm.x0)
-			and List.all(Trace.set_names(m, GateKit.measure, g), |n| List.any(marks, |sm| sm.name == n.name and n.x >= sm.x0 and n.x <= sm.x1) and List.any(placed, |p| p.item.text == n.name))
+			and List.all(Trace.set_names(m, GateKit.measure, g), |n| List.any(marks, |sm| sm.x0 == n.x0 and sm.x1 == n.x1 and n.x - n.w / 2.0 < sm.x1 and n.x + n.w / 2.0 > sm.x0) and List.any(placed, |p| p.item.text == n.name))
 	}
 	early = at(4.0, 0.0)
 	late = at(4.0, 0.75)

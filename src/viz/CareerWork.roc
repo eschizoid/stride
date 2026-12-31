@@ -99,6 +99,18 @@ CareerWork :: [].{
 		if (n == 0) "" else if (top.k == n) "${counted} - ${top.r}" else "${counted}, ${U64.to_str(top.k)} of them - ${top.r}"
 	}
 
+	# The note's whole forms, longest first, for a title row too short for
+	# the reason: the note, the count alone ("3 of 4 sessions with no work
+	# share"), and the count at its shortest ("3 of 4: no work share"); none
+	# when every session's share is told.
+	no_share_forms : List(Db.Work) -> List(Str)
+	no_share_forms = |sessions| {
+		n = List.count_if(sessions, |w| !(told(w)) and why(w) != "")
+		total = List.count_if(sessions, |w| told(w) or why(w) != "")
+		of = "${U64.to_str(n)} of ${U64.to_str(total)}"
+		if (n == 0) [] else [no_share_note(sessions), "${of} ${if (total == 1) "session" else "sessions"} with no work share", "${of}: no work share"]
+	}
+
 	# ── the panels' words ────────────────────────────────────────────────
 	# the sport and place in words, the way doctor names them
 	name : Key -> Str
@@ -317,6 +329,8 @@ expect {
 		and CareerWork.no_share_note(mixed) == "4 of 5 sessions have no share, 3 of them - swimming or resting: can't tell - the recording's points are too far apart to read"
 		and CareerWork.no_share_note(List.take_first(swims, 1)) == ""
 		and !(Str.contains(CareerWork.no_share_note(mixed), "0 %"))
+		and CareerWork.no_share_forms(mixed) == [CareerWork.no_share_note(mixed), "4 of 5 sessions with no work share", "4 of 5: no work share"]
+		and CareerWork.no_share_forms(List.take_first(swims, 1)) == []
 }
 
 # A day stands inside its month's slot by its place in the month, and a

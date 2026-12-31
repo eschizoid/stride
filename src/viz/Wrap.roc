@@ -16,10 +16,12 @@ Wrap :: [].{
 	# where they do not, so a device-written token with no spaces still
 	# stays inside its column. Bytes stand in for columns: a multi-byte name
 	# wraps early, never past the edge. A run of spaces is one separator, and
-	# a leading or trailing run is dropped.
+	# a leading or trailing run is dropped. A number keeps its unit and a
+	# date stays whole as in to_room (phrases), where the phrase fits a line;
+	# a longer one breaks between its words.
 	wrap : Str, U64 -> List(Str)
 	wrap = |s, n| {
-		words = List.keep_if(Str.split_on(s, " "), |w| w != "")
+		words = List.join_map(phrases(s), |p| if (Str.count_utf8_bytes(p) <= n) [p] else Str.split_on(p, " "))
 		pieces = List.keep_if(List.join_map(words, |w| chunk(w, n)), |p| p != "")
 		folded = List.fold(
 			pieces,
@@ -294,6 +296,10 @@ expect Wrap.fit("supercalifragilistic", 10, 1) == ["superca..."]
 expect Wrap.fit("abcdeéf ghij", 9, 1) == ["abcde..."]
 expect Wrap.fit("a b", 2, 1) == ["..."]
 
+# a number keeps its unit on the athlete's own words too, cut or not: no
+# line opens with the unit its number left behind
+expect Wrap.wrap("3 x 12 min at threshold", 9) == ["3 x", "12 min at", "threshold"] and Wrap.fit("3 x 12 min at threshold, 2 min easy", 10, 2) == ["3 x 12 min", "at..."]
+
 # A note wraps at a word and keeps a number with its unit, a slash and its
 # word included; a date stays whole; a list wraps between its items, each
 # kept whole; and a text that fits is one line
@@ -323,6 +329,10 @@ expect {
 
 # a load stays with its number, as a plan's row writes it
 expect List.contains(Wrap.phrases("Ride - 45 min, 60 load"), "60 load") and List.contains(Wrap.phrases("Ride - 45 min, 60 load"), "45 min,")
+
+# a number and its unit too long for a line together break between the two,
+# never inside a word
+expect Wrap.wrap("hold 12 kg", 4) == ["hold", "12", "kg"] and Wrap.wrap("hold 12 kg", 5) == ["hold", "12 kg"]
 
 # a word that opens with a stop or a closing bracket stays on the line of
 # the word before it, so no line starts with one
