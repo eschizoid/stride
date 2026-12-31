@@ -1442,10 +1442,13 @@ Curve :: [].{
 		first_newest = List.find_first_index(s.points, |q| q.at.x >= newest) ?? 0
 		edge_spot = |q, i| if (q.at.x >= newest and i == first_newest) [{ x: s.plot.x + s.plot.w, y: q.at.y - Marks.dot_r(Mid) - Theme.label_gap - Theme.value_size, align: Right }] else []
 		# a value whose spots above and below its dot meet the threshold's
-		# level or a value beside it stands beside its dot instead
+		# level or a value beside it stands beside its dot instead, else a
+		# row further up or down, over its dot
 		beside = |q| {
 			r = Marks.dot_r(Mid) + Theme.label_gap
-			[{ x: q.at.x + r, y: q.at.y - Theme.value_size / 2.0, align: Left }, { x: q.at.x - r, y: q.at.y - Theme.value_size / 2.0, align: Right }]
+			h = Theme.value_size
+			far = [q.at.y - r - 2.0 * h - Theme.label_gap, q.at.y + r + h + Theme.label_gap]
+			List.concat([{ x: q.at.x + r, y: q.at.y - h / 2.0, align: Left }, { x: q.at.x - r, y: q.at.y - h / 2.0, align: Right }], List.join(List.map(far, |y| [{ x: q.at.x, y, align: Center }, { x: q.at.x + Theme.label_gap, y, align: Right }, { x: q.at.x - Theme.label_gap, y, align: Left }])))
 		}
 		points = List.map_with_index(s.points, |q, i| Scene.free(measure, Chart.value_item(q.text), List.join([edge_spot(q, i), Chart.value_spots(q.at), beside(q)]), 2, value_room))
 		c = s.cols
