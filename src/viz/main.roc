@@ -806,6 +806,16 @@ shot_file! = |io, name| {
 }
 
 # Reports a directive's terminal outcome from the task lane.
+# the note on a directive held while the athlete types (Db.note_held!)
+hold_task! : Load.Access, I64, Str => Msg
+hold_task! = |acc, did, note| {
+	_ = match Load.open_db!(acc) {
+		Err(_) => {}
+		Ok(db) => Db.note_held!(db, did, note)
+	}
+	HoldNoted
+}
+
 mark_task! : Load.Access, I64, Str, Str => I64
 mark_task! = |acc, did, refused, result| {
 	_ = match Load.open_db!(acc) {
@@ -953,6 +963,7 @@ Msg : [
 	DirShot({ id : I64, res : Try({}, Captures.ShotError) }),
 	RecCmd(Captures.RecAnswer),
 	MarkDone(I64),
+	HoldNoted,
 	# the layers kept in config for the next launch; a write that failed
 	# leaves the layers on screen as they are, and the next change writes again
 	LayersStored,
@@ -1049,7 +1060,8 @@ update! = |model0, program_input, io| {
 		Active(_) => Bool.True
 		_ => Bool.False
 	}
-	steer_hold = UpdateLifts.steer_held({ settings: UpdateSettings.typing(model0), map_list: Map.list_open(model0), lifts_find: UpdateLifts.finding(model0), recording: recording0 })
+	steer_flags = { settings: UpdateSettings.typing(model0), map_list: Map.list_open(model0), lifts_find: UpdateLifts.finding(model0), recording: recording0 }
+	steer_hold = UpdateLifts.steer_held(steer_flags)
 	dk = if (coach_has_keys or typing0) Pane.gate(d0, ctrl0) else d0
 	# never behind the last cycle's tick: every age below is a U64 difference
 	# against a stamp taken from an earlier tick
@@ -1082,6 +1094,7 @@ update! = |model0, program_input, io| {
 				DirShot(_) => acc
 				RecCmd(r) => noted(acc, RecAnswered(r))
 				MarkDone(mid) => if (mid == acc.quit_mark_pending) ({ ..acc, quit_mark_pending: -1 }) else acc
+				HoldNoted => acc
 				# also the boot task's failure exit: the splash must never spin
 				# forever, so a dead load hands over to the skeleton's own screens.
 				# A failed reload lowers the reloading flag as a landed one does, so
@@ -1318,9 +1331,18 @@ update! = |model0, program_input, io| {
 	# A directive asking the stage for a mistake or a muscle while the
 	# catalogue is unread or being read is held whole: not marked, not
 	# recorded, none of its fields applied; the frame starts the read and the
-	# next poll brings it back (UpdateDemo.holds). One naming an exercise is
-	# held the same way while a steer waits (UpdateLifts.steer_held).
-	held = directive0.has_d and !is_redelivery and (UpdateDemo.holds(model.lifts.demo.catalog, { mistake: directive0.mistake, form: directive0.form, muscle: directive0.muscle }) or (directive0.exercise != "" and steer_hold))
+	# next poll brings it back (UpdateDemo.holds). One that moves the page or
+	# the field typed in is held the same way while a steer waits
+	# (UpdateLifts.steer_held, Directive.steers), and its row says why, so a
+	# coach waiting on it, or reading it gone stale, knows to send it again.
+	typing_held = directive0.has_d and !is_redelivery and steer_hold and Directive.steers(directive0, model.view)
+	held = directive0.has_d and !is_redelivery and (UpdateDemo.holds(model.lifts.demo.catalog, { mistake: directive0.mistake, form: directive0.form, muscle: directive0.muscle }) or typing_held)
+	_ = if typing_held and directive0.id >= 0 and model.stride_dir != "" {
+		acch = { io, dir: model.stride_dir }
+		hid = directive0.id
+		note = UpdateLifts.held_note(steer_flags)
+		Task.spawn!(program_input, || hold_task!(acch, hid, note))
+	}
 	directive = if (is_redelivery or held) ({ has_d: Bool.False, id: -1.I64, view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "", mistake: "", form: "", muscle: "", exercise: "" }) else directive0
 	if model.quitting {
 		# the wait for the focus clear is short, and answered at full rate; a

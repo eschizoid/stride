@@ -2485,6 +2485,14 @@ Every directive reaches a terminal state, readable back by id:
 - `stale` — older than 600 seconds when read. A directive written while no window was open must not seize the one that
   eventually launches.
 
+While a field takes the athlete's typing (a settings value, the map's list of places, the lifts find field) or a
+recording runs, a directive that would move the page or the field typed in (a view other than the one on screen, a lift,
+an exercise, a mistake or a muscle, a place or a session on the map, a settings row, the keyboard's side;
+`Directive.steers`) is held whole: left `pending`, its `error` saying why
+(`held while the athlete types in a settings value; it applies when they stop`), and applied by the first poll after. A
+capture or a range goes through. One held past the freshness window goes `stale` with that note before
+`older than 600 seconds when read`, and `viz show --wait` answers a held request with that note at its timeout.
+
 The winning row stays `pending` until the frame that applied it reports back, so a window that crashes between reading
 and applying leaves the directive retryable rather than silently lost — within the same 10-minute freshness window; a
 crash retried tomorrow goes `stale`, by design. Rows consumed before the lifecycle existed read `unknown`: their outcome

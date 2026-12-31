@@ -254,6 +254,7 @@ Db :: [].{
 	Directive : DbBus.Directive
 	poll_directive! = DbBus.poll_directive!
 	mark_directive! = DbBus.mark_directive!
+	note_held! = DbBus.note_held!
 	Focus : DbBus.Focus
 	write_focus! = DbBus.write_focus!
 	record_focus_error! = DbBus.record_focus_error!

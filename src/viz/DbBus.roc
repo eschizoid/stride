@@ -288,6 +288,22 @@ DbBus :: [].{
 		}
 	}
 
+	# the note on a directive the window holds, written only when it is not
+	# the one standing, so a held directive polled again writes nothing
+	note_held! : Sqlite.Database, I64, Str => {}
+	note_held! = |db, id, note| {
+		standing = match db.query!(Bus.held_note_sql, [{ name: ":id", value: Integer(id) }]) {
+			Ok(rs) => (List.first(rs)).map_ok(|r| r.str("hn") ?? "") ?? note
+			Err(_) => note
+		}
+		if standing != note {
+			_ = db.execute!(Bus.hold_sql, [{ name: ":e", value: String(note) }, { name: ":id", value: Integer(id) }])
+			{}
+		} else {
+			{}
+		}
+	}
+
 	# the directive's terminal outcome, written by the frame that applied it.
 	# error carries which fields were refused ('' = all honoured); result the
 	# file a capture produced ('' when it asked for none, or failed).

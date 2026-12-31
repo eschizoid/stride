@@ -105,6 +105,15 @@ Directive :: [].{
 		Str.join_with(segs, "; ")
 	}
 
+	# Whether a directive moves the athlete's page or the field they type in:
+	# a view other than the one on screen, or what one tab opens (a lift or an
+	# exercise, a mistake or a muscle on the lifts tab, a place or a session
+	# on the map, a settings row, the keyboard's side). One that does waits
+	# while a field takes the typing (UpdateLifts.steer_held); a capture or a
+	# range goes through.
+	steers : { has_d : Bool, id : I64, view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, capture : Str, family : Str, short : I64, layers : Str, pane : Str, setting : Str, place : I64, map_id : I64, lift : Str, mistake : Str, form : Str, muscle : Str, exercise : Str }, I64 -> Bool
+	steers = |dv, on_screen| (dv.view >= 0 and dv.view != on_screen) or dv.lift != "" or dv.exercise != "" or dv.mistake != "" or dv.muscle != "" or dv.place >= 0 or dv.map_id >= 0 or dv.setting != "" or dv.pane != ""
+
 	# two refusals joined the way the segments are
 	join_refusal : Str, Str -> Str
 	join_refusal = |a, b| if (a == "") b else if (b == "") a else "${a}; ${b}"
@@ -341,3 +350,13 @@ expect {
 # the layout the athlete sees, as the coach reads it: zones and ramp are
 # the weeks tab's, the plan, table and heat views the plan tab's
 expect Directive.view_accepts == "0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, an id from views; ids are not tab order. The tabs left to right and the views each shows: form: 0 form-board; plan: 4 plan (week), 3 data-table (log), 5 heat (year); weeks: 6 zones (zones), 7 ramp (load); trace: 2 session-trace; map: 10 map (routes), 11 map-heat (heat), 12 map-play (play); power: 1 power; lifts: 9 lifts; career: 8 career; health: 14 health; settings: 15 settings"
+
+# a directive that moves the page or the typed-in field is one a steer
+# hold keeps; a capture, a range or the view already on screen is not
+expect {
+	dv = { has_d: Bool.True, id: 0, view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "", mistake: "", form: "", muscle: "", exercise: "" }
+	!(Directive.steers({ ..dv, capture: "png" }, 9)) and !(Directive.steers({ ..dv, range: 60 }, 9)) and !(Directive.steers({ ..dv, view: 9 }, 9))
+		and Directive.steers({ ..dv, view: 15 }, 9) and Directive.steers({ ..dv, exercise: "barbell-squat" }, 9) and Directive.steers({ ..dv, lift: "Squat" }, 9)
+		and Directive.steers({ ..dv, setting: "units" }, 15) and Directive.steers({ ..dv, place: 1 }, 10) and Directive.steers({ ..dv, pane: "coach" }, 0)
+		and Directive.steers({ ..dv, mistake: "knees" }, 9)
+}

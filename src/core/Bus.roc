@@ -186,10 +186,12 @@ Bus :: [].{
 
 	# a directive written while no window was open must not seize the one
 	# that eventually launches: anything past the freshness window closes as
-	# stale, applied by nobody. winner_sql refuses stale rows independently,
-	# so one slipping past this sweep is labelled late but never applied.
+	# stale, applied by nobody, after any note the window left on it (one it
+	# held while the athlete typed says so). winner_sql refuses stale rows
+	# independently, so one slipping past this sweep is labelled late but
+	# never applied.
 	stale_sweep_sql : Str
-	stale_sweep_sql = "UPDATE viz_directives SET consumed = 1, status = 'stale', error = 'older than ' || ${stale_secs.to_str()} || ' seconds when read' WHERE consumed = 0 AND created_at < datetime('now', '-${stale_secs.to_str()} seconds')"
+	stale_sweep_sql = "UPDATE viz_directives SET consumed = 1, status = 'stale', error = COALESCE(NULLIF(error, '') || '; ', '') || 'older than ' || ${stale_secs.to_str()} || ' seconds when read' WHERE consumed = 0 AND created_at < datetime('now', '-${stale_secs.to_str()} seconds')"
 
 	# the newest fresh unconsumed row; -1 and '' stand for NULL (field not set)
 	winner_sql : Str
@@ -198,6 +200,14 @@ Bus :: [].{
 	# older unconsumed rows close as superseded; the winner stays PENDING
 	# until the frame that applies it reports back through mark_sql, so a
 	# crash between read and apply leaves it retryable within the window
+	# the note a window leaves on a directive it holds, read first so a held
+	# directive polled again writes nothing when the note stands
+	held_note_sql : Str
+	held_note_sql = "SELECT CAST(COALESCE(error, '') AS TEXT) AS hn FROM viz_directives WHERE id = :id AND consumed = 0"
+
+	hold_sql : Str
+	hold_sql = "UPDATE viz_directives SET error = :e WHERE id = :id AND consumed = 0"
+
 	supersede_sql : Str
 	supersede_sql = "UPDATE viz_directives SET consumed = 1, status = 'superseded' WHERE id < :id AND consumed = 0"
 

@@ -40,6 +40,14 @@ UpdateLifts :: [].{
 	steer_held : { settings : Bool, map_list : Bool, lifts_find : Bool, recording : Bool } -> Bool
 	steer_held = |t| t.settings or t.map_list or t.lifts_find or t.recording
 
+	# what a held directive's row says while it waits, so a coach whose
+	# request is still pending, or went stale, knows why and sends it again
+	held_note : { settings : Bool, map_list : Bool, lifts_find : Bool, recording : Bool } -> Str
+	held_note = |t| {
+		field = if (t.settings) "a settings value" else if (t.map_list) "the map's list of places" else if (t.lifts_find) "the lifts find field" else ""
+		if (field != "") "held while the athlete types in ${field}; it applies when they stop" else if (t.recording) "held while a recording runs; it applies when it stops" else ""
+	}
+
 	# The lift a directive names, as logged (core.Bus.lift_named), when it
 	# names one the window holds.
 	asked : Ui.Model, Str -> Try(Str, [None])
@@ -256,7 +264,7 @@ expect {
 }
 
 # a steer waits while any field takes the typing or a recording runs, and
-# only then
+# only then, and a held request says which
 expect {
 	none = { settings: Bool.False, map_list: Bool.False, lifts_find: Bool.False, recording: Bool.False }
 	!(UpdateLifts.steer_held(none))
@@ -264,4 +272,8 @@ expect {
 		and UpdateLifts.steer_held({ ..none, map_list: Bool.True })
 		and UpdateLifts.steer_held({ ..none, lifts_find: Bool.True })
 		and UpdateLifts.steer_held({ ..none, recording: Bool.True })
+		and UpdateLifts.held_note(none) == "" and UpdateLifts.held_note({ ..none, settings: Bool.True }) == "held while the athlete types in a settings value; it applies when they stop"
+		and UpdateLifts.held_note({ ..none, map_list: Bool.True }) == "held while the athlete types in the map's list of places; it applies when they stop"
+		and UpdateLifts.held_note({ ..none, lifts_find: Bool.True }) == "held while the athlete types in the lifts find field; it applies when they stop"
+		and UpdateLifts.held_note({ ..none, recording: Bool.True }) == "held while a recording runs; it applies when it stops"
 }

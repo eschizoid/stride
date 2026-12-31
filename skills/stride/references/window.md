@@ -79,9 +79,12 @@ Antigravity asks for every command. Never ask the athlete to skip approvals or g
      field; correct it from the message rather than retrying.
 3. **Verify by id.** `stride viz show ... --wait` waits for the window's answer, at most `wait_seconds`, and returns its
    `status`: `applied`; `applied_partial`, with `error` naming each refused field and why; `superseded` (a newer request
-   won); or `pending` when the window has not answered yet. With no window open it answers at once with `window_live`
-   false. `history` in `stride viz --json`, the last ten requests, holds the same outcome by id, and `stale` for one no
-   window read within 600 seconds. A refused field is a fact about the data, not a reason to retry.
+   won); or `pending` when the window has not answered yet, with `error` saying so when the window holds it while the
+   athlete types in a field or a recording runs
+   (`held while the athlete types in a settings value; it applies when they stop`): it applies on its own when they
+   stop, and one that went `stale` while held says so too, so send it again. With no window open it answers at once with
+   `window_live` false. `history` in `stride viz --json`, the last ten requests, holds the same outcome by id, and
+   `stale` for one no window read within 600 seconds. A refused field is a fact about the data, not a reason to retry.
 4. **Observe with freshness.** `focus` says what the athlete has on screen; read `live`, never the timestamp.
    `focus.sync.state` is the window's own sync: while it is `running` and `live` is true, wait rather than running
    `stride sync`. When `live` is false, check `write_error_known` before concluding the window is closed.
@@ -89,11 +92,11 @@ Antigravity asks for every command. Never ask the athlete to skip approvals or g
    on what your answer is about as you give it: the weeks view with a `cursor_day` in the week you discuss (`focus.week`
    then names its Monday), the trace with the session's `trace_id`. One request per answer, the view id read from
    `views`, sent with `--wait`: with the panel open the window answers within a second. A request still `pending` after
-   the wait has three causes: no window is reading (`focus.live` false), a writer such as `stride sync` holds the
-   database's lock (`focus.sync.state` `running`, or a sync you started), or a capture is still being written (the bus
-   waits for it). Read `focus` before concluding which, and wait out a lock rather than sending again. Steering leaves
-   the keyboard where it was, so in the panel `focus.pane` stays `coach`; never send `pane` to show something.
-   docs/viz.md, "The coach panel", has the timing.
+   the wait has four causes: the window holds it while the athlete types (its `error` says so), no window is reading
+   (`focus.live` false), a writer such as `stride sync` holds the database's lock (`focus.sync.state` `running`, or a
+   sync you started), or a capture is still being written (the bus waits for it). Read `focus` before concluding which,
+   and wait out a lock rather than sending again. Steering leaves the keyboard where it was, so in the panel
+   `focus.pane` stays `coach`; never send `pane` to show something. docs/viz.md, "The coach panel", has the timing.
 
 Focus is context, not evidence: it tells you what the athlete is asking about, never anything about their training. The
 athlete's own clicks win. Never run `stride viz tick` while a window is open, because it consumes requests. The full
