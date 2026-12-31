@@ -1671,15 +1671,16 @@ Career :: [].{
 		}
 
 	# The room the threshold line's end labels need side by side: the
-	# best's and the end's, a group gap apart, or the one label they share
-	# where the best is the last month.
+	# best's and the end's, a group gap apart, or, where the best is the last
+	# month, the one label they share beside the panel's title, whose row the
+	# highest point stands under.
 	ends_least : Scene.Measure, [Metric, Imperial], Geom, I64 -> F32
 	ends_least = |measure, units, g, last| {
 		w = |t| measure(t, Theme.value_size, Data)
 		said = |v| thr_words(units, v, g.cur.kind, g.cur.fam)
 		end = "last ${effort_noun(g.cur.fam)} ${said(last)}"
 		match List.last(best_dots(g)) {
-			Ok(b) => if (b.i + 1 == g.n) w("${end}, its best") else w("best ${said(b.v)}") + Theme.group_gap + w(end)
+			Ok(b) => if (b.i + 1 == g.n) measure(strip_title(units, g.cur), 13.0, Prose) + Theme.group_gap + w("${end}, its best") else w("best ${said(b.v)}") + Theme.group_gap + w(end)
 			Err(_) => w(end)
 		}
 	}
@@ -2431,10 +2432,12 @@ Career :: [].{
 				over = { x: t.x, y: t.y - 20.0, align: Center }
 				right = { x: t.x + 10.0, y: t.y - 6.5, align: Left }
 				left = { x: t.x - 10.0, y: t.y - 6.5, align: Right }
-				# a test's name stays whatever it meets; a told effort's two
-				# marks can stand a month or none apart, so each name is left
-				# out where no spot is clear, its dot still drawn
-				place = if (told_mark(t.kind)) Scene.free else Scene.kept
+				# on a Full view a test's name stays whatever it meets; on a
+				# narrower one, where the line's own values need the room, and
+				# for a told effort's two marks, which can stand a month or none
+				# apart, a name is left out where no spot is clear, its dot
+				# still drawn
+				place = if (told_mark(t.kind) or !(Theme.full(win_w))) Scene.free else Scene.kept
 				place(measure, Scene.data(mark_words(t.kind), 11.0, Theme.highlight_c), [under, over, right, left], prio_note, chart)
 			},
 		)

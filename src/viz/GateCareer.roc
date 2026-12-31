@@ -1203,11 +1203,13 @@ expect {
 # states neither.
 expect {
 	cur = |m| Career.spine_at(m.career.spines, m.career.spine_idx)
-	ends = |m|
-		match Career.th_now(GateKit.measure, m.units, Career.geom(m)) {
+	ends = |m| List.all(
+		[GateKit.measure, GateKit.builtin_measure],
+		|face| match Career.th_now(face, m.units, Career.geom(m)) {
 			Ok(_) => Bool.True
 			Err(_) => Bool.False
-		}
+		},
+	)
 	stated = |prefix| List.keep_if(GateCareer.career_models, |e| Str.starts_with(e.name, "${GateKit.first_athlete.name} career ending ${prefix}") and (cur(e.model)).kind == "power" and Career.p_done(Career.geom(e.model)) and ends(e.model))
 	clear = |m, face, texts| {
 		g = Career.geom(m)
@@ -1241,7 +1243,7 @@ expect {
 	lv = stated("level")
 	ob = stated("on its best")
 	# a face too wide for any label: neither end is labelled
-	wide = |_t, _size, _face| 1000.0
+	wide = |_t, _size, _face| 10000.0
 	neither = |m| {
 		g = Career.geom(m)
 		narrow = match Career.th_now(wide, m.units, g) {

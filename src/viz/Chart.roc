@@ -830,13 +830,14 @@ Chart :: [].{
 
 	# The value labels at their dots, kept, at one priority. The spots no
 	# line of the chart crosses come first, so a label sits on a line or a
-	# step only when every clear spot meets another label or a mark; then
-	# the crossed spots above and below; then beside the dot, for a dot so
-	# close to the plot's edge or its neighbours that nothing above or below
-	# fits; and last, a row further out above and below, for a dot whose
-	# neighbours' labels and dots take every row beside it. A spot whose
-	# label would leave the region is never offered, and a label left with
-	# none gives way.
+	# step only when every clear spot meets another label or a mark: above
+	# and below the dot; then beside it, for a dot so close to the plot's
+	# edge or its neighbours that nothing above or below fits; then a row
+	# further out above and below, at the dot or ending on the region's right
+	# edge, for a dot whose neighbours' labels and dots take every row beside
+	# it. The crossed spots follow in the same order. A spot whose label
+	# would leave the region is never offered, and a label left with none
+	# gives way.
 	value_texts : Scene.Measure, List(Stated), List(Labels.Seg), U64, Labels.Rect -> List(Labels.Label(Scene.Item))
 	value_texts = |measure, ss, segs, prio, region| value_texts_with(measure, ss, |_s| [], segs, prio, region)
 
@@ -857,10 +858,12 @@ Chart :: [].{
 				r = Marks.dot_r(Mid) + Theme.label_gap
 				beside = [{ x: s.at.x + r, y: s.at.y - it.size / 2.0, align: Left }, { x: s.at.x - r, y: s.at.y - it.size / 2.0, align: Right }]
 				g = Theme.label_gap
-				far = List.join(List.map([s.at.y - r - 2.0 * it.size - g, s.at.y + r + it.size + g], |y| [{ x: s.at.x + g, y, align: Right }, { x: s.at.x - g, y, align: Left }, { x: s.at.x, y, align: Center }, { x: s.at.x - r, y, align: Right }, { x: s.at.x + r, y, align: Left }]))
+				far = List.join(List.map([s.at.y - r - 2.0 * it.size - g, s.at.y + r + it.size + g], |y| [{ x: s.at.x + g, y, align: Right }, { x: s.at.x - g, y, align: Left }, { x: s.at.x, y, align: Center }, { x: s.at.x - r, y, align: Right }, { x: s.at.x + r, y, align: Left }, { x: region.x + region.w, y, align: Right }]))
 				# only the spots inside the region: a label with none, as on a
 				# plot too small for it, gives way
-				spots = List.keep_if(List.join([List.keep_if(all, |a| !(crossed(a))), List.keep_if(all, crossed), beside, far]), |a| Labels.inside(box_at(a), region))
+				clear = |a| !(crossed(a))
+				out = List.concat(beside, far)
+				spots = List.keep_if(List.join([List.keep_if(all, clear), List.keep_if(out, clear), List.keep_if(all, crossed), List.keep_if(out, crossed)]), |a| Labels.inside(box_at(a), region))
 				if (List.is_empty(spots)) Err(NoRoom) else Ok(Scene.kept(measure, it, spots, prio, region))
 			},
 		)
@@ -1098,11 +1101,10 @@ expect {
 # a value label is the ink at value_size in the data face, its first spot
 # centred above its dot clear of the dot's edge, then above ending and
 # starting at it, then the same three below, then above and below clear
-# of the dot's edge either side; the spots a line crosses come after the
-# clear ones, then beside the dot, and a row further out above and below
-# last. With the line over the dot and a riser down through it, the first
+# of the dot's edge either side, then beside the dot, and a row further out
+# above and below last; the spots a line crosses come after every clear
+# one. With the line over the dot and a riser down through it, the first
 # clear spots are below and off the riser.
-# riser down through it, the first clear spots are below and off the riser.
 expect {
 	m = |text, size, _face| U64.to_f32(Str.count_utf8_bytes(text)) * size * 0.6
 	region = { x: 0.0, y: 0.0, w: 500.0, h: 500.0 }
@@ -1113,7 +1115,7 @@ expect {
 	free = Chart.value_texts(m, [s], [], 1, region)
 	under = Chart.value_texts(m, [s], over, 1, region)
 	past = Chart.value_texts(m, [s], List.append(over, riser), 1, region)
-	List.map(free, |l| List.len(l.spots)) == [22] and List.map(Chart.value_texts(m, [s], flat, 1, region), |l| List.len(l.spots)) == [22]
+	List.map(free, |l| List.len(l.spots)) == [24] and List.map(Chart.value_texts(m, [s], flat, 1, region), |l| List.len(l.spots)) == [24]
 		and List.all(free, |l| List.all(List.drop_first(l.spots, 12), |p| (p.y - 100.0).abs() > Marks.dot_r(Mid) + Theme.label_gap + Theme.value_size))
 		and List.all(under, |l| List.all(List.take_first(l.spots, 3), |p| p.y > 100.0))
 		and List.all(past, |l| List.all(List.take_first(l.spots, 2), |p| p.y > 100.0 and !(Labels.crosses({ x: p.x, y: p.y, w: l.w, h: l.h }, riser))))
