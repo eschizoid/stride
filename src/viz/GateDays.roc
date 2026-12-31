@@ -972,3 +972,17 @@ expect List.all(
 		},
 	),
 )
+
+# A session type reads in words, "easy_run" as "easy run", on today's
+# card's head and on the row's type pill, and the stored type is left as
+# the coach wrote it.
+expect {
+	rows = List.map(GateDays.plan_rows(GateKit.first_athlete), |p| if (p.today or p.day == "2026-11-13") { ..p, typ: "easy_run", status: "open" } else p)
+	m0 = { ..GateKit.with_plan(GateKit.athlete_model(GateKit.first_athlete, { w: 1280.0, h: 800.0 }), |t| { ..t, rows, wx: GateDays.plan_forecast }), view: 4 }
+	m = { ..m0, plan: { ..m0.plan, week_off: Plan.at_today } }
+	texts = List.map(Plan.scene(m, GateKit.measure), |p| p.item.text)
+	Str.starts_with((Plan.today_card(m)).head, "today - easy run")
+		and List.contains(texts, "easy run")
+		and !(List.any(texts, |t| Str.contains(t, "easy_run")))
+		and List.any(m.plan.rows, |p| p.typ == "easy_run")
+}

@@ -87,18 +87,24 @@ Plan :: [].{
 	}
 
 	# What a ladder row's type pill says. A planned session's pill names its
-	# session type as the coach wrote it. An unlinked activity's names its
-	# sport in the plain words every surface uses for it (core
-	# Sports.plain_name), "strength" for a WeightTraining session, or the
-	# first of those words when the whole name is wider than `room`.
+	# session type as the coach wrote it, in words (type_words). An unlinked
+	# activity's names its sport in the plain words every surface uses for
+	# it (core Sports.plain_name), "strength" for a WeightTraining session,
+	# or the first of those words when the whole name is wider than `room`.
 	chip_text : Db.PlanRow, F32, (Str -> F32) -> Str
 	chip_text = |p, room, width|
 		if p.status != "unlinked" {
-			p.typ
+			type_words(p.typ)
 		} else {
 			name = Sports.plain_name(p.typ)
 			if (width(name) <= room) name else (List.first(Str.split_on(name, " "))) ?? name
 		}
+
+	# A session type in words: the coach's stored type with each underscore
+	# read as a space, "easy_run" as "easy run"; the stored type is left as
+	# it is.
+	type_words : Str -> Str
+	type_words = |typ| Str.replace_each(typ, "_", " ")
 
 	# The right-hand status word of a ladder row. A session completed by an
 	# activity from another day names that day, so the row does not imply
@@ -287,7 +293,7 @@ Plan :: [].{
 		blank = { day: "", wi: -1, typ: "", detail: none, rationale: "", status: "open", reason: "", today: Bool.False, past: Bool.False, done_day: "", act_name: "", act_secs: 0, act_load: 0, act_load_known: Bool.False, sub_id: 0, sub_name: "", tgt_reps: 0, tgt_dur_s: 0, tgt_watts: 0.0, tgt_lit: "", tgt_res: "", det_reps: 0, det_dur_s: 0, det_watts: 0.0, day_load_known: Bool.False, day_load: 0.0 }
 		today = List.fold(plan, blank, |acc, p| if (p.today and kind_of(p) != Unlinked) p else acc)
 		outcome = result_text(today)
-		head = if (today.typ == "") "today" else if (outcome == "") "today - ${today.typ}" else "today - ${today.typ} - ${status_text(today)}"
+		head = if (today.typ == "") "today" else if (outcome == "") "today - ${type_words(today.typ)}" else "today - ${type_words(today.typ)} - ${status_text(today)}"
 		body = if (outcome == "") today.detail else outcome
 		note = if (outcome == "") today.rationale else today.detail
 		# the card's words stop short of its weather block when it shows one
