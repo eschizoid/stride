@@ -384,17 +384,19 @@ the athlete's own lifts, as above; `suggested` is the coach's picks for the athl
 (`StateLifts`), one layout (`LiftFacts.page`, a gate holding that no other module lays the page out), and one drawing
 path for the body, the chips, the numbers card and the charts; only the list's rows and the lines named here differ. The
 window always opens on `yours`. The lead reads `lifts - the coach's picks for what you asked`, or
-`lifts - exercises the coach picks for you` before any ask. The list's heading, 11 and muted, names the day and the ask
+`lifts - exercises the coach picks for you` before any ask, `lifts - every exercise in the library, by name` with no
+coach set up. The list's heading, 11 and muted, names the day and the ask
 (`the coach's picks, 30 Dec - you asked: "something for my legs"`), the day alone where the list is a Narrow column;
-under it, when the coach left something out, `left out: <what>, because <why>` in the coach's words, 11 and faint, not
-shown on a Narrow window. Then a row per pick in the coach's order: the exercise's name, the athlete's own name for a
-lift they log (read by the rule the engine reads a logged name with, `ExerciseWords.catalogue_id`), and under it
-`last logged 25 Dec` or `not logged yet`. The numbers card names the open pick, then right under it `coach: <reason>`,
-wrapping and never cut, and what it needs (`needs: a barbell`, `needs: no equipment`, or
-`needs: not known from its name`); a pick the athlete logs then shows that lift's numbers as `yours` does, and one never
-logged says `not logged yet`, how to log it by the library's exact name, and the muscles it works. No line under a pick
-names a weight, a set or a rep. Before any ask one card spans the top row with one line, the coach's way with a coach
-(`no picks yet - ask the coach in your own words, ...`) and without one the find field's and the terminal's
+under it, when the coach left something out, `left out: <what>, because <why>` in the coach's words, 11 and faint,
+wrapping, never dropped, since it says what hurts or what is missing. Then a row per pick in the coach's order: the
+exercise's name, the athlete's own name for a lift they log (read by the rule the engine reads a logged name with,
+`ExerciseWords.catalogue_id`), and under it `last logged 25 Dec` or `not logged yet`. The numbers card names the open
+pick, then right under it `coach: <reason>`, wrapping and never cut, and what it needs (`needs: a barbell`,
+`needs: no equipment`, or `needs: not known from its name`); a pick the athlete logs then shows that lift's numbers as
+`yours` does, and one never logged says `not logged yet`, how to log it by the library's exact name, and the muscles it
+works. No line under a pick names a weight, a set or a rep. Before any ask one card spans the top row with one line, the
+coach's way with a coach (`no picks yet - ask the coach in your own words, ...`) and without one the find field's and
+the terminal's
 (`... press / to look through every exercise in the library by name, or in a terminal: stride exercises pull`); an ask
 the coach answered with no pick shows the heading and the left-out line alone in that card.
 
@@ -451,11 +453,11 @@ strip's left edge in the first column and 132 further in the second, square at i
 end, scaled to the muscle that works most, in the body's muscle colour, all faint while a mistake is shown; a click on a
 muscle's row shows that muscle alone. A card too short for all of it drops from the end, the muscles first, whole rows
 from the end, the most working kept, while their heading and a row still fit, then the strip, then facts from the
-bottom, and ends in `2 more below - make the window taller` (`2 more below` where the words do not fit). While no lift
-has its sets logged one card spans the stage's and the numbers' columns and says once, at 13 points, what stands there
-and what fills it: a set line such as `3 x 10 • 18 kg` pasted under the lift's name in a session's description on
-Strava, then U to sync, since a description reaches stride only by a sync; `press U` and the set line never break across
-lines.
+bottom, and ends in `2 more below - make the window taller`, a block gap under the last block kept and wrapping where
+the words do not fit on a line. While no lift has its sets logged one card spans the stage's and the numbers' columns
+and says once, at 13 points, what stands there and what fills it: a set line such as `3 x 10 • 18 kg` pasted under the
+lift's name in a session's description on Strava, then U to sync, since a description reaches stride only by a sync;
+`press U` and the set line never break across lines.
 
 Under the cards, `lifting sessions each week` charts twelve Monday-started weeks of strength sessions as stacks split
 into sessions with sets logged and without, the current week faded, under a heading whose key puts a swatch in each

@@ -97,6 +97,10 @@ LiftList :: [].{
 	bar_inset : F32
 	bar_inset = 6
 
+	# the room between a scrolling list's row fill and its scrollbar
+	bar_gap : F32
+	bar_gap = 3
+
 	sparked : Labels.Rect -> Bool
 	sparked = |room| room.w >= spark_from
 
@@ -231,12 +235,12 @@ LiftList :: [].{
 	# heading, the coach's left-out line when there is one, then a row per
 	# pick in the coach's order, the last line head_gap above the rows.
 	# Where the list is a narrow column, beside the coach panel at its
-	# narrowest, the heading is the day alone and the left-out line, which
-	# the numbers card cannot hold either, is not shown.
+	# narrowest, the heading is the day alone; the left-out line, where the
+	# coach says what hurts or what is missing, always shows, wrapping.
 	pick_entries : Ui.Model -> List(Entry)
 	pick_entries = |model| {
 		short = Theme.narrow(model.win.w)
-		heads = List.keep_if([{ t: LiftPicks.heading(model, short), tone: Muted }, { t: if (short) "" else LiftPicks.left_line(model), tone: Faint }], |h| h.t != "")
+		heads = List.keep_if([{ t: LiftPicks.heading(model, short), tone: Muted }, { t: LiftPicks.left_line(model), tone: Faint }], |h| h.t != "")
 		k = List.len(heads)
 		List.concat(
 			List.map_with_index(heads, |hd, i| Head(hd.t, hd.tone, 0.0, if (i + 1 == k) head_gap else 0.0)),
@@ -391,8 +395,10 @@ LiftList :: [].{
 		last = last_of(measure, b.room, units, es, (rows_at({ top: b.top, h: b.h }, over, 1)).h)
 		off = U64.min(off0, last)
 		r = rows_at({ top: b.top, h: b.h }, over, off)
-		shown = headless(shown_from(measure, b.room, units, es, off, r.top, r.h), off, List.len(es))
-		{ card: b.card, room: b.room, field: b.field, shown, off, last, n_shown: List.len(shown), total: List.len(es), bar: { x: b.card.x + b.card.w - bar_inset - Theme.scroll_w, top: b.top, bottom: b.top + b.h, hint_x: b.room.x }, units }
+		bar_x = b.card.x + b.card.w - bar_inset - Theme.scroll_w
+		# a row's fill ends bar_gap short of the scrollbar where the list scrolls
+		shown = List.map(headless(shown_from(measure, b.room, units, es, off, r.top, r.h), off, List.len(es)), |s| if (over) { ..s, box: { ..s.box, w: F32.min(s.box.w, bar_x - bar_gap - s.box.x) } } else s)
+		{ card: b.card, room: b.room, field: b.field, shown, off, last, n_shown: List.len(shown), total: List.len(es), bar: { x: bar_x, top: b.top, bottom: b.top + b.h, hint_x: b.room.x }, units }
 	}
 
 	# The offset that brings the open lift's row into view from the offset

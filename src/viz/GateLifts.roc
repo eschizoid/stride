@@ -482,8 +482,8 @@ expect {
 
 # No fact leaves the card unsaid: in every lifting model, in both faces,
 # the facts whose labels the card does not write are exactly those of the
-# blocks it left out, and its last line counts what it left out in the
-# words more_line gives, or stands only when it left something out.
+# blocks it left out, and its last lines count what it left out in the
+# words more_lines gives, or stand only when it left something out.
 expect {
 	ok = |face|
 		List.all(
@@ -493,7 +493,7 @@ expect {
 				texts = List.map(c.lines, |l| l.text)
 				fs = GateLifts.facts_of(f.model)
 				unsaid = List.count_if(fs, |x| !(List.contains(texts, x.label)))
-				counted = if (c.left == 0) !(List.any(texts, |t| Str.contains(t, " more below"))) else List.contains(texts, LiftFacts.more_line(face, c.left, (Marks.room(c.region)).w))
+				counted = if (c.left == 0) !(List.any(texts, |t| Str.contains(t, " more below"))) else List.all(LiftFacts.more_lines(face, c.left, (Marks.room(c.region)).w), |l| List.contains(texts, l))
 				unsaid == c.left_facts and counted
 			},
 		)
@@ -976,7 +976,7 @@ expect {
 			tops,
 			|f| {
 				want = ["Barbell Squat | not logged yet", "Goblet Squat | last logged 22 Oct", "Bulgarian Split Squat | not logged yet", "Glute Bridge | last logged 4 Nov"]
-				hs = if (Theme.narrow(f.model.win.w)) ["the coach's picks, 13 Nov"] else ["the coach's picks, 13 Nov - you asked: \"something for my legs\"", "left out: 2 that need a leg-press machine, which your gym doesn't have"]
+				hs = if (Theme.narrow(f.model.win.w)) ["the coach's picks, 13 Nov", "left out: 2 that need a leg-press machine, which your gym doesn't have"] else ["the coach's picks, 13 Nov - you asked: \"something for my legs\"", "left out: 2 that need a leg-press machine, which your gym doesn't have"]
 				heads(f) == hs and rows(f) == want
 			},
 		)
@@ -1001,8 +1001,9 @@ expect {
 }
 
 # Before any ask the one card says what fills it, in the coach's way with a
-# coach and the library's and the terminal's without one; an ask that left
-# everything out holds its heading and its left-out line, and nothing more.
+# coach and the library's and the terminal's without one, under a lead that
+# names no coach where none is set up; an ask that left everything out
+# holds its heading and its left-out line, and nothing more.
 expect {
 	at = |tag| (List.find_first(GateLifts.picks_models, |f| Str.ends_with(f.name, " picks ${tag}at ${GateKit.size_name(GateKit.default_size)}"))) ?? { name: "", model: GateKit.empty_model(GateKit.default_size) }
 	said = |f| Str.join_with(List.map(Strength.scene(f.model, GateKit.measure), |p| p.item.text), " ")
@@ -1011,6 +1012,7 @@ expect {
 	nothing = at("with nothing to pick ")
 	Strength.lone(with_coach.model) and Strength.lone(without.model) and Strength.lone(nothing.model)
 		and Str.contains(said(with_coach), "ask the coach in your own words") and !(Str.contains(said(with_coach), "stride exercises"))
+		and Str.contains(said(with_coach), "lifts - exercises the coach picks for you") and Str.contains(said(without), "lifts - every exercise in the library, by name") and !(Str.contains(said(without), "the coach picks"))
 		and Str.contains(said(without), "press / to look through every exercise") and Str.contains(said(without), "stride exercises pull") and !(Str.contains(said(without), "stride suggest"))
 		and Str.contains(said(nothing), "left out: everything for your legs") and !(Str.contains(said(nothing), "not logged yet"))
 }

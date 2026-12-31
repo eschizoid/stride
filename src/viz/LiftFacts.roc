@@ -495,13 +495,15 @@ LiftFacts :: [].{
 	muscles_text : Str
 	muscles_text = "muscles it works, most first"
 
-	# the last line of a card that cannot hold all of it: how many blocks it
-	# left out, and why where the room holds the words
-	more_line : Scene.Measure, U64, F32 -> Str
-	more_line = |measure, n, w| {
-		long = "${U64.to_str(n)} more below - make the window taller"
-		if (measure(long, small_size, Data) <= w) long else "${U64.to_str(n)} more below"
-	}
+	# The last lines of a card that cannot hold all of it: how many blocks it
+	# left out and what shows them, wrapped to the room, never cut.
+	more_lines : Scene.Measure, U64, F32 -> List(Str)
+	more_lines = |measure, n, w| Wrap.to_room(measure, "${U64.to_str(n)} more below - make the window taller", small_size, Data, w)
+
+	# the room the count takes at the card's foot: its lines, and the gap
+	# above them
+	more_h : Scene.Measure, F32 -> F32
+	more_h = |measure, w| DemoStage.gap_between + U64.to_f32(List.len(more_lines(measure, 99, w))) * small_pitch
 
 	# ── the card ───────────────────────────────────────────────────────────
 	Card : { region : Labels.Rect, lines : List(Line), strip : Try(Strip, [NoStrip]), bars : List(DemoStage.Bar), mx : F32, my : F32, left : U64, left_facts : U64 }
@@ -673,7 +675,7 @@ LiftFacts :: [].{
 				sum = List.fold(bs, 0.0, |acc, b| acc + b.h)
 				# the muscles, last, drop a row at a time from the end, the most
 				# working kept, while their heading and one row still fit
-				rows = muscle_cut(bs, sum, room.h - caption_pitch, room.w).map_ok(|c| { kept: (blocks(model, measure, room, ph, c.k)) ?? bs, left: c.left })
+				rows = muscle_cut(bs, sum, room.h - more_h(measure, room.w), room.w).map_ok(|c| { kept: (blocks(model, measure, room, ph, c.k)) ?? bs, left: c.left })
 				kept_left =
 					if sum <= room.h + 0.01 {
 						{ kept: bs, left: 0 }
@@ -686,7 +688,7 @@ LiftFacts :: [].{
 										bs,
 										{ acc: 0.0, out: [] },
 										|st, b|
-											if List.is_empty(st.out) or st.acc + b.h <= room.h - caption_pitch + 0.01 {
+											if List.is_empty(st.out) or st.acc + b.h <= room.h - more_h(measure, room.w) + 0.01 {
 												Continue({ acc: st.acc + b.h, out: List.append(st.out, b) })
 											} else {
 												Break(st)
@@ -699,7 +701,11 @@ LiftFacts :: [].{
 					}
 				kept = kept_left.kept
 				left = kept_left.left
-				more = if (left == 0) [] else [line(more_line(measure, left, room.w), room.x, room.y + room.h - small_pitch, Left, small_size, Data, Theme.ink_faint)]
+				# the count stands a block gap under the last block kept, the gap
+				# that block keeps under itself counted in its height
+				kept_h = List.fold(kept_left.kept, 0.0, |acc, b| acc + b.h)
+				more_y = F32.min(room.y + kept_h, room.y + room.h - U64.to_f32(List.len(more_lines(measure, left, room.w))) * small_pitch)
+				more = if (left == 0) [] else List.map_with_index(more_lines(measure, left, room.w), |t, i| line(t, room.x, more_y + U64.to_f32(i) * small_pitch, Left, small_size, Data, Theme.ink_faint))
 				strip = (List.find_first(kept, |b| b.strip.is_ok())).map_ok(|b| b.strip) ?? Err(NoStrip)
 				{ ..base, lines: List.concat(List.join(List.map(kept, |b| b.lines)), more), strip, bars: List.join(List.map(kept, |b| b.bars)), left, left_facts: List.fold(bs, 0, |a, b| a + b.facts) - List.fold(kept, 0, |a, b| a + b.facts) }
 			}
@@ -887,7 +893,7 @@ expect {
 	beside.h == 17.0 and List.len(beside.lines) == 2
 		and under.h == 32.0 and List.map(under.lines, |l| l.y) == [2.5, 18.5, 18.5] and List.map(under.lines, |l| l.color) == [Theme.ink_faint, Theme.ink, Theme.tsb_c]
 		and List.all(long.lines, |l| !(Str.contains(l.text, "...")) and m(l.text, 12.0, Data) <= 150.0) and long.h == 17.0 + 3.0 * 15.0
-		and LiftFacts.more_line(m, 2, 400.0) == "2 more below - make the window taller" and LiftFacts.more_line(m, 2, 100.0) == "2 more below"
+		and LiftFacts.more_lines(m, 2, 400.0) == ["2 more below - make the window taller"] and List.len(LiftFacts.more_lines(m, 2, 100.0)) >= 2 and Str.join_with(LiftFacts.more_lines(m, 2, 100.0), " ") == "2 more below - make the window taller"
 }
 
 # a lift whose sets were stored before stride kept their sides says what

@@ -98,13 +98,14 @@ LiftPage :: [].{
 
 	# the lead's words: on the athlete's own lifts, what the page holds once a
 	# lift is logged, and before one is, what the tab holds; on the coach's
-	# picks, what they answer, and before any ask, what the mode holds
+	# picks, what they answer, and before any ask, what the mode holds: the
+	# coach's picks with a coach, and without one the library it searches
 	lead_text : Ui.Model -> Str
 	lead_text = |model|
 		if suggested(model) {
 			match pick_set(model) {
 				Set(_) => "lifts - the coach's picks for what you asked"
-				NoSet => "lifts - exercises the coach picks for you"
+				NoSet => if (model.coach.on) "lifts - exercises the coach picks for you" else "lifts - every exercise in the library, by name"
 			}
 		} else {
 			yours_lead(!(List.is_empty(model.lifts.strength.lifts)))
