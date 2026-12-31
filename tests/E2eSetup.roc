@@ -26,7 +26,7 @@ E2eSetup :: [].{
 		# is the only thing holding its wording. Pinned at the FIELD, not the
 		# bare phrase: the missing_config envelope opens with the same words, so a phrase-level
 		# match could be satisfied by the wrong surface.
-		check!("doctor names the absent zone bounds rather than reporting a count, and the command that sets them", Str.contains(stride!(ctx.bin, ctx.home, ["doctor"]), "\"config_error\":\"hr zone bounds are not set — run `stride setup`"))?
+		check!("doctor names the absent zone bounds rather than reporting a count, and the command that sets them", Str.contains(stride!(ctx.bin, ctx.home, ["doctor"]), "\"config_error\":\"your heart-rate zones are not set — run `stride setup`"))?
 		# ── platform failures reach the caller as the contract ────────
 		#
 		# A query before `stride init` must answer with an envelope and a code, not
