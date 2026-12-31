@@ -1533,7 +1533,7 @@ Health :: [].{
 		unscored = List.map(unscored_items(c.unscored), |i| { v: "check", i })
 		checks = [
 			if (c.strength_unrated > 0) Ok({ v: "check", i: item("ratings", "${c.strength_unrated.to_str()} unrated", ratings_evidence(c), Say.rate_step(c.strength_unrated > 1)) }) else Err({}),
-			if (c.hr_missing_streak >= 3) Ok({ v: "check", i: item("heart rate", "none in the last ${c.hr_missing_streak.to_str()}", "no usable heart rate in your last ${c.hr_missing_streak.to_str()} endurance sessions", "a strap or a watch's heart rate fills it again") }) else Err({}),
+			if (c.hr_missing_streak >= 3) Ok({ v: "check", i: item("heart rate", "none usable in the last ${c.hr_missing_streak.to_str()}", "no usable heart rate in your last ${c.hr_missing_streak.to_str()} endurance sessions", "a strap or a watch's heart rate fills it again") }) else Err({}),
 			# an estimate is labelled, not a fault: it leaves the verdict alone
 			imputed_item(c.imputed).map_ok(|i| { v: "sound", i }).map_err(|_| {}),
 			# which split a set-less Workout is in is the athlete's call: it
