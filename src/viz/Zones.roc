@@ -199,8 +199,10 @@ Zones :: [].{
 	# and what their zones came from; then shorter forms of it the layout
 	# falls back to, in turn, while a longer one would leave the plot under
 	# plot_least: the hours not known in one clause with the step that
-	# settles them, then that clause and the step alone. Every form keeps the
-	# step and the estimate, and the tiles still give the hours not known.
+	# settles them, then that clause and the step alone after the weeks'
+	# reading, then without that reading, which the tiles still give. Every
+	# form keeps the step and the estimate, and the tiles still give the
+	# hours not known.
 	headlines : Ui.Model -> List(Str)
 	headlines = |model| {
 		weeks = model.weeks.zones
@@ -211,11 +213,14 @@ Zones :: [].{
 		agent = model.coach.on
 		short = if (u > 0) "${unknown_short(u)}. ${settle(sports, agent)} a heart-rate strap on one hard session settles the two months after it." else ""
 		shorter = if (u > 0) "${unknown_short(u)}. ${settle_short(sports, agent)}" else ""
-		[
-			joined([base, unknown_text(weeks, sports, agent), est]),
-			joined([base, short, est]),
-			joined([base, shorter, est]),
-		]
+		List.concat(
+			[
+				joined([base, unknown_text(weeks, sports, agent), est]),
+				joined([base, short, est]),
+				joined([base, shorter, est]),
+			],
+			if (u > 0) [joined([shorter, est])] else [],
+		)
 	}
 
 	estimate_text : Db.HrZones -> Str

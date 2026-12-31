@@ -373,17 +373,25 @@ Plan :: [].{
 	boxes : Ui.Model -> List(Labels.Mark)
 	boxes = |model| [Marks.tile("today", card_box(model.win.w, (today_card(model)).h)), Marks.figure("week list", ladder_box(model))]
 
+	# Where a row's words end, by whether its day is gone by. A day from
+	# today on stops 16 short of its weather block where the block is
+	# drawn. Otherwise a Full view stops 16 short of the status column, and
+	# a narrower view, which drops the words under the day, type and status,
+	# runs them to 8 short of the card's inner right edge.
+	text_end : Ui.Model, Bool -> F32
+	text_end = |model, past| {
+		right = if (narrow(model.win.w)) inner_right(model.win.w) - 8.0 else status_x(model) - 16.0
+		if (!(past) and wx_shown(model)) wx_x(model) - 16.0 else right
+	}
+
 	# The ladder's geometry, shared by the drawing and by the scroll clamp in
 	# update: every row's height, where the list starts, and its room, which
 	# runs down to the `more below` line over the load strip, so the list
 	# fills the window's height whatever its rows' heights.
 	ladder : Ui.Model -> { heights : List(F32), top : F32, room : F32, cols : U64, wide : U64, card_y : F32 }
 	ladder = |model| {
-		# a Narrow view drops a row's words under its day, type and status,
-		# so they run to the card's inner right edge
-		right = if (narrow(model.win.w)) inner_right(model.win.w) + 16.0 else status_x(model)
-		cols = Wrap.cols_for((if (wx_shown(model) and !(narrow(model.win.w))) wx_x(model) else right) - 16.0 - text_at(model.win.w), 7.2)
-		wide = Wrap.cols_for(right - 16.0 - text_at(model.win.w), 7.2)
+		cols = Wrap.cols_for(text_end(model, Bool.False) - text_at(model.win.w), 7.2)
+		wide = Wrap.cols_for(text_end(model, Bool.True) - text_at(model.win.w), 7.2)
 		base = 100.0 + (today_card(model)).h + Theme.card_gap + Theme.card_pad
 		heights = List.map2(model.plan.rows, wx_twos(model), |p, two| row_height(p, if (p.past) wide else cols, text_drop(model.win.w), two))
 		# a list that overflows keeps the room of its "more above" line over

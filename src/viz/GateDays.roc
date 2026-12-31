@@ -404,14 +404,16 @@ expect List.all(
 
 # The prescription never reaches the weather block: in both faces at every
 # size, every line of a row from today on ends short of the block's left
-# edge, and a day gone by, which has no block, runs no further than the
-# status column.
+# edge where the block is drawn, and every other line ends short of the
+# status column, or of the card's inner right edge in a view that drops
+# the words under the status (Plan.text_end).
 expect List.all(
 	GateDays.plan_models,
 	|e| {
 		m = e.model
 		ends = |measure, r| List.fold(Plan.row_lines(r.p, r.cols), 0.0, |acc, ln| acc.max(Plan.text_at(m.win.w) + measure(ln, 12.0, Data)))
-		fits = |measure| List.all(Plan.whole_rows(m), |r| ends(measure, r) <= (if (r.p.past or !(Plan.wx_shown(m))) Plan.status_x(m) else Plan.wx_x(m)) - 8.0)
+		edge = |r| if (!(r.p.past) and Plan.wx_shown(m)) Plan.wx_x(m) - 8.0 else if (Plan.narrow(m.win.w)) Plan.inner_right(m.win.w) else Plan.status_x(m) - 8.0
+		fits = |measure| List.all(Plan.whole_rows(m), |r| ends(measure, r) <= edge(r))
 		fits(GateKit.measure) and fits(GateKit.builtin_measure)
 	},
 )
