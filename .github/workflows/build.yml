@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        module: [GateCareer, GateWeeks, GateDays, GateMap, Gate, Shapes]
+        module: [GateCareer, GateWeeks, GateDays, GateMap, GateEmpty, Gate, Career, CareerTiles, Map, Plan, Health, Shapes]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
