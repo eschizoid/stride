@@ -521,10 +521,8 @@ expect {
 			label = "your history starts on 2026-10-20, so fitness and fatigue start at 50.0, the average of its first four weeks"
 			young = { seed: 50.0, first: "2026-10-20", age: 40 }
 			Board.seed_text(at(young, [])) == label
-				and Str.join_with(Board.key_lines(at(young, []), Seed), " ") == label
-				and Board.key_lines(at(young, []), Filled) == []
-				and Str.join_with(Board.key_lines(at(young, gate_scaled), Filled), " ") == "includes 1 session scored from heart rate and your ratings"
-				and Str.join_with(Board.key_lines(at(young, gate_scaled), Seed), " ") == label
+				and Board.note_text(at(young, [])) == label
+				and Board.note_text(at(young, gate_scaled)) == "includes 1 session scored from heart rate and your ratings · ${label}"
 				and says(at(young, []), if (Theme.narrow(sz.w)) "your history starts" else label)
 				and Board.seed_text(at({ ..young, age: 119 }, [])) != "" and Board.seed_text(at({ ..young, age: 120 }, [])) == ""
 				and Board.seed_text(at({ seed: 0.0, first: "", age: 0 }, [])) == ""

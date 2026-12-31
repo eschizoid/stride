@@ -87,10 +87,9 @@ many of their sessions (`2 of your 3 sessions have no load yet - rate how hard t
 the command in its place when the window offers no coach), each of their days with no load at all takes a faint outline
 at the foot of the plot, never an empty slot that reads as rest, and the legend names that outline `no load yet`; the
 line and the outlines come from the one per-day read the notes on the table and the year grid come from
-(`Db.load_day_sessions!`). Each of the board's notes takes lines of its own at the band's right, in the prose face,
-muted, in this order: the sessions with no load yet, the filled sessions, the split by sport, the seeded start, then the
-forecast's key and its check. When the drawn weeks' load is enough of an estimate to matter (core
-`Load.estimated_matters`, the rule `review`, `load` and `compare` read), the load mode's note adds the share
+(`Db.load_day_sessions!`). The board writes that line first among its notes, on a line of its own. When the drawn weeks'
+load is enough of an estimate to matter (core `Load.estimated_matters`, the rule `review`, `load` and `compare` read),
+the load mode's note adds the share
 (`73% of this load is estimated; a rating on Strava scores a session from your effort`). When the engine seeded fitness
 and fatigue (ADR 0029), the same row labels the seed after that count, or alone ("your history starts on 2026-10-20, so
 fitness and fatigue start at 50.0, the average of its first four weeks"), the start `stride summary` names, while the

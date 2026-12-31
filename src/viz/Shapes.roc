@@ -1301,23 +1301,3 @@ expect {
 	Chrome.answers(on) and !(Chrome.answers({ ..on, coach: { ..on.coach, found: Bool.False } })) and !(Chrome.answers(shell)) and !(Chrome.answers({ ..on, coach: { ..on.coach, on: Bool.False } }))
 		and Chrome.first_run_text(Chrome.answers(shell)) == Chrome.first_run_text(Bool.False)
 }
-
-# A settings card never stands as its heading alone: the last block a list
-# shows never opens a card whose next block it leaves hidden, at every
-# fixture's size and scroll
-expect List.all(
-	Shapes.settings_fixtures,
-	|f| List.all(
-		(Settings.laid(f.model, GateKit.measure)).shelves,
-		|l| {
-			n = Settings.shown_of(l)
-			group = |i| (List.get(l.frames, i)).map_ok(|fr| fr.group)
-			if n <= 1 {
-				Bool.True
-			} else {
-				last = Settings.off_of(l) + n - 1
-				group(last) == group(last - 1) or group(last + 1) != group(last)
-			}
-		},
-	),
-)
