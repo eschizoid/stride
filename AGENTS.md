@@ -127,7 +127,8 @@ network unless its entry says so.
   is one the runner reports passing.
 - `tools/viz-bus.sh` (`just viz-bus`): the real window, headless, honours its bus.
 - `tools/viz-pane.sh` (`just viz-pane`): every view keeps off the divider beside the open coach panel at two splits and
-  the text size it has with the panel closed, and the map centres its routes.
+  the text size it has with the panel closed, the map centres its routes, the panel runs the real stride-term with a
+  stand-in agent, and the lifts view opens the 3D body from the demo library.
 - `tools/package-viz.sh` (no recipe; CI): each package carries and seeds what the window needs.
 - `tools/install-check.sh`, `tools/install-check.ps1` (no recipe; CI): the one-line installers, in fake homes.
   **Needs the network.**
@@ -279,6 +280,20 @@ and a gate keeps equal, and the rules there for empty states, the highlight, box
 `src/viz/Shapes.roc`, its id in CI's viz-shapes view list, its steering in the capabilities the window publishes, and a
 live `just viz` run before calling it working (docs/viz.md, "Building on the window"). A mockup or design starts from
 docs/design.md and the tokens, never from memory.
+
+1. **One page per question.** A new figure on a subject a view already holds is a mode of that view, as the plan has
+   week, log and year, never a second page on it.
+2. **The charts stay.** On the default window with the coach panel open at its opening split the views are 500 by 566,
+   and every chart still draws there; text gives way first, in design.md rule 10's order.
+3. **Words a first-month athlete knows.** A line says what is so and what to do next. Where the chosen agent is
+   installed the next step is what to tell the coach, and no command is named; elsewhere it is the step itself, or the
+   command in a terminal. "Tell the coach" never shows without an agent to tell.
+4. **One number, one value.** Before merging, read a changed number beside every other view and command that states it,
+   on a long real history as well as the fake athletes. Two that differ on purpose carry names that say how they differ.
+5. **Two reads of the pictures.** Before and after, at full width and beside the coach panel: one read for the look,
+   against docs/design.md, one for what a beginner makes of it. The pull request says what each read changed.
+6. **Fixtures are functions.** roc works out a module's constants for everything that imports it, so a list of whole
+   pages as a constant slows every check; the window itself never imports a gate (`tools/layer-check.sh`).
 
 ### A doc or an ADR
 

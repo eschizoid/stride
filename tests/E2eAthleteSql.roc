@@ -74,6 +74,7 @@ E2eAthleteSql :: [].{
 		\\CREATE TABLE laps_fx (id INTEGER PRIMARY KEY, body TEXT);
 		\\CREATE TABLE list_patch_fx (id INTEGER PRIMARY KEY, patch TEXT);
 		\\CREATE TABLE erg_k_fx (k REAL);
+		\\CREATE TABLE plans_fx (ord INTEGER PRIMARY KEY, day TEXT, intent TEXT NOT NULL, detail TEXT NOT NULL, rationale TEXT NOT NULL, target TEXT NOT NULL, status TEXT NOT NULL, act INTEGER, reason TEXT NOT NULL);
 		\\CREATE TABLE id_base (v INTEGER NOT NULL);
 		\\INSERT INTO id_base (v) VALUES (9007199254740992);
 
@@ -217,6 +218,20 @@ E2eAthleteSql :: [].{
 		\\SELECT writefile('${dir}/logs.json', (SELECT json_group_array(json(body)) FROM (SELECT json_set(body, '$.activity_id', CAST(id + (SELECT v FROM id_base) AS TEXT)) AS body FROM logs_fx ORDER BY id))) WHERE EXISTS (SELECT 1 FROM logs_fx);
 		\\SELECT writefile('${dir}/detail/' || (id + (SELECT v FROM id_base)) || '.json', json_object('id', id + (SELECT v FROM id_base), 'description', (SELECT n.description FROM notes_fx n WHERE n.id = u.id), 'perceived_exertion', (SELECT r.pe FROM strava_rates_fx r WHERE r.id = u.id), 'prefer_perceived_exertion', json((SELECT CASE r.prefer WHEN 1 THEN 'true' WHEN 0 THEN 'false' END FROM strava_rates_fx r WHERE r.id = u.id)))) FROM (SELECT id FROM notes_fx UNION SELECT id FROM strava_rates_fx) u;
 		\\SELECT writefile('${dir}/rates.txt', (SELECT group_concat((id + (SELECT v FROM id_base)) || ' ' || rpe, char(10)) || char(10) FROM rates_fx)) WHERE EXISTS (SELECT 1 FROM rates_fx);
+		\\SELECT writefile('${dir}/plans.json', (SELECT json_group_array(json_object('day', day, 'intent', intent, 'detail', detail, 'rationale', rationale, 'target', target, 'status', status, 'activity', CASE WHEN act IS NULL THEN '' ELSE CAST(act + (SELECT v FROM id_base) AS TEXT) END, 'reason', reason)) FROM (SELECT * FROM plans_fx ORDER BY ord))) WHERE EXISTS (SELECT 1 FROM plans_fx);
+	}
+
+	# A planned session, as the athlete or the coach writes one with `stride
+	# plan add`, in the order the spec lists them: its day as SQL, its intent,
+	# its prescription, its rationale and its target ('' for none), and how it
+	# ended. A done session is planned on the day of the session of `sess`
+	# named by `act` and completed with it; a session `act` names that `sess`
+	# lacks leaves the day NULL, which tools/fake-athletes.sh refuses. A
+	# skipped one carries the reason given.
+	plan : { day : Str, intent : Str, detail : Str, rationale : Str, target : Str, status : Str, act : Str, reason : Str } -> Str
+	plan = |p| {
+		lit = |s| "'${Str.replace_each(s, "'", "''")}'"
+		"INSERT INTO plans_fx (day, intent, detail, rationale, target, status, act, reason) VALUES (${p.day}, ${lit(p.intent)}, ${lit(p.detail)}, ${lit(p.rationale)}, ${lit(p.target)}, ${lit(p.status)}, ${p.act}, ${lit(p.reason)});"
 	}
 
 	# A 1 Hz stream over the whole of every session the WHERE clause (over

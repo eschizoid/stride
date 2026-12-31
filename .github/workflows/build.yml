@@ -593,16 +593,19 @@ jobs:
   # from an e2e mock of its own serving its shape on a free loopback port
   # (the nopower one by the 0.29.0 release, so the window meets an older
   # schema), then the packaged window is started on it under a virtual
-  # display of its own, and the form board, both weeks modes, every career
-  # page and the lifts tab are captured through the bus; a directive that
-  # does not close applied with a fresh PNG fails it. The athletes share
-  # nothing, so no athlete reads another's, and one that fails to build or
-  # capture leaves the rest of its group running. Each athlete's output is
-  # kept apart and printed under its name, its captures upload as
-  # viz-shapes-<athlete>, and every failure names the athlete. The group
-  # with the beginner keeps a copy of her home as it was built, before her
-  # captures open it, runs tools/viz-pane.sh on that copy, and uploads what
-  # it captured as viz-pane.
+  # display of its own, and every view the window publishes is captured
+  # through the bus: each of the day tab's and the weeks tab's modes, every
+  # career page, the lifts tab, the map's routes mode, and its heat and
+  # play modes where the athlete has a route (tools/viz-shapes.sh says
+  # which); a directive that does not close applied with a fresh PNG fails
+  # it. The map's streets come from OpenFreeMap over the network. The
+  # athletes share nothing, so no athlete reads another's, and one that
+  # fails to build or capture leaves the rest of its group running. Each
+  # athlete's output is kept apart and printed under its name, its captures
+  # upload as viz-shapes-<athlete>, and every failure names the athlete.
+  # The group with the beginner keeps a copy of her home as it was built,
+  # before her captures open it, runs tools/viz-pane.sh on that copy with
+  # the package's helper, and uploads what it captured as viz-pane.
   viz-shapes:
     name: viz-shapes (${{ matrix.group.name }})
     needs: [viz-build-linux, viz-helper-linux]
@@ -675,7 +678,7 @@ jobs:
             if [ "$1" = beginner ]; then
               command cp -R shapes-homes/beginner pane-home || { echo "the beginner's home did not copy for the pane check"; return 1; }
             fi
-            xvfb-run -n "$2" -s '-screen 0 1920x1080x24' bash tools/viz-shapes.sh ./stage/stride-app/stride-app shapes-homes shapes-captures 0,1,2,6,7,8,9,14,15 "$1" ||
+            xvfb-run -n "$2" -s '-screen 0 1920x1080x24' bash tools/viz-shapes.sh ./stage/stride-app/stride-app shapes-homes shapes-captures 0,1,2,3,4,5,6,7,8,9,10,11,12,14,15 "$1" ||
               { echo "a view of the $1 athlete did not capture"; return 1; }
             echo "the $1 athlete built in $((t1 - t0)) s and captured in $(($(date +%s) - t1)) s"
           }
@@ -730,8 +733,10 @@ jobs:
 
       # The window, hidden, beside the open coach panel at the default split
       # and the narrowest, on the copy of the beginner's home taken as she
-      # was built; ffmpeg reads the captures' pixels. LIBGL_ALWAYS_SOFTWARE
-      # keeps Mesa on llvmpipe.
+      # was built, the panel's terminal held by the package's stride-term
+      # running a stand-in agent and the lifts view drawing the 3D body from
+      # the checkout's demo library; ffmpeg reads the captures' pixels.
+      # LIBGL_ALWAYS_SOFTWARE keeps Mesa on llvmpipe.
       - name: Keep every view to its pane beside the coach panel
         if: ${{ !cancelled() && matrix.group.pane }}
         env:
@@ -739,7 +744,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get install -y -qq ffmpeg
-          xvfb-run -a -s '-screen 0 1920x1080x24' sh tools/viz-pane.sh ./stride-cli-linux-x86_64 ./stride-viz-linux pane-home pane-captures
+          xvfb-run -a -s '-screen 0 1920x1080x24' sh tools/viz-pane.sh ./stride-cli-linux-x86_64 ./stride-viz-linux ./stride-term pane-home pane-captures
 
       - name: Upload the pane captures
         if: ${{ !cancelled() && matrix.group.pane }}

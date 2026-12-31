@@ -17,7 +17,10 @@
 #
 # Each is filled through `stride sync` against a Strava that serves the
 # athlete, then `stride strength import` for the lifting logs and `stride
-# rate` for the ratings, then `stride analyze`. The Strava is the e2e
+# rate` for the ratings, then `stride analyze`, then `stride plan add`,
+# `stride complete` and `stride skip` for the planned sessions its spec
+# lists (the plan steps, which the program writes to plans.json beside the
+# mock's files and the mock never serves). The Strava is the e2e
 # mock (tests/E2eMock.roc, E2E_MODE=mock) on a loopback port, answering from
 # the files the athlete's program writes (E2E_FIXTURE_DIR): the activity
 # list's pages, each activity's streams, a swim's laps, the route of a
@@ -1355,6 +1358,28 @@ for s in $shapes; do
     done < "$fx/strava/rates.txt"
   fi
   run analyze > "$fx/analyze.log" 2>&1 || fail "stride analyze failed"
+  # the planned sessions, in the spec's order, each recorded with `stride
+  # plan add` and closed as its step says: done with the activity it names,
+  # skipped for its reason, or left open. Fields are split on the unit
+  # separator, which no spec's text holds, so an empty one keeps its place.
+  if [ -f "$fx/strava/plans.json" ]; then
+    us="$(printf '\037')"
+    jq -r '.[] | [(.day // ""), .intent, .detail, .rationale, .target, .status, .activity, .reason] | join("\u001f")' "$fx/strava/plans.json" > "$fx/plans.txt" ||
+      fail "the planned sessions could not be read"
+    while IFS="$us" read -r pday intent detail rationale target status act reason; do
+      [ -n "$pday" ] || fail "a planned session done with session $act names a session the athlete does not hold"
+      if [ -n "$target" ]; then
+        said="$(STRIDE_FORMAT=json run plan add "$pday" "$intent" "$detail" "$rationale" "$target" 2>> "$fx/plan.log")" || fail "stride plan add $pday $intent failed: $said"
+      else
+        said="$(STRIDE_FORMAT=json run plan add "$pday" "$intent" "$detail" "$rationale" 2>> "$fx/plan.log")" || fail "stride plan add $pday $intent failed: $said"
+      fi
+      sid="$(printf '%s' "$said" | jq -r '.data.id')"
+      case "$status" in
+        done) run complete "$sid" "$act" > /dev/null 2>> "$fx/plan.log" || fail "stride complete $sid $act failed" ;;
+        skipped) run skip "$sid" "$reason" > /dev/null 2>> "$fx/plan.log" || fail "stride skip $sid failed" ;;
+      esac
+    done < "$fx/plans.txt"
+  fi
   # how each sport's sessions were read as working and resting (WorkRest):
   # by which signal, or why not, how many, and their mean share of work
   # where it is told, printed before any check so a build that fails one
