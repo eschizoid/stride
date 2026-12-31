@@ -334,6 +334,7 @@ GateKit :: [].{
 				title: p,
 				hint: p,
 				heat_events: [],
+				day_mod: "0 minutes",
 				heat_title: p,
 				heat_hint: p,
 			},

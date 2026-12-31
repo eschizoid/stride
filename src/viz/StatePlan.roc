@@ -20,6 +20,10 @@ StatePlan :: [].{
 		# different heights, so it moves by pixels where the lifts list moves by
 		# rows
 		week_off : F32,
+		# the modifier that turns a UTC time into the athlete's (DbKit.today_mod!),
+		# read at load, so the bus poll names a directive's day without a
+		# zone lookup of its own
+		day_mod : Str,
 		# the year mode's event days and words
 		heat_events : List(Str),
 		heat_title : Text.Prepared,

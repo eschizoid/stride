@@ -741,14 +741,15 @@ detail_task! = |acc, units, day|
 # directive that arrived last rather than the one read at launch. `last_id`
 # is the directive the window last applied: a row polled again before its
 # acknowledgement landed carries that id, and is not applied again, so it
-# needs no picker read.
-poll_task! : Load.Access, I64 => Msg
-poll_task! = |acc, last_id|
+# needs no picker read. `today_mod` is the athlete's zone the last load
+# read (StatePlan.day_mod), so a poll runs no zone lookup of its own.
+poll_task! : Load.Access, I64, Str => Msg
+poll_task! = |acc, last_id, today_mod|
 	if (acc.dir == "") DirectiveNone
 	else match Load.open_db!(acc) {
 		Err(_) => DirectiveNone
 		Ok(db) => {
-			note = Db.load_bus_note!(db)
+			note = Db.load_bus_note!(db, today_mod)
 			match Db.poll_directive!(db) {
 				Some(dv) => {
 					# one picker read, only when a session is named - 'none'
@@ -1877,7 +1878,8 @@ update! = |model0, program_input, io| {
 		_ = if bus_polls {
 			accp = { io, dir: model.stride_dir }
 			lastp = model.last_directive.id
-			Task.spawn!(program_input, || poll_task!(accp, lastp))
+			tmodp = model.plan.day_mod
+			Task.spawn!(program_input, || poll_task!(accp, lastp, tmodp))
 		}
 		# every other directive is marked by this frame, the one that applied it
 		_ = if directive.has_d and directive.id >= 0 and model.stride_dir != "" and !cap_ok {
