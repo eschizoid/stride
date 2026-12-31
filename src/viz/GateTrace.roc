@@ -420,7 +420,7 @@ expect {
 # and no label names the unit on its own. The fixtures hold a pace trace.
 expect {
 	ok = |measure, models|
-		List.all(
+		GateKit.all_named(
 			List.keep_if(models, |f| !(List.is_empty(f.model.trace.samples))),
 			|f| {
 				g = Trace.geom(f.model, measure)

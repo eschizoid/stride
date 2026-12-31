@@ -237,7 +237,7 @@ expect {
 expect {
 	models = List.keep_if(List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models]), |f| Curve.has_records(f.model))
 	ok = |measure, fs|
-		List.all(
+		GateKit.all_named(
 			fs,
 			|f| {
 				s = Curve.story(f.model, measure)
@@ -307,7 +307,7 @@ expect {
 expect {
 	models = List.keep_if(List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models]), |f| Curve.has_records(f.model))
 	ok = |measure, fs|
-		List.all(
+		GateKit.all_named(
 			fs,
 			|f| {
 				m = f.model

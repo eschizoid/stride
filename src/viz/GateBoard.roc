@@ -290,7 +290,7 @@ expect GateKit.failures(|m| GateKit.judge(Board.owned(m, GateKit.builtin_measure
 # a band too short for the check drops its note whole into the count
 expect {
 	shows = |models, measure|
-		List.all(
+		GateKit.all_named(
 			models,
 			|f| {
 				owned = Board.owned(f.model, measure)
@@ -316,7 +316,7 @@ expect {
 # draws. A board with no plan ahead draws no projection, no hollow bar,
 # and a key that says so. A band too short for the key drops it whole into
 # the count.
-expect List.all(
+expect GateKit.all_named(
 	List.keep_if(GateBoard.board_models, |f| Str.contains(f.name, "event=")),
 	|f| {
 		keys = List.map(Board.marks(f.model), |m| m.key)
@@ -427,7 +427,7 @@ expect {
 			},
 		)
 	says = |boards, measure|
-		List.all(
+		GateKit.all_named(
 			boards,
 			|f| {
 				texts = List.map(Board.owned(f.model, measure), |o| o.key)
@@ -463,7 +463,7 @@ expect {
 			},
 		)
 	lowest = |boards, measure|
-		List.all(
+		GateKit.all_named(
 			boards,
 			|f| {
 				g = Board.geom(f.model)
@@ -776,7 +776,7 @@ expect {
 				and line({ ..at(30), data: [], days: [] }) == ""
 		},
 	)
-		and List.all(
+		and GateKit.all_named(
 			GateBoard.board_models,
 			|f| {
 				ls = Board.key_lines(f.model, Fam)
