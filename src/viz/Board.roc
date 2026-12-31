@@ -278,7 +278,7 @@ Board :: [].{
 	legend_marks : Ui.Model -> List(Marks.Shape)
 	legend_marks = |model|
 		if legend_shown(model) {
-			List.join(List.map2(legend_of(model), legend_keys(model), |l, k| if (l.line) Marks.swatch_line(k.mark.x, k.mark.y, l.c) else if (l.name == unloaded_item.name) Marks.bar_outline({ x: k.mark.x, y: k.mark.y, w: Theme.swatch, h: Theme.swatch }, l.c) else Marks.swatch_bar(k.mark, l.c)))
+			List.join(List.map2(legend_of(model), legend_keys(model), |l, k| if (l.line) Marks.swatch_line(k.mark.x, k.mark.y, l.c) else if (l.name == unloaded_item.name) Marks.swatch_outline(k.mark, l.c) else Marks.swatch_bar(k.mark, l.c)))
 		} else {
 			[]
 		}
