@@ -988,6 +988,7 @@ expect {
 # rowing, a narrow segment, is named in the legend
 expect {
 	rowing = |f| List.any(GateCareer.strip_band(f.model, GateKit.measure), |p| p.item.text == "rowing")
+	dbg ("989", List.take_first(List.map(List.drop_if(Shapes.career_fixtures, |f| GateCareer.strip_lined(f.model, GateKit.measure) and GateCareer.strip_lined(f.model, GateKit.builtin_measure)), |f| f.name), 3), List.take_first(List.join(List.map(Shapes.career_fixtures, |f| GateCareer.legend_failures(f.model, GateKit.measure))), 3), List.take_first(List.map(List.drop_if(List.keep_if(Shapes.career_fixtures, |f| Str.starts_with(f.name, "no power meter career")), rowing), |f| f.name), 3))
 	List.all(Shapes.career_fixtures, |f| GateCareer.strip_lined(f.model, GateKit.measure) and GateCareer.strip_lined(f.model, GateKit.builtin_measure))
 		and List.all(Shapes.career_fixtures, |f| GateCareer.legend_failures(f.model, GateKit.measure) == [] and GateCareer.legend_failures(f.model, GateKit.builtin_measure) == [])
 		and List.all(List.keep_if(Shapes.career_fixtures, |f| Str.starts_with(f.name, "no power meter career")), rowing)

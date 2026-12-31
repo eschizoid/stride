@@ -629,7 +629,7 @@ expect List.all(
 			and (hid.below == 0 or w.bottom + next_h > l.top + l.room)
 			and ((lb.y + lb.h - foot).abs() < 0.01 or (lb.y + lb.h - (m.win.h - Plan.card_foot)).abs() < 0.01)
 			and ((Plan.strip_top(m) - (w.bottom + count + Plan.strip_gap)).abs() < 0.01 or lb.y + lb.h < foot - 0.01)
-			and (m.plan.week_off > 0.5 or List.is_empty(ws) or ((List.first(ws)).map_ok(|r| (r.top - (lb.y + Theme.card_pad)).abs() < 0.01) ?? Bool.False))
+			and (Plan.resolved_off(m) > 0.5 or List.is_empty(ws) or ((List.first(ws)).map_ok(|r| (r.top - (lb.y + Theme.card_pad)).abs() < 0.01) ?? Bool.False))
 	},
 )
 
@@ -718,6 +718,20 @@ expect {
 	!(List.is_empty(lay.cells))
 		and (Heat.key_y(m) - (Heat.grid_bottom(lay.sz, lay.cells) + 16.0)).abs() < 0.01
 		and (Heat.key_left(m) - lay.x0).abs() < 0.01
+}
+
+# the week opens on today's row with the days gone by counted above it,
+# while the list outruns its room; a scroll moves it from there
+expect {
+	m0 = { ..GateKit.empty_model({ w: 632.0, h: 520.0 }), view: 4 }
+	done = { ..Plan.blank_row, past: Bool.True, status: "done", act_name: "Run", act_secs: 1800, act_load: 30 }
+	today = { ..Plan.blank_row, today: Bool.True, status: "open", typ: "endurance", detail: "easy spin" }
+	ahead = { ..Plan.blank_row, status: "open", typ: "rest", detail: "rest day" }
+	m1 = GateKit.with_plan(m0, |t| { ..t, rows: [done, done, done, today, ahead, ahead, ahead, ahead] })
+	m = { ..m1, plan: { ..m1.plan, week_off: Plan.at_today } }
+	opened = (List.first(Plan.whole_rows(m))).map_ok(|r| r.p.today) == Ok(Bool.True) and (Plan.hidden_rows(m)).above == 3
+	scrolled = (List.first(Plan.whole_rows({ ..m, plan: { ..m.plan, week_off: 0.0 } }))).map_ok(|r| r.p.past) == Ok(Bool.True)
+	opened and scrolled
 }
 
 # a week of one row draws a card that hugs it, its total line 16 under the

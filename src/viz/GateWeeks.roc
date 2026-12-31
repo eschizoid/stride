@@ -207,9 +207,9 @@ expect List.all(
 		h = lay.bot - lay.top
 		bs = Zones.bars(e.model, GateKit.measure)
 		ks = List.map(Zones.marks(e.model, GateKit.measure), |m| m.key)
-		ok_h = h <= Zones.plot_max + 0.01 and h <= F32.max(Zones.plot_least, (Weeks.bars_bot(e.model.win.h) - Weeks.bars_top) / 3.0) + 0.01 and h >= 80.0
+		ok_h = h <= Zones.plot_max + 0.01 and h <= F32.max(Zones.plot_least, (Weeks.bars_bot(e.model.win.h) - Weeks.bars_top) / 3.0) + 0.01 and h >= Zones.plot_floor
 		dbg (if (ok_h) "" else e.name, if (ok_h) 0.0 else h, List.len(lay.head))
-		h <= Zones.plot_max + 0.01 and h <= F32.max(Zones.plot_least, (Weeks.bars_bot(e.model.win.h) - Weeks.bars_top) / 3.0) + 0.01 and h >= 80.0
+		h <= Zones.plot_max + 0.01 and h <= F32.max(Zones.plot_least, (Weeks.bars_bot(e.model.win.h) - Weeks.bars_top) / 3.0) + 0.01 and h >= Zones.plot_floor
 			and List.all(bs, |b| if (Zones.split_s(b.w) > 0 or Zones.unknown_week(b.w)) ((b.box.h - h).abs() < 0.01) else (b.box.h - 3.0).abs() < 0.01)
 			and List.any(bs, |b| b.w.wk == "2026-09-21" and Zones.split_s(b.w) == 0)
 			and List.count_if(ks, |k| k == "the 80/20 line") == 1
@@ -332,7 +332,7 @@ expect List.all(
 expect List.all(
 	List.keep_if(GateWeeks.weeks_models(7), |e| !(List.is_empty(e.model.weeks.ramp))),
 	|e| {
-		line = Ramp.line_box(e.model.win, Ramp.scale_of(e.model.weeks.ramp))
+		line = Ramp.line_box(Ramp.plot(e.model), Ramp.scale_of(Weeks.ramp_shown(e.model)))
 		ly = line.y + 1.0
 		ks = List.map(Ramp.marks(e.model, GateKit.measure), |m| m.key)
 		in_gutter = |p| p.box.x >= (Ramp.card_room(e.model.win)).x and p.box.x + p.box.w <= Weeks.load_left - 2.0 and List.all(Ramp.drawn_bars(e.model), |b| !(Labels.intersects(p.box, b.box)))
@@ -387,9 +387,9 @@ expect {
 	# the plot's gutter reads the line's name, its 0 and the scale's ticks
 	# alone, the far end among them
 	ends_read = |e, far| {
-		texts = List.map(List.keep_if(Ramp.scene(e.model, GateKit.measure), |p| p.box.x + p.box.w <= Weeks.load_left and p.box.y >= Ramp.plot_top - 12.0), |p| p.item.text)
-		ticks = List.map(Ramp.ticks(e.model.win, Ramp.scale_of(e.model.weeks.ramp)), |t| t.label)
-		(List.contains(texts, far(Ramp.scale_of(e.model.weeks.ramp))) or Theme.narrow(e.model.win.w)) and List.contains(texts, "0") and List.contains(texts, Ramp.line_label)
+		texts = List.map(List.keep_if(Ramp.scene(e.model, GateKit.measure), |p| p.box.x + p.box.w <= Weeks.load_left and p.box.y >= (Ramp.plot(e.model)).top - 12.0), |p| p.item.text)
+		ticks = List.map(Ramp.ticks(Ramp.plot(e.model), Ramp.scale_of(Weeks.ramp_shown(e.model))), |t| t.label)
+		(List.contains(texts, far(Ramp.scale_of(Weeks.ramp_shown(e.model)))) or Theme.narrow(e.model.win.w)) and List.contains(texts, "0") and List.contains(texts, Ramp.line_label)
 			and List.all(texts, |t| t == "0" or t == Ramp.line_label or t == Ramp.week_row or t == Ramp.load_row or List.contains(ticks, t))
 	}
 	List.len(pick("at its edges")) > 0
@@ -399,18 +399,18 @@ expect {
 				ks = List.map(Ramp.marks(e.model, GateKit.measure), |m| m.key)
 				placed = Ramp.scene(e.model, GateKit.measure)
 				bs = Ramp.bars(e.model)
-				ly = Ramp.line_y(e.model.win.h, Ramp.scale_of(e.model.weeks.ramp))
+				ly = Ramp.line_y(Ramp.plot(e.model), Ramp.scale_of(Weeks.ramp_shown(e.model)))
 				pre = List.take_first(bs, 2)
 				List.all(pre, |b| !(b.drawn) and !(List.contains(ks, "the ${b.w.wk} bar")) and !(List.contains(ks, "the ${b.w.wk} change")))
 					and List.all(pre, |b| List.count_if(placed, |p| (p.box.x + p.box.w / 2.0 - b.cx).abs() < 0.5) == (if (List.contains(Ramp.named_cxs(e.model, GateKit.measure), b.cx)) 1 else 0))
-					and List.any(bs, |b| b.w.wk == "2026-09-07" and b.drawn and (ly - b.box.y - Ramp.unit(e.model.win.h, Ramp.scale_of(e.model.weeks.ramp)) * 11.3).abs() < 0.01)
+					and List.any(bs, |b| b.w.wk == "2026-09-07" and b.drawn and (ly - b.box.y - Ramp.unit(Ramp.plot(e.model), Ramp.scale_of(Weeks.ramp_shown(e.model))) * 11.3).abs() < 0.01)
 					and List.all(List.take_last(bs, 1), |b| b.drawn and b.running and Ramp.down(b) and ((b.box.y - ly).abs() < 0.01 or (b.box.y + 1.5 - ly).abs() < 0.01))
 			},
 		)
 		and List.len(pick("gains alone")) > 0
-		and List.all(pick("gains alone"), |e| (Ramp.line_y(e.model.win.h, Ramp.scale_of(e.model.weeks.ramp)) - (Weeks.bars_bot(e.model.win.h) - Ramp.chip_room)).abs() < 0.01 and ends_read(e, |s| "+${I64.to_str(s.hi)} fitness"))
+		and List.all(pick("gains alone"), |e| (Ramp.line_y(Ramp.plot(e.model), Ramp.scale_of(Weeks.ramp_shown(e.model))) - (Weeks.bars_bot(e.model.win.h) - Ramp.chip_room)).abs() < 0.01 and ends_read(e, |s| "+${I64.to_str(s.hi)} fitness"))
 		and List.len(pick("losses alone")) > 0
-		and List.all(pick("losses alone"), |e| (Ramp.line_y(e.model.win.h, Ramp.scale_of(e.model.weeks.ramp)) - (Ramp.plot_top + Ramp.chip_room)).abs() < 0.01 and ends_read(e, |s| I64.to_str(s.lo)))
+		and List.all(pick("losses alone"), |e| (Ramp.line_y(Ramp.plot(e.model), Ramp.scale_of(Weeks.ramp_shown(e.model))) - ((Ramp.plot(e.model)).top + Ramp.chip_room)).abs() < 0.01 and ends_read(e, |s| I64.to_str(s.lo)))
 }
 
 # twelve weeks whose sessions carry an average heart rate and no
@@ -456,9 +456,22 @@ expect {
 	chips = List.map(Ramp.chipped(m, GateKit.measure), |b| b.cx)
 	drawn = List.map(List.keep_if(Ramp.drawn_bars(m), |b| List.contains(named, b.cx)), |b| b.cx)
 	last_two = List.map(List.take_last(Ramp.bars(m), 2), |b| b.cx)
-	dbg ("450", named, last_two, List.map(List.take_last(Ramp.bars(m), 3), |b| (b.cx, Weeks.load_text(b.w), Weeks.week_label(b.w.wk), b.drawn, (Ramp.chip_box(b, GateKit.measure)).w, (Ramp.chip_box(b, GateKit.measure)).x)), List.len(Ramp.real_weeks), List.len(Ramp.readings(m)), chips == drawn)
 	List.len(named) < List.len(Ramp.real_weeks) and chips == drawn and List.len(Ramp.readings(m)) == 2
 		and List.all(last_two, |cx| List.contains(named, cx))
+}
+
+# where twelve weeks cannot each keep a date, the chart shows the last six,
+# every one with its date, value and load, and says so; a wide window keeps
+# all twelve and says nothing
+expect {
+	narrow = { ..GateKit.empty_model({ w: 632.0, h: 600.0 }), view: 7 }
+	m = { ..narrow, weeks: { ..narrow.weeks, ramp: Ramp.real_weeks } }
+	wide = { ..m, win: { w: 1280.0, h: 800.0 } }
+	said = |x| List.any(Ramp.owned(x, GateKit.measure), |o| Str.contains(o.key, Weeks.few_caption))
+	List.len(Weeks.ramp_shown(m)) == Weeks.few_weeks
+		and List.len(Ramp.named_cxs(m, GateKit.measure)) == Weeks.few_weeks
+		and said(m)
+		and List.len(Weeks.ramp_shown(wide)) == List.len(Ramp.real_weeks) and !(said(wide))
 }
 
 # The note row in the coach's words: what split the weeks, then what gold
@@ -516,4 +529,17 @@ expect {
 	List.all(Zones.headlines(m), |h| Str.contains(h, "Tell the coach one recent rowing race or best time"))
 		and (Zones.empty_face(empty)).face == Prose
 		and (Zones.empty_face(m0)).face == Data
+}
+
+# the load plot's top stands one row gap under the key with no note, and
+# under the note's last line with one, so the top gridline sits a row gap
+# and a chip's room under the last line over it
+expect {
+	m0 = { ..GateKit.empty_model({ w: 1280.0, h: 800.0 }), view: 7 }
+	bare = { ..m0, weeks: { ..m0.weeks, ramp: Ramp.real_weeks } }
+	top = |m| (Ramp.plot(m)).top
+	lines = |m| List.len(Ramp.note_lines(m, GateKit.measure))
+	(Ramp.note_joined(bare) != "" or (top(bare) - (Weeks.key_y + Ramp.key_h + Theme.row_gap)).abs() < 0.01)
+		and (lines(bare) == 0 or top(bare) >= Weeks.note_y + U64.to_f32(lines(bare) - 1) * Ramp.note_pitch + 10.0 + Theme.row_gap - 0.01)
+		and List.all(GateWeeks.weeks_models(7), |e| lines(e.model) == 0 or top(e.model) >= Weeks.note_y + U64.to_f32(lines(e.model) - 1) * Ramp.note_pitch + 10.0 + Theme.row_gap - 0.01)
 }

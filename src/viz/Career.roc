@@ -1023,12 +1023,13 @@ Career :: [].{
 	xf : Geom, U64 -> F32
 	xf = |g, i| g.plot_l + (U64.to_f32(i) + 0.5 + g.lead) / g.shown * g.plot_w
 
-	# a fitness that rounds to a whole point or more: a sport whose every
-	# month reads 0 has sessions and no scored load (lifts unrated, runs
-	# with no heart rate), and its fitness panel says so rather than draw a
-	# line along the floor
+	# a fitness above zero, in tenths of a point, as the form board reads
+	# the same load: a sport whose every month reads 0 has sessions and no
+	# scored load (lifts unrated, runs with no heart rate), and its fitness
+	# panel says so rather than draw a line along the floor; a small
+	# fitness, such as 0.3 from a few rows scored by heart rate, draws
 	scored_fit : I64 -> Bool
-	scored_fit = |fit| fit >= 5
+	scored_fit = |fit| fit > 0
 
 	# what an unscored fitness panel says, by what would score the sport
 	unscored_text : Str -> Str
@@ -2707,10 +2708,10 @@ expect {
 }
 
 # a sport whose sessions carry no scored load states no fitness, never a
-# 0: a fitness under one rounds to none, and the panel says what would
-# score it; a sport whose fitness rounds above 0 has one
+# 0, and the panel says what would score it; any fitness above zero, a
+# few rows scored by heart rate included, is one
 expect {
-	!(Career.scored_fit(3)) and !(Career.scored_fit(0)) and Career.scored_fit(5)
+	Career.scored_fit(3) and !(Career.scored_fit(0)) and Career.scored_fit(5)
 		and Str.contains(Career.unscored_text("WeightTraining"), "rate lifting sessions") and Str.contains(Career.unscored_text("Run"), "heart rate strap")
 }
 
