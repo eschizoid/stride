@@ -914,11 +914,12 @@ Words of one kind widen the search (`pull push`, `dumbbell band`), words of diff
 (`pull with dumbbells`). When movements are asked, the exercises that are only those movements come before the ones that
 combine one with another. No match is a payload fact, not an error: `none_reason_code` is `no_match` when words were
 read but nothing matches them together, and `nothing_read` when no word was read. A logged lift counts as the exercise
-when stride's table of names maps it there or its name is the exercise's own in any spelling, and `logged_as` names the
-spellings that differ. A logged name that fits several exercises ("Dumbbell Row", "Squat") is never counted as one of
-them: each exercise whose name holds all its words names it in `maybe_logged_as`, and the screen says so under the
-table. A logged name no exercise's name holds is named once in `not_in_library`, whatever the ask. The screen lists the
-first 40 matches; the JSON lists every one.
+when stride's table of names maps it there, when its name is the exercise's own in any spelling or word order, or when
+it says no weight and one exercise alone is that name with a barbell, a dumbbell or a kettlebell added, and `logged_as`
+names the spellings that differ. A logged name that fits several exercises ("Dumbbell Row", "Squat") is never counted as
+one of them: each exercise whose name holds all its words names it in `maybe_logged_as`, and the screen says so under
+the table. A logged name no exercise's name holds is named once in `not_in_library`, whatever the ask. The screen lists
+the first 40 matches; the JSON lists every one.
 
 The coach's `suggest` turns what the athlete says into these words and picks a few with a reason each
 (`skills/stride/references/suggest.md`); the athlete asks it in plain words, or names the skill:

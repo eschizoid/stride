@@ -56,7 +56,8 @@ DemoCatalog :: [].{
 
 	# The exercise a logged lift is surely the same as, by the rule the
 	# engine reads a logged lift with (core ExerciseWords.catalogue_id):
-	# stride's table of names, else the exercise whose own name it is.
+	# stride's table of names, the exercise whose own name it is, or the one
+	# exercise its words fit.
 	for_lift : List(Entry), Str -> Try(Entry, [NoSureMatch, NotInCatalogue])
 	for_lift = |entries, lift| {
 		id = ExerciseWords.catalogue_id(lift) ? |_| NoSureMatch
