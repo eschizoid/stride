@@ -1366,7 +1366,7 @@ Health :: [].{
 	zone_sentence : ZoneCheck -> Str
 	zone_sentence = |z|
 		match z.finding {
-			"no_zones" => "heart-rate zones are not set"
+			"no_zones" => Config.zones_unset_words
 			"measured" => if (z.recorded_known) "your zones come from a marked 30-minute test, a measured threshold; your highest recorded is ${z.recorded_max.to_str()} bpm" else "your zones come from a marked 30-minute test, a measured threshold"
 			"too_few_sessions" => "fewer than two sessions recorded a maximum heart rate in the last year"
 			"recorded_above_max" => "your heart rate has reached ${z.recorded_max.to_str()} bpm, above the ${z.implied_max.to_str()} bpm maximum your zones were built from"
@@ -1381,7 +1381,7 @@ Health :: [].{
 	zone_next : ZoneCheck, Bool -> Str
 	zone_next = |z, by_setup|
 		match z.finding {
-			"no_zones" => if (by_setup) "`stride setup` proposes them from your activities' heart rates" else Config.zones_remedy_export
+			"no_zones" => if (by_setup) Config.zones_setup_step else Config.zones_remedy_export
 			"recorded_above_max" => "a 30-minute all-out effort marked with `stride mark <id> tt30 --apply-zones` sets zones from your own threshold"
 			_ => ""
 		}
@@ -1800,7 +1800,7 @@ Health :: [].{
 				"zone4_never_reached" => "sound"
 				_ => "sound"
 			}
-		head = if (z.known) "${basis_text(z.basis, z.age)}; zone 4 starts at ${z.z4_start.to_str()} bpm" else if (Str.is_empty(zone_next(z, by_setup))) "your heart-rate zones are not set" else "your heart-rate zones are not set - ${zone_next(z, by_setup)}"
+		head = if (z.known) "${basis_text(z.basis, z.age)}; zone 4 starts at ${z.z4_start.to_str()} bpm" else if (Str.is_empty(zone_next(z, by_setup))) Config.zones_unset_words else "${Config.zones_unset_words} - ${zone_next(z, by_setup)}"
 		main = { label: "zone check", value: if (z.recorded_known) "${z.recorded_max.to_str()} bpm" else "-", evidence: zone_sentence(z), next: zone_next(z, by_setup), reason_code: if (z.finding == "recorded_above_max" or z.finding == "no_zones") z.finding else "" }
 		tanaka = tanaka_line(z)
 		extra = if (Str.is_empty(tanaka)) [] else [item("age formula", "${z.tanaka_max.to_str()} bpm", tanaka, "")]
@@ -2555,7 +2555,7 @@ expect {
 expect {
 	z = { known: Bool.False, basis: "", z4_start: 0, implied_max: 0, recorded_max: 0, recorded_known: Bool.False, sessions_in_z4: 0, age: 0, age_known: Bool.False, tanaka_max: 0, finding: "no_zones" }
 	Health.zone_next(z, Bool.False) == "give one heart rate and all four bounds follow: `stride setup max_hr=<bpm>` (your maximum heart rate) or `stride setup threshold_hr=<bpm>` (your average over an all-out 30 to 60 minute effort)"
-		and Health.zone_next(z, Bool.True) == "`stride setup` proposes them from your activities' heart rates"
+		and Health.zone_next(z, Bool.True) == "run `stride setup`, which proposes them from your activities' heart rates"
 }
 
 expect {
@@ -2968,7 +2968,7 @@ expect {
 expect {
 	z = { known: Bool.False, basis: "", z4_start: 0, implied_max: 0, recorded_max: 0, recorded_known: Bool.False, sessions_in_z4: 0, age: 0, age_known: Bool.False, tanaka_max: 0, finding: "no_zones" }
 	s = (Health.zones_area(z, Bool.True)).summary
-	s == "your heart-rate zones are not set - `stride setup` proposes them from your activities' heart rates"
+	s == "your heart-rate zones are not set - run `stride setup`, which proposes them from your activities' heart rates"
 		and Say.step(Bool.True, s) == "your heart-rate zones are not set - ask the coach, who proposes them from your activities' heart rates"
 		and Say.step(Bool.False, s) == "your heart-rate zones are not set - in a terminal: stride setup proposes them from your activities' heart rates"
 		and Str.starts_with((Health.zones_area(z, Bool.False)).summary, "your heart-rate zones are not set - give one heart rate and all four bounds follow")

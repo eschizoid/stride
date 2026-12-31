@@ -518,7 +518,7 @@ ReportHealth :: [].{
 		awaiting : { count : U64, known : Bool, problem : Str }
 		awaiting =
 			match Analyze.load_zone_config!(path) {
-				Err(MissingConfig) => { count: 0, known: False, problem: if (by_setup) "your heart-rate zones are not set — run `stride setup`, which proposes them from your activities' heart rates" else "your heart-rate zones are not set — ${Config.zones_remedy_export}" }
+				Err(MissingConfig) => { count: 0, known: False, problem: Output.zones_unset_for(by_setup) }
 				Err(UnreadableConfig(key, raw)) => { count: 0, known: False, problem: Output.unreadable_config_msg(key, raw) }
 				Err(SqliteErr(code, msg)) => { count: 0, known: False, problem: "the database refused the zone-config read (${Str.inspect(code)}): ${msg}" }
 				Err(_) => { count: 0, known: False, problem: "the zone config could not be read" }
