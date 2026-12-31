@@ -2141,7 +2141,7 @@ Career :: [].{
 				lb = level_box(win_w)
 				sb = streak_box(win_w)
 				List.concat(
-					[fix(Scene.data("level ${I64.to_str(lvl)}", 13.0, Theme.gold_c), lb.x + 10.0, 68.0, Left, lb), fix(Scene.data("- ${Db.num_unit(Hud.total_hours(model.career_sports), "h")} trained", 11.0, ink_muted), lb.x + 66.0, 70.0, Left, lb)],
+					[fix(Scene.data("level ${I64.to_str(lvl)}", 13.0, Theme.gold_c), lb.x + 10.0, 68.0, Left, lb), fix(Scene.data("- ${Hud.trained_text(model.career_sports)}", 11.0, ink_muted), lb.x + 66.0, 70.0, Left, lb)],
 					if (shown.streak) [fix(Scene.data(streak_text(Hud.streak_weeks(model.heat)), 11.0, Theme.ember_c), streak_text_x(win_w), 70.0, Left, sb)] else [],
 				)
 			} else {

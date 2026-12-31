@@ -1,5 +1,6 @@
 import rr.Color
 import rr.Draw
+import CareerTiles
 import Db
 import Labels
 import Scene
@@ -41,13 +42,20 @@ Hud :: [].{
 	}
 
 	# what a level measures, in the words the rail's sheet and the career
-	# chip both write beside it
-	trained_text : I64 -> Str
-	trained_text = |hours| "${Db.num_unit(hours, "h")} trained"
+	# chip both write beside it, the time said as the career cards say theirs
+	trained_text : List(Db.CareerSport) -> Str
+	trained_text = |sports| {
+		t = tenths(sports)
+		"${CareerTiles.time_text(t, t)} trained"
+	}
+
+	# the hours of every sport in tenths, and the whole ones done, which the
+	# level counts
+	tenths : List(Db.CareerSport) -> I64
+	tenths = |sports| List.fold(sports, 0.I64, |a, s| a + s.hours10)
 
 	total_hours : List(Db.CareerSport) -> I64
-	total_hours = |sports|
-		List.fold(sports, 0.I64, |a, s| a + s.hours10) // 10
+	total_hours = |sports| tenths(sports) // 10
 
 	# consecutive Mon-Sun weeks with any load, counted back from the newest
 	# heat day. daily_load carries decay days, so heat has a row per calendar
@@ -134,7 +142,7 @@ Hud :: [].{
 		{
 			box,
 			lines: [
-				line("level ${I64.to_str(lvl)} - ${trained_text(hours)}", 14.0, Theme.gold_c, bot - 72.0),
+				line("level ${I64.to_str(lvl)} - ${trained_text(model.career_sports)}", 14.0, Theme.gold_c, bot - 72.0),
 				line("${Db.num_unit(hours_to_next(hours), "h")} to level ${I64.to_str(lvl + 1)}", 11.0, Theme.ink_muted, bot - 52.0),
 				line("${I64.to_str(streak_weeks(model.heat))} week streak", 11.0, Theme.ink_muted, bot - 36.0),
 			],
@@ -179,3 +187,10 @@ expect (Hud.form_band(-35.0)).label == "very high fatigue" and (Hud.form_band(0.
 # a stored -10.04 prints -10.0, and the chip names the balanced band of the
 # value it prints
 expect (Hud.form_band(-10.04)).label == "balanced" and (Hud.form_band(-10.06)).label == "training-block fatigue"
+
+# the time trained is rounded as the career cards round it, never down, and
+# the level counts whole hours
+expect {
+	of = |h| [{ sport: "Ride", sessions: 1, hours10: h, dist_m: 0.0 }]
+	Hud.trained_text(of(17)) == "1.7 h trained" and Hud.trained_text(of(5657)) == "566 h trained" and Hud.total_hours(of(5657)) == 565
+}
