@@ -235,6 +235,14 @@ Career :: [].{
 	other_prefix : Str
 	other_prefix = "other:"
 
+	# one `other` segment holding these, named by every sport it holds, a
+	# folded segment's own sports included, so its key item can list them
+	other_of : List({ sport : Str, sessions : I64 }) -> { sport : Str, sessions : I64 }
+	other_of = |segs| {
+		held = List.join(List.map(segs, |s| if (Str.starts_with(s.sport, other_prefix)) Str.split_on(Str.drop_prefix(s.sport, other_prefix), ",") else if (s.sport == "other") [] else [s.sport]))
+		{ sport: "${other_prefix}${Str.join_with(held, ",")}", sessions: List.fold(segs, 0.I64, |a, s| a + s.sessions) }
+	}
+
 	# a segment's name in its key item: its sport's word, or for the folded
 	# colourless sports "other" and the sports it holds
 	segment_name : Str -> Str
@@ -261,7 +269,7 @@ Career :: [].{
 		if List.len(smalls) < 2 {
 			List.concat(kept, smalls)
 		} else {
-			List.append(kept, { sport: "other", sessions: List.fold(smalls, 0.I64, |a, f| a + f.sessions) })
+			List.append(kept, other_of(smalls))
 		}
 	}
 
@@ -441,24 +449,31 @@ Career :: [].{
 
 	# the first k segments and one `other` holding the rest
 	fold_after : List({ sport : Str, sessions : I64 }), U64 -> List({ sport : Str, sessions : I64 })
-	fold_after = |segs, k| List.append(List.take_first(segs, k), { sport: "other", sessions: List.fold(List.drop_first(segs, k), 0.I64, |a, s| a + s.sessions) })
+	fold_after = |segs, k| List.append(List.take_first(segs, k), other_of(List.drop_first(segs, k)))
 
 	# The segments the strip and its legend show on a window win_w wide:
-	# every one, or in a compact legend that would run past
-	# compact_rows_most rows the most leading ones that fit beside one
-	# `other` holding the rest.
+	# every one, or in a compact legend that would run past `most` rows
+	# (compact_rows_most, or one row where the panels need the room, steps)
+	# the most leading ones that fit beside one `other` holding the rest
+	# and naming them (other_of).
 	shown_of : List({ sport : Str, sessions : I64 }), F32, Bool -> List({ sport : Str, sessions : I64 })
-	shown_of = |segs, win_w, tight|
-		if !tight or compact_rows(segs, win_w) <= compact_rows_most {
+	shown_of = |segs, win_w, tight| shown_most(segs, win_w, tight, compact_rows_most)
+
+	shown_most : List({ sport : Str, sessions : I64 }), F32, Bool, U64 -> List({ sport : Str, sessions : I64 })
+	shown_most = |segs, win_w, tight, most|
+		if !tight or compact_rows(segs, win_w) <= most {
 			segs
 		} else {
 			ks = List.map_with_index(List.repeat({}, List.len(segs)), |_u, i| i)
-			best = List.fold(ks, 0, |a, k| if (compact_rows(fold_after(segs, k), win_w) <= compact_rows_most) k else a)
+			best = List.fold(ks, 0, |a, k| if (compact_rows(fold_after(segs, k), win_w) <= most) k else a)
 			fold_after(segs, best)
 		}
 
 	shown_segments : Ui.Model -> List({ sport : Str, sessions : I64 })
-	shown_segments = |model| shown_of(strip_segments(fold_families(model.career_sports)), model.win.w, compact(model))
+	shown_segments = |model| shown_at(model, (steps(model)).most)
+
+	shown_at : Ui.Model, U64 -> List({ sport : Str, sessions : I64 })
+	shown_at = |model, most| shown_most(strip_segments(fold_families(model.career_sports)), model.win.w, compact(model), most)
 
 	legend_entries : Ui.Model -> List(Entry)
 	legend_entries = |model| entries_of(shown_segments(model))
@@ -468,7 +483,10 @@ Career :: [].{
 
 	# the rows the legend takes, one at the least
 	legend_rows : Ui.Model -> U64
-	legend_rows = |model| U64.max(1, if (compact(model)) compact_rows(shown_segments(model), model.win.w) else (legend_grid(model)).rows)
+	legend_rows = |model| legend_rows_at(model, (steps(model)).most)
+
+	legend_rows_at : Ui.Model, U64 -> U64
+	legend_rows_at = |model, most| U64.max(1, if (compact(model)) compact_rows(shown_at(model, most), model.win.w) else (grid_of(entries_of(shown_at(model, most)), legend_x1(model.win.w) - legend_x0, legend_cols_most(model.win.w))).rows)
 
 	# the pitch of the legend's rows
 	pitch_of : Ui.Model -> F32
@@ -853,7 +871,10 @@ Career :: [].{
 	comp_h_of = |rows, pitch| 2.0 * Theme.card_pad + strip_h + legend_drop + pitch * U64.to_f32(U64.max(rows, 1) - 1) + legend_size
 
 	comp_h : Ui.Model -> F32
-	comp_h = |model| if (strip_shown(model)) comp_h_of(legend_rows(model), pitch_of(model)) else 0.0
+	comp_h = |model| comp_h_at(model, (steps(model)).most)
+
+	comp_h_at : Ui.Model, U64 -> F32
+	comp_h_at = |model, most| if (strip_shown(model)) comp_h_of(legend_rows_at(model, most), pitch_of(model)) else 0.0
 
 	# The sport strip shows a mix: with one sport it would say only that
 	# sport is all of it, so it goes and the chart's card takes its room.
@@ -922,10 +943,22 @@ Career :: [].{
 	# bars share the rest, fitness the larger part. The hours bars keep
 	# hours_least until the fitness panel would go under fit_least, and
 	# give up their room first.
-	panels_of : F32, F32, F32, Bool, U64, Bool -> { t1 : F32, p1t : F32, p1b : F32, t2 : F32, p2t : F32, p2b : F32, t3 : F32, p3t : F32, p3b : F32 }
-	panels_of = |win_w, win_h, foot, ready, lines, none| {
-		title = 18.0
-		gap = 14.0
+	panels_of : F32, F32, F32, Bool, U64, Bool -> Rows
+	panels_of = |win_w, win_h, foot, ready, lines, none| panels_with(win_w, win_h, foot, ready, lines, none, wide_spacing)
+
+	Rows : { t1 : F32, p1t : F32, p1b : F32, t2 : F32, p2t : F32, p2b : F32, t3 : F32, p3t : F32, p3b : F32 }
+
+	# the room between panels and each panel's title row: the window's look,
+	# and the tighter spacing a short window steps down to (Spacing in geom)
+	Spacing : { gap : F32, title : F32 }
+
+	wide_spacing : Spacing
+	wide_spacing = { gap: 14.0, title: 18.0 }
+
+	panels_with : F32, F32, F32, Bool, U64, Bool, Spacing -> Rows
+	panels_with = |win_w, win_h, foot, ready, lines, none, sp| {
+		title = sp.title
+		gap = sp.gap
 		top = chart_top(win_w) + Theme.card_pad
 		bot = win_h - Theme.card_floor - foot - Theme.card_gap - Theme.card_pad - years_h
 		avail = (bot - top - 3.0 * title - 2.0 * gap).max(60.0)
@@ -945,6 +978,32 @@ Career :: [].{
 		t3 = p2b + gap
 		p3t = t3 + title
 		{ t1, p1t, p1b, t2, p2t, p2b, t3, p3t, p3b: p3t + p3 }
+	}
+
+	# What a short window gives up, in order, while a panel would stand
+	# under its floor (fit_least, th_least for a threshold line,
+	# hours_least): the sport strip's legend folds to one row, then the gaps
+	# between the panels tighten, then their title rows. A window with room
+	# keeps the legend's rows and the wide spacing.
+	steps : Ui.Model -> { most : U64, sp : Spacing }
+	steps = |model| {
+		cur = spine_at(model.career.spines, model.career.spine_idx)
+		measured = List.len(List.keep_if(cur.rows, |m| m.spine_v > 0))
+		ready = cur.kind != no_trend and measured >= spine_need(cur.kind)
+		line = ready or CareerWork.is_work(cur.kind)
+		lines = List.len(note_lines(model.units, cur, why_of(model, cur.fam), model.win.w - Theme.pad_r - pad - Theme.card_pad))
+		none = no_panel(cur)
+		holds = |st| {
+			r = panels_with(model.win.w, model.win.h, comp_h_at(model, st.most), line, lines, none, st.sp)
+			r.p1b - r.p1t >= fit_least - 0.01 and r.p3b - r.p3t >= hours_least - 0.01 and (!(line) or none or r.p2b - r.p2t >= th_least - 0.01)
+		}
+		tries = [
+			{ most: compact_rows_most, sp: wide_spacing },
+			{ most: 1, sp: wide_spacing },
+			{ most: 1, sp: { gap: 10.0, title: 18.0 } },
+			{ most: 1, sp: { gap: 10.0, title: 16.0 } },
+		]
+		(List.first(List.keep_if(tries, holds))) ?? (List.last(tries) ?? { most: compact_rows_most, sp: wide_spacing })
 	}
 
 	geom : Ui.Model -> Geom
@@ -979,7 +1038,8 @@ Career :: [].{
 		# times page draws its table there, and no panel
 		work = CareerWork.is_work(cur.kind)
 		races = CareerRaces.is_races(cur.kind)
-		rows = panels_of(model.win.w, model.win.h, comp_h(model), ready or work, List.len(note_lines(model.units, cur, why_of(model, cur.fam), model.win.w - Theme.pad_r - pad - Theme.card_pad)), no_panel(cur))
+		st = steps(model)
+		rows = panels_with(model.win.w, model.win.h, comp_h_at(model, st.most), ready or work, List.len(note_lines(model.units, cur, why_of(model, cur.fam), model.win.w - Theme.pad_r - pad - Theme.card_pad)), no_panel(cur), st.sp)
 		pace = pace_axis_of(pace_m, fmin, fmax, th_reach(rows.p2b - rows.p2t))
 		secs = List.map(months, |m| List.fold(model.career.fam_months, 0.I64, |a, fm| if (fm.fam == cur.fam and fm.month == m.month) (fm.secs) else a))
 		smax = List.fold(secs, 0.I64, |a, s| if (s > a) s else a)
@@ -2540,15 +2600,15 @@ expect {
 	seven = List.map(["Ride", "Run", "Rowing", "Swim", "Walk", "WeightTraining", "Crossfit"], |s| { sport: s, sessions: 120 })
 	folded = Career.shown_of(seven, 432.0, Bool.True)
 	List.len(Career.shown_of(five, 432.0, Bool.True)) == 3 and Career.compact_rows(five, 432.0) == 5
-		and List.len(folded) == 3 and (List.last(folded)) == Ok({ sport: "other", sessions: 600 }) and Career.compact_rows(folded, 432.0) == 2
+		and List.len(folded) == 3 and (List.last(folded)).map_ok(|s| s.sessions) == Ok(600) and (List.last(folded)).map_ok(|s| Str.starts_with(s.sport, "other:")) == Ok(Bool.True) and Career.compact_rows(folded, 432.0) == 2
 		and Career.shown_of(seven, 432.0, Bool.False) == seven
 }
 
 # two or more families under the strip's minimum share fold into one `other`
-# segment at the end; the families above it keep their order
+# segment at the end, named by the families it holds; the families above # it keep their order
 expect {
 	got = Career.strip_segments([{ sport: "Ride", sessions: 500 }, { sport: "Rowing", sessions: 213 }, { sport: "WeightTraining", sessions: 70 }, { sport: "Run", sessions: 1 }, { sport: "Swim", sessions: 2 }])
-	got == [{ sport: "Ride", sessions: 500 }, { sport: "Rowing", sessions: 213 }, { sport: "WeightTraining", sessions: 70 }, { sport: "other", sessions: 3 }]
+	got == [{ sport: "Ride", sessions: 500 }, { sport: "Rowing", sessions: 213 }, { sport: "WeightTraining", sessions: 70 }, { sport: "other:Run,Swim", sessions: 3 }] and Career.segment_name("other:Run,Swim") == "other (running, swimming)"
 }
 
 # a lone small family keeps its own name, and nothing folds when every family
