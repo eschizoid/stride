@@ -1192,13 +1192,13 @@ Career :: [].{
 	# back (Chart.roomy_right)
 	month_texts : Geom, Scene.Measure, Labels.Rect -> List(Labels.Label(Scene.Item))
 	month_texts = |g, measure, card| {
-		slot = g.plot_w / g.shown
+		room = slot(g)
 		named = List.map_with_index(
 			g.months,
 			|m, i| {
 				name = Str.from_utf8_lossy(List.take_first(Str.to_utf8(month_name(m.month)), 3))
 				long = "${name} so far"
-				{ x: xf(g, i), label: if (m.partial and measure(long, 11.0, Data) + Theme.label_gap <= slot) long else name }
+				{ x: xf(g, i), label: if (m.partial and measure(long, 11.0, Data) + Theme.label_gap <= room) long else name }
 			},
 		)
 		List.map(Chart.roomy_right(measure, named, 11.0), |t| Scene.fixed(measure, Scene.data(t.label, 11.0, Theme.ink_faint), { x: t.x, y: g.bars_bot + 6.0, align: Center }, card))
