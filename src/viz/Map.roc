@@ -2,6 +2,7 @@ import rr.Camera
 import rr.Color
 import rr.Draw
 import core.Fmt
+import core.Say
 import core.Sports
 import core.Units
 import map.Geo
@@ -422,13 +423,15 @@ Map :: [].{
 
 	# the empty map's note, true to why it is empty (Db.RouteGap): nothing
 	# synced, routes the next sync fetches, answers that would not read, or
-	# sessions that carry no GPS at all
-	no_routes_text : Db.RouteGap -> Str
-	no_routes_text = |gap|
+	# sessions that carry no GPS at all. A sync is the U key either way; a
+	# fetch the key does not make is the coach's beside a coach agent and a
+	# command in a terminal without one (core Say).
+	no_routes_text : Db.RouteGap, Bool -> Str
+	no_routes_text = |gap, agent|
 		match gap {
-			NothingSynced => "nothing synced yet - stride sync fetches a GPS route per outdoor session"
-			Owed => "no GPS routes yet - stride sync fetches one per outdoor session"
-			Unread => "no GPS route would read - stride sync --all asks for them again"
+			NothingSynced => "nothing synced yet - press U to sync, which fetches a GPS route per outdoor session"
+			Owed => "no GPS routes yet - press U to sync, which fetches one per outdoor session"
+			Unread => Say.coach_or(agent, "no GPS route would read - ask the coach to fetch them again", "no GPS route would read - `stride sync --all` asks for them again")
 			NoGps => "no GPS routes yet - indoor sessions carry none; an outdoor session recorded with GPS draws here"
 		}
 
@@ -925,7 +928,7 @@ Map :: [].{
 		} else if loading(model) and List.is_empty(model.map.data.routes) {
 			Ok(Scene.prose(loading_text, 13.0, Theme.ink_muted))
 		} else if List.is_empty(model.map.data.routes) {
-			Ok(Scene.prose(no_routes_text(model.map.data.gap), 13.0, Theme.ink_muted))
+			Ok(Scene.prose(no_routes_text(model.map.data.gap, Chrome.answers(model)), 13.0, Theme.ink_muted))
 		} else if base_note(model) != "" {
 			Ok(Scene.prose(base_note(model), 13.0, Theme.ink_muted))
 		} else {

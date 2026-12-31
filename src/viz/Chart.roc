@@ -749,13 +749,13 @@ Chart :: [].{
 	kind_word : Kind -> Str
 	kind_word = |k|
 		match k {
-			Peak => "peak"
+			Peak => "highest"
 			Now => "now"
 			Best => "best"
 			End => ""
 		}
 
-	# A value's words: "peak 38", "now 32", "best 271 W"; an end value is
+	# A value's words: "highest 38", "now 32", "best 271 W"; an end value is
 	# its number alone.
 	words : Kind, Str -> Str
 	words = |k, v| if (kind_word(k) == "") v else "${kind_word(k)} ${v}"
@@ -775,7 +775,7 @@ Chart :: [].{
 
 	# Values at one point state ONE label and draw one dot: two values at
 	# the same point with the same number read as the first's words and the
-	# second's kind, "peak 13, now"; the dot is the highlight when any of
+	# second's kind, "highest 13, now"; the dot is the highlight when any of
 	# them is a best, else gold when any is a peak. Values at different
 	# points, or at one point with different numbers, keep their own labels.
 	stated : List(Value) -> List(Stated)
@@ -1067,9 +1067,9 @@ expect {
 	one = Chart.stated([{ kind: Peak, at: p, value: "13", role: Fitness }, { kind: Now, at: p, value: "13", role: Fitness }])
 	two = Chart.stated([{ kind: Peak, at: p, value: "38", role: Fitness }, { kind: Now, at: q, value: "32", role: Fitness }])
 	split = Chart.stated([{ kind: End, at: p, value: "12.0", role: Fitness }, { kind: End, at: p, value: "-3.0", role: Form }])
-	List.map(one, |s| s.text) == ["peak 13, now"] and List.map(one, |s| s.dot) == [Theme.gold_c]
+	List.map(one, |s| s.text) == ["highest 13, now"] and List.map(one, |s| s.dot) == [Theme.gold_c]
 		and List.len(Chart.value_dots(one)) == 1
-		and List.map(two, |s| s.text) == ["peak 38", "now 32"] and List.map(two, |s| s.dot) == [Theme.gold_c, Theme.ctl_c]
+		and List.map(two, |s| s.text) == ["highest 38", "now 32"] and List.map(two, |s| s.dot) == [Theme.gold_c, Theme.ctl_c]
 		and List.map(split, |s| s.text) == ["12.0", "-3.0"]
 		and Chart.words(Best, "271 W") == "best 271 W"
 }

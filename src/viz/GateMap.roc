@@ -1,4 +1,5 @@
 import core.Sports
+import core.Say
 import map.Geo
 import map.Mvt
 import map.Tiles
@@ -350,20 +351,27 @@ expect {
 # the map's keys key routes, so a map with none draws neither heat's nor
 # playback's; the empty map's note names why it is empty, a sentence of
 # its own for each gap, and the one an indoor athlete's synced sessions
-# leave never says a sync will fetch a route
+# leave never says a sync will fetch a route. Beside a coach agent no gap's
+# note names a command; without one only a fetch the U key cannot make does
 expect {
 	base = GateMap.with_data({ ..GateKit.athlete_model(GateKit.first_athlete, GateKit.default_size), view: 11 }, GateMap.map_fixture)
 	keys = |m| List.map(Map.owned(m, GateKit.measure), |o| o.key)
-	empty_with = |gap| keys(GateMap.with_data({ ..base, view: 10 }, { ..Db.no_map, gap }))
+	coached = |m| { ..m, coach: { ..m.coach, on: Bool.True, found: Bool.True, agents: { claude: Bool.True, codex: Bool.False, agy: Bool.False } } }
+	empty_with = |gap, agent| {
+		m = GateMap.with_data({ ..base, view: 10 }, { ..Db.no_map, gap })
+		keys(if (agent) coached(m) else m)
+	}
 	gaps = [NothingSynced, Owed, Unread, NoGps]
-	texts = List.map(gaps, Map.no_routes_text)
+	texts = |agent| List.map(gaps, |g| Map.no_routes_text(g, agent))
 	key_words = ["'fewer passes'", "'more passes'", "'slower'", "'faster'"]
 	keyless = |m| List.all(key_words, |w| !(List.contains(keys(m), w)))
 	List.contains(keys(base), "'fewer passes'") and List.contains(keys(base), "'more passes'")
 		and keyless(GateMap.with_data(base, Db.no_map)) and keyless(GateMap.with_data({ ..base, view: 12 }, Db.no_map))
-		and List.all(gaps, |g| List.contains(empty_with(g), "'${Map.no_routes_text(g)}'"))
-		and List.all(texts, |t| List.len(List.keep_if(texts, |u| u == t)) == 1)
-		and !(Str.contains(Map.no_routes_text(NoGps), "fetches"))
+		and List.all([Bool.True, Bool.False], |a| List.all(gaps, |g| List.contains(empty_with(g, a), "'${Map.no_routes_text(g, a)}'")))
+		and List.all([Bool.True, Bool.False], |a| List.all(texts(a), |t| List.len(List.keep_if(texts(a), |u| u == t)) == 1))
+		and List.all(gaps, |g| !(Say.names_command(Map.no_routes_text(g, Bool.True))) and List.all(empty_with(g, Bool.True), |k| !(Say.names_command(k))))
+		and List.all([NothingSynced, Owed, NoGps], |g| !(Say.names_command(Map.no_routes_text(g, Bool.False))))
+		and !(Str.contains(Map.no_routes_text(NoGps, Bool.False), "fetches"))
 }
 
 # a route an ocean from the rest leaves the map opening on the rest: every
@@ -753,5 +761,5 @@ expect List.all(
 expect {
 	base = GateMap.with_data({ ..GateKit.athlete_model(GateKit.first_athlete, GateKit.default_size), view: 10 }, { ..Db.no_map, gap: NoGps })
 	r = Map.rect(base.win)
-	List.any(Map.scene(base, GateKit.measure), |p| p.item.text == Map.no_routes_text(NoGps) and (p.box.x - (r.x + Theme.card_pad)).abs() < 0.5)
+	List.any(Map.scene(base, GateKit.measure), |p| p.item.text == Map.no_routes_text(NoGps, Bool.False) and (p.box.x - (r.x + Theme.card_pad)).abs() < 0.5)
 }
