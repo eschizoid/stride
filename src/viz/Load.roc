@@ -485,6 +485,7 @@ Load :: [].{
 				fam_months: loaded.cfm,
 				races: loaded.rb,
 				spine_idx: 0,
+				laid: Unlaid,
 			},
 			health: StateHealth.initial,
 			career_sports: loaded.cs,

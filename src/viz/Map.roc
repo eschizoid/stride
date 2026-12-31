@@ -1787,11 +1787,12 @@ Map :: [].{
 			}
 		# the title on the switch's row, or on its own row under the switch
 		# where the modes' titles do not fit beside it (title_low), at its
-		# size, never dropped
+		# size; the open list's card hangs under the chip row, over that own
+		# row, so while the list is open its field heads the page there
 		tx = title_at(model)
 		title_fits = !(title_low(model))
 		List.join([
-			if (title_fits) [fix(Scene.prose(title_text(model.view), 15.0, Theme.ink_muted), tx, 70.0, Left, panel)] else [fix(Scene.prose(title_text(model.view), 15.0, Theme.ink_muted), Theme.edge_l, 70.0 + title_row, Left, panel)],
+			if (title_fits) [fix(Scene.prose(title_text(model.view), 15.0, Theme.ink_muted), tx, 70.0, Left, panel)] else if (list_open(model)) [] else [fix(Scene.prose(title_text(model.view), 15.0, Theme.ink_muted), Theme.edge_l, 70.0 + title_row, Left, panel)],
 			Chrome.foot(model, measure, hint_line(model)),
 			corner,
 			match key_chip(model, measure) {
@@ -1828,10 +1829,12 @@ Map :: [].{
 	}
 
 	# the region the list's words are held to: its card where it lies over
-	# the map, which holds every line it writes
+	# the map as it stands with no title row of its own, which holds every
+	# line it writes: the card hangs under the chip row whether or not the
+	# modes' title takes a row of its own
 	list_region : Ui.Model, Labels.Rect -> Labels.Rect
 	list_region = |model, l| {
-		r = rect_of(model)
+		r = rect_at(model.win, Bool.False)
 		x0 = F32.max(r.x, l.x)
 		y0 = F32.max(r.y, l.y)
 		{ x: x0, y: y0, w: F32.min(r.x + r.w, l.x + l.w) - x0, h: F32.min(r.y + r.h, l.y + l.h) - y0 }

@@ -692,8 +692,6 @@ Plan :: [].{
 			Unlinked => "nothing planned"
 		}
 
-	# the quest label: how many of the week's planned sessions are done, so
-	# sessions done without a plan are never read as missing from it
 	# The week's planned sessions as the engine's adherence counts them
 	# (`stride plan`): every planned day of this Monday-started week, a rest
 	# day that passed without load (Rested) taken out of what is owed, and
@@ -710,6 +708,8 @@ Plan :: [].{
 		{ done: n(|p| kind_of(p) == Done), total: planned - n(|p| kind_of(p) == Rested), planned }
 	}
 
+	# the quest label: how many of the week's planned sessions are done, so
+	# sessions done without a plan are never read as missing from it
 	quest_label : I64, I64 -> Str
 	quest_label = |done, total| if (total <= 0) "" else if (done >= total) "week complete" else "${I64.to_str(done)} of ${I64.to_str(total)} planned done"
 

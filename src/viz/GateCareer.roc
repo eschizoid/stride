@@ -1209,12 +1209,15 @@ expect {
 }
 
 # a seeded start's label stands whole or not at all, at every size, the
-# sizes beside the coach panel included: never cut short
+# sizes beside the coach panel included: never cut short; and its form
+# with no subject stands only after the fitness title, on its row
 expect {
 	seeded = List.keep_if(GateCareer.career_models, |f| Str.contains(f.name, "career seeded"))
 	labels = |f| List.keep_if(Career.owned(f.model, GateKit.measure), |o| Str.contains(o.key, "first four weeks"))
+	after_title = |f, o| List.any(Career.owned(f.model, GateKit.measure), |t| Str.starts_with(t.key, "'fitness") and (t.box.y - o.box.y).abs() < 6.0 and t.box.x + t.box.w <= o.box.x)
 	!(List.is_empty(seeded))
 		and List.all(seeded, |f| List.all(labels(f), |o| List.any(Career.seed_forms(Career.seed_text(f.model, Career.spine_at(f.model.career.spines, f.model.career.spine_idx))), |t| o.key == "'${t}'")))
+		and List.all(seeded, |f| List.all(labels(f), |o| o.key != "'${Career.seed_bare}'" or after_title(f, o)))
 		and List.any(seeded, |f| !(List.is_empty(labels(f))))
 		and List.any(seeded, |f| f.model.win.w < 600.0 and List.any(labels(f), |o| Str.contains(o.key, "your first four weeks")))
 }
