@@ -1008,3 +1008,13 @@ expect {
 		and Str.contains(said(without), "press / to look through every exercise") and Str.contains(said(without), "stride exercises pull") and !(Str.contains(said(without), "stride suggest"))
 		and Str.contains(said(nothing), "left out: everything for your legs") and !(Str.contains(said(nothing), "not logged yet"))
 }
+
+# A pick never logged whose movement the window's library lacks says so on
+# the stage and charts nothing: it has no sets, so no words about its sets
+# stand there either.
+expect {
+	f = (List.find_first(GateLifts.picks_models, |x| Str.ends_with(x.name, " picks with no movement in the library at ${GateKit.size_name(GateKit.default_size)}"))) ?? { name: "", model: GateKit.empty_model(GateKit.default_size) }
+	texts = List.map(Strength.scene(f.model, GateKit.measure), |p| p.item.text)
+	said = Str.join_with(texts, " ")
+	Str.contains(said, "this window's library has no 3D movement") and !(List.contains(texts, LiftStage.nothing_text))
+}

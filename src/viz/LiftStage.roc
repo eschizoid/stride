@@ -261,7 +261,7 @@ LiftStage :: [].{
 		title = match (s, plot) {
 			(Ok(x), Ok(_)) => x.title
 			(Ok(_), Err(_)) => ""
-			(Err(_), _) => if (st.lift == "" or shows_body(st.demo)) "" else nothing_text
+			(Err(_), _) => if (st.lift == "" or shows_body(st.demo) or LiftPage.page_lift(model).is_err()) "" else nothing_text
 		}
 		note = match (s, plot) {
 			(Ok(_), Ok(_)) if one => one_day_text
