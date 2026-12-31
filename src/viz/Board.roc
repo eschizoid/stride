@@ -252,7 +252,7 @@ Board :: [].{
 	unloaded_item = { name: "no load yet", line: Bool.False, c: Color.with_alpha(Theme.ink_faint, Theme.a_dim) }
 
 	legend_of : Ui.Model -> List({ name : Str, line : Bool, c : Color.Rgba })
-	legend_of = |model| if (plotted(model) and !(List.is_empty(unloaded_bars(model, geom(model))))) List.append(legend, unloaded_item) else legend
+	legend_of = |model| if (plotted(model) and outlines_any(model)) List.append(legend, unloaded_item) else legend
 
 	# the legend names the lines the board draws, so a board that draws no
 	# plot carries none
@@ -977,6 +977,15 @@ Board :: [].{
 	# (ADR 0009).
 	unloaded_h : F32
 	unloaded_h = 6
+
+	# whether a measured day the range draws is one unloaded_bars outlines;
+	# read from the model alone, since the legend's height, which the
+	# plot's geometry stands under, depends on it
+	outlines_any : Ui.Model -> Bool
+	outlines_any = |model| {
+		take = U64.min(model.range, List.len(model.data))
+		List.any(List.map2(List.take_last(model.data, take), List.take_last(model.days, take), |p, day| p.tss <= 0.0 and List.contains(model.unloaded, day)), |x| x)
+	}
 
 	unloaded_bars : Ui.Model, Geom -> List(Labels.Rect)
 	unloaded_bars = |model, g| {
