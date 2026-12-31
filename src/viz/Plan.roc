@@ -376,7 +376,6 @@ Plan :: [].{
 		w = shown_whole(model)
 		{ ..s.at, top: w.top, bottom: w.bottom }
 	}
-	}
 
 	# the room between the last row and the total line when the card hugs
 	# its rows
