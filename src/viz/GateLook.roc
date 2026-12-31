@@ -53,17 +53,21 @@ GateLook :: [].{
 	# a line that opens with a unit or a slash right under a line, at its
 	# left edge, that ends in a number: the number and its unit parted
 	parted : List(Labels.Placed(Scene.Item)) -> List(Str)
-	parted = |placed|
+	parted = |placed| {
+		# only a line that opens with a unit or a slash can be one; the line
+		# above is sought for those alone
+		opens_unit = |p| {
+			first = (List.first(List.keep_if(Str.split_on(Str.trim(p.item.text), " "), |w| w != ""))) ?? ""
+			List.contains(Wrap.unit_words, first) or Str.starts_with(first, "/")
+		}
+		ends_number = |t| {
+			last = (List.last(List.keep_if(Str.split_on(Str.trim(t), " "), |w| w != ""))) ?? ""
+			tail = (List.last(Str.to_utf8(last))) ?? 0
+			tail >= '0' and tail <= '9'
+		}
 		List.keep_oks(
-			placed,
+			List.keep_if(placed, opens_unit),
 			|p| {
-				first = (List.first(List.keep_if(Str.split_on(Str.trim(p.item.text), " "), |w| w != ""))) ?? ""
-				unit = List.contains(Wrap.unit_words, first) or Str.starts_with(first, "/")
-				ends_number = |t| {
-					last = (List.last(List.keep_if(Str.split_on(Str.trim(t), " "), |w| w != ""))) ?? ""
-					tail = (List.last(Str.to_utf8(last))) ?? 0
-					tail >= '0' and tail <= '9'
-				}
 				# the line right above: the nearest one at its left edge
 				over = List.fold(
 					List.keep_if(placed, |q| (q.box.x - p.box.x).abs() < 0.5 and q.box.y < p.box.y and p.box.y - q.box.y <= 2.5 * p.item.size),
@@ -74,14 +78,13 @@ GateLook :: [].{
 							_ => Ok(q)
 						},
 				)
-				above =
-					match over {
-						Ok(q) => ends_number(q.item.text)
-						Err(_) => Bool.False
-					}
-				if (unit and above) Ok("'${p.item.text}' opens with a unit its number left behind") else Err(Kept)
+				match over {
+					Ok(q) if ends_number(q.item.text) => Ok("'${p.item.text}' opens with a unit its number left behind")
+					_ => Err(Kept)
+				}
 			},
 		)
+	}
 
 	is_card : Labels.Mark -> Bool
 	is_card = |m| Str.ends_with(m.key, " card")

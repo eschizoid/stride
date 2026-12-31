@@ -361,12 +361,15 @@ DbBus :: [].{
 
 	# The coach corner's state: no directive has ever been written, the
 	# newest one described, or a read of the bus that failed. Only the first
-	# draws nothing; a failed read is not an empty table.
-	BusNote : [NoDirective, Note(Str), Unreadable]
+	# draws nothing; a failed read is not an empty table. A directive is what
+	# the coach did, as the words after "the coach", and when: its local
+	# time, and its day where that is not today; either is "" where unknown.
+	NoteText : { what : Str, day : Str, time : Str }
+	BusNote : [NoDirective, Note(NoteText), Unreadable]
 
 	# the newest-row read the corner makes, over any row type: a failed query
 	# is Unreadable, no row is NoDirective, a row is its description
-	bus_note_from : Try(List(r), e), (r -> Str) -> BusNote
+	bus_note_from : Try(List(r), e), (r -> NoteText) -> BusNote
 	bus_note_from = |res, describe|
 		match res {
 			Err(_) => Unreadable
@@ -376,28 +379,43 @@ DbBus :: [].{
 			}
 		}
 
-	# one directive told as the corner tells it: when it was written, the
-	# view and range it asked for, and the day it put the cursor on. View -1
-	# and range -1 are absent fields; a view the window does not draw is
-	# named as ignored.
-	directive_text : { at : Str, view : I64, range : I64, cursor_day : Str } -> Str
+	# a YYYY-MM-DD day as month-day, any other text as it is
+	month_day : Str -> Str
+	month_day = |day| if (Str.count_utf8_bytes(day) == 10) Str.from_utf8_lossy(List.drop_first(Str.to_utf8(day), 5)) else day
+
+	# one directive told as the corner tells it: the view it opened, by the
+	# name its tab carries, the days it showed and the day it put the cursor
+	# on, and when it was written. View -1 and range -1 are absent fields; a
+	# view the window does not draw is named as one it does not draw, and a
+	# directive naming no view steered the window.
+	directive_text : { day : Str, time : Str, view : I64, range : I64, cursor_day : Str } -> NoteText
 	directive_text = |d| {
 		v = d.view
-		vn = if (v == 0) "form" else if (v == 1) "power" else if (v == 2) "trace" else if (v == 3) "table" else if (v == 4) "plan" else if (v == 5) "heat" else if (v == 6) "zones" else if (v == 7) "ramp" else if (v == 8) "career" else if (v == 9) "lifts" else if (v == 10) "map" else if (v == 11) "map heat" else if (v == 12) "map play" else if (v == 14) "health" else if (v >= 0) "view ${I64.to_str(v)} (ignored)" else ""
-		rgp = if (d.range > 0) "${I64.to_str(d.range)}d" else ""
-		joined = Str.join_with(List.keep_if([vn, rgp], |s2| s2 != ""), " / ")
-		parts = if (joined == "") "steer" else joined
-		if (d.cursor_day != "") "${d.at}  ->  ${parts} @ ${d.cursor_day}" else "${d.at}  ->  ${parts}"
+		vn = if (v == 0) "form" else if (v == 1) "power" else if (v == 2) "trace" else if (v == 3) "the plan's log" else if (v == 4) "plan" else if (v == 5) "the plan's year" else if (v == 6) "weeks" else if (v == 7) "weeks' load" else if (v == 8) "career" else if (v == 9) "lifts" else if (v == 10) "map" else if (v == 11) "the map's heat" else if (v == 12) "the map's play" else if (v == 14) "health" else if (v == 15) "settings" else ""
+		range = if (d.range > 0) " over ${I64.to_str(d.range)} days" else ""
+		# the day the coach pointed at, month-day as the line's own day reads
+		cursor = if (d.cursor_day != "") " for ${month_day(d.cursor_day)}" else ""
+		what =
+			if (vn != "") "opened ${vn}${range}${cursor}"
+			else if (v >= 0) "asked for view ${I64.to_str(v)}, which the window does not draw"
+			else "steered the window${range}${cursor}"
+		{ what, day: d.day, time: d.time }
 	}
 
-	# the coach corner: the newest directive (consumed or not), timestamped
-	load_bus_note! : Sqlite.Database => BusNote
-	load_bus_note! = |db| {
+	# the coach corner: the newest directive (consumed or not), with its
+	# time in the athlete's zone (DbKit.today_mod!) and, where it is not the
+	# athlete's today, its day
+	load_bus_note! : Sqlite.Database, Str => BusNote
+	load_bus_note! = |db, today_mod| {
 		ensure_bus!(db)
 		bus_note_from(
-			db.query!("SELECT CAST(strftime('%m-%d %H:%M', created_at, 'localtime') AS TEXT) AS at, CAST(COALESCE(view, -1) AS INTEGER) AS v, CAST(COALESCE(range, -1) AS INTEGER) AS rg, CAST(COALESCE(cursor_day, '') AS TEXT) AS cd FROM viz_directives ORDER BY id DESC LIMIT 1", []),
+			db.query!("SELECT CAST(CASE WHEN date(created_at, '${today_mod}') = date('now', '${today_mod}') THEN '' ELSE COALESCE(strftime('%m-%d', created_at, '${today_mod}'), '') END AS TEXT) AS dy, CAST(COALESCE(strftime('%H:%M', created_at, '${today_mod}'), '') AS TEXT) AS tm, CAST(COALESCE(view, -1) AS INTEGER) AS v, CAST(COALESCE(range, -1) AS INTEGER) AS rg, CAST(COALESCE(cursor_day, '') AS TEXT) AS cd FROM viz_directives ORDER BY id DESC LIMIT 1", []),
 			|r| {
-				at = match r.str("at") {
+				day = match r.str("dy") {
+					Ok(x) => x
+					Err(_) => ""
+				}
+				time = match r.str("tm") {
 					Ok(x) => x
 					Err(_) => ""
 				}
@@ -413,7 +431,7 @@ DbBus :: [].{
 					Ok(x) => x
 					Err(_) => ""
 				}
-				directive_text({ at, view, range, cursor_day })
+				directive_text({ day, time, view, range, cursor_day })
 			},
 		)
 	}
@@ -446,17 +464,17 @@ expect {
 
 # the coach corner's read: a failed query is not an empty table, no row is
 # no directive, and a row is told by its description
-expect DbBus.bus_note_from(Err(Locked), |r| r) == Unreadable
-expect DbBus.bus_note_from(Ok([]), |r| r) == NoDirective
-expect DbBus.bus_note_from(Ok(["newest", "older"]), |r| r) == Note("newest")
+expect DbBus.bus_note_from(Err(Locked), |r| { what: r, day: "", time: "" }) == Unreadable
+expect DbBus.bus_note_from(Ok([]), |r| { what: r, day: "", time: "" }) == NoDirective
+expect DbBus.bus_note_from(Ok(["newest", "older"]), |r| { what: r, day: "", time: "" }) == Note({ what: "newest", day: "", time: "" })
 
-# a directive names its view, range and cursor day; an absent field drops
-# out, a view the window does not draw is named as ignored, and a directive
-# naming nothing is a bare steer
-expect DbBus.directive_text({ at: "11-12 08:14", view: 4, range: 30, cursor_day: "" }) == "11-12 08:14  ->  plan / 30d"
-expect DbBus.directive_text({ at: "11-12 08:14", view: 0, range: -1, cursor_day: "2026-11-10" }) == "11-12 08:14  ->  form @ 2026-11-10"
-expect DbBus.directive_text({ at: "11-12 08:14", view: 42, range: -1, cursor_day: "" }) == "11-12 08:14  ->  view 42 (ignored)"
-expect DbBus.directive_text({ at: "11-12 08:14", view: -1, range: -1, cursor_day: "" }) == "11-12 08:14  ->  steer"
+# a directive names its view by its tab, its days and its cursor day; an
+# absent field drops out, a view the window does not draw is said as such,
+# and a directive naming no view steered the window
+expect DbBus.directive_text({ day: "11-12", time: "08:14", view: 4, range: 30, cursor_day: "" }) == { what: "opened plan over 30 days", day: "11-12", time: "08:14" }
+expect (DbBus.directive_text({ day: "", time: "08:14", view: 0, range: -1, cursor_day: "2026-11-10" })).what == "opened form for 11-10"
+expect (DbBus.directive_text({ day: "", time: "08:14", view: 42, range: -1, cursor_day: "" })).what == "asked for view 42, which the window does not draw"
+expect (DbBus.directive_text({ day: "", time: "", view: -1, range: -1, cursor_day: "" })).what == "steered the window"
 
 # a failed write is said in SQLite's own words when SQLite refused it, in
 # printable ASCII, and in fixed words when the platform refused it first

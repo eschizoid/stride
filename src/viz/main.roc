@@ -19,7 +19,6 @@ app [Model, program] { core: "../core/package.roc", http: "https://github.com/ro
 
 import rr.App
 import rr.Assets
-import rr.Capture
 import rr.Camera
 import rr.Color
 import rr.Draw
@@ -38,7 +37,6 @@ import core.Units
 import Platform
 import net.Client
 import http.Response
-import map.Geo
 import map.Mvt
 import map.Tiles
 import Board
@@ -58,7 +56,6 @@ import Days
 import Weeks
 import Db
 import DbTrace
-import Scroll
 import LiftFacts
 import LiftPage
 import Strength
@@ -66,11 +63,8 @@ import Sync
 import DisplayScale
 import Hud
 import Labels
-import Gate
 import Glyphs
 import Agent
-import Shapes
-import GateLook
 import Scene
 import Segmented
 import Settings
@@ -741,14 +735,15 @@ detail_task! = |acc, units, day|
 # directive that arrived last rather than the one read at launch. `last_id`
 # is the directive the window last applied: a row polled again before its
 # acknowledgement landed carries that id, and is not applied again, so it
-# needs no picker read.
-poll_task! : Load.Access, I64 => Msg
-poll_task! = |acc, last_id|
+# needs no picker read. `today_mod` is the athlete's zone the last load
+# read (StatePlan.day_mod), so a poll runs no zone lookup of its own.
+poll_task! : Load.Access, I64, Str => Msg
+poll_task! = |acc, last_id, today_mod|
 	if (acc.dir == "") DirectiveNone
 	else match Load.open_db!(acc) {
 		Err(_) => DirectiveNone
 		Ok(db) => {
-			note = Db.load_bus_note!(db)
+			note = Db.load_bus_note!(db, today_mod)
 			match Db.poll_directive!(db) {
 				Some(dv) => {
 					# one picker read, only when a session is named - 'none'
@@ -1748,7 +1743,7 @@ update! = |model0, program_input, io| {
 		# the map's camera and open place, ahead of the focus row that names it
 		{ map_drag2, map_cam2, map_moved2, map_place2, map_shown, map_rest, map_glide2, map_swipe2 } = UpdateMap.camera_step({ model, d, ctrl, win, m, layout, view2, tick, wheel, map_step, pane2, pick: map_pick, glides: UpdateMap.glides_on({ still: model.still, directive: directive.has_d, capture: Captures.capture_is_pending(model.pending_capture) }) })
 		map_rests = Map.glide_rests(map_glide2, tick)
-		map_jumped = Map.is_map(view2) and UpdateMap.jump_paints({ landed: landing.landed, glide: map_glide2, tick, painted: model.map.painted, shown: map_shown, r: Map.rect(win) })
+		map_jumped = Map.is_map(view2) and UpdateMap.jump_paints({ landed: landing.landed, glide: map_glide2, tick, painted: model.map.painted, shown: map_shown, r: Map.rect_of({ ..model, win }) })
 		seen9 = if (view2 == 9) UpdateDemo.seen(lifts2.demo) else { exercise: "", mistake: "", form: "", muscle: "", why: "" }
 		focus_now = {
 			view: focus_view_code(view2),
@@ -1877,7 +1872,8 @@ update! = |model0, program_input, io| {
 		_ = if bus_polls {
 			accp = { io, dir: model.stride_dir }
 			lastp = model.last_directive.id
-			Task.spawn!(program_input, || poll_task!(accp, lastp))
+			tmodp = model.plan.day_mod
+			Task.spawn!(program_input, || poll_task!(accp, lastp, tmodp))
 		}
 		# every other directive is marked by this frame, the one that applied it
 		_ = if directive.has_d and directive.id >= 0 and model.stride_dir != "" and !cap_ok {

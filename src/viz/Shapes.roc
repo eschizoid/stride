@@ -36,12 +36,14 @@ import Db
 import GateBoard
 import GateCareer
 import GateCurve
+import GateDays
 import GateEmpty
 import GateKit
 import GateLifts
 import GateLook
 import GateTrace
 import LiftFacts
+import Plan
 import GateWeeks
 import Health
 import Labels
@@ -474,7 +476,7 @@ Shapes :: [].{
 			{ name: "long history", zones: zw, ramp: rw, empty6: "", empty7: "" },
 			{ name: "strapless", zones: List.map(zw, |w| { ..nothing(w), secs: 5400, no_hr_s: 5400 }), ramp: rw, empty6: Zones.no_hr_empty(12 * 5400), empty7: "" },
 			{ name: "strapped every other week", zones: List.map_with_index(zw, |w, i| if (i % 2 == 0) { ..nothing(w), secs: 5400, no_hr_s: 5400 } else { ..w, secs: 2 * Zones.split_s(w), no_hr_s: Zones.split_s(w) }), ramp: rw, empty6: "", empty7: "" },
-			{ name: "unjudged", zones: List.map(zw, |w| { ..nothing(w), secs: 5400, unjudged_s: 5400 }), ramp: rw, empty6: Zones.unjudged_empty(12 * 5400, []), empty7: "" },
+			{ name: "unjudged", zones: List.map(zw, |w| { ..nothing(w), secs: 5400, unjudged_s: 5400 }), ramp: rw, empty6: Zones.unjudged_empty(12 * 5400, [], Bool.False), empty7: "" },
 			{ name: "unjudged every other week", zones: List.map_with_index(zw, |w, i| if (i % 2 == 0) { ..nothing(w), secs: 7200, unjudged_s: 5400, lift_s: 1800 } else { ..w, secs: 2 * Zones.split_s(w), unjudged_s: Zones.split_s(w) }), ramp: rw, empty6: "", empty7: "" },
 		]
 	}
@@ -714,6 +716,7 @@ Shapes :: [].{
 	scene_of : Ui.Model, Scene.Measure -> List(Labels.Placed(Scene.Item))
 	scene_of = |m, face|
 		if (m.view == 14) Health.scene(m, face)
+		else if (m.view == 4) Plan.scene(m, face)
 		else if (m.view == Settings.view) Settings.scene(m, face)
 		else if (m.view == 0) Board.scene(m, face)
 		else if (m.view == 1) Curve.scene(m, face)
@@ -726,6 +729,7 @@ Shapes :: [].{
 	owned_of : Ui.Model, Scene.Measure -> List(Labels.Owned)
 	owned_of = |m, face|
 		if (m.view == 14) Health.owned(m, face)
+		else if (m.view == 4) Plan.owned(m, face)
 		else if (m.view == Settings.view) Settings.owned(m, face)
 		else if (m.view == 0) Board.owned(m, face)
 		else if (m.view == 1) Curve.owned(m, face)
@@ -738,6 +742,7 @@ Shapes :: [].{
 	marks_of : Ui.Model, Scene.Measure -> List(Labels.Mark)
 	marks_of = |m, face|
 		if (m.view == 14) Health.marks(m, face)
+		else if (m.view == 4) Plan.marks(m)
 		else if (m.view == Settings.view) Settings.marks(m, face)
 		else if (m.view == 0) Board.marks(m)
 		else if (m.view == 1) Curve.marks(m, face)
@@ -749,6 +754,21 @@ Shapes :: [].{
 
 	fixtures : List(Fixture)
 	fixtures = List.join([career_fixtures, board_fixtures, lifts_fixtures, weeks_fixtures(6), weeks_fixtures(7), power_fixtures, trace_fixtures, health_fixtures, settings_fixtures])
+
+	# every shape, and the plan's: a week repeats its dates on purpose and is
+	# laid out by GateDays, so only the rules on words read it here
+	worded : List(Fixture)
+	worded = List.concat(fixtures, plan_fixtures)
+
+	# the plan's steps owed the engine: a forecast that could not be read
+	# and a week not yet analyzed, with Strava not connected, so a coach
+	# agent's words stand for the step
+	plan_fixtures : List(Fixture)
+	plan_fixtures = {
+		read = List.keep_if(GateDays.plan_models, |e| Str.contains(e.name, "forecast could not be read"))
+		unscored = |m| { ..m, plan: { ..m.plan, week_tss: { ..m.plan.week_tss, analyzed: Bool.False } } }
+		List.join(List.map(read, |e| [{ name: e.name, model: e.model, empty: "" }, { name: "${e.name}, its week not analyzed", model: unscored(e.model), empty: "" }]))
+	}
 
 	has_digit : Str -> Bool
 	has_digit = |s| List.any(Str.to_utf8(s), |b| b >= '0' and b <= '9')
@@ -945,7 +965,7 @@ expect {
 
 # Beside a coach agent no text the window draws names a stride command,
 # over every shape: each step reads in the coach's words (core Say).
-expect Shapes.failures(|f| List.keep_oks(Shapes.owned_of({ ..f.model, coach: { ..f.model.coach, on: Bool.True, found: Bool.True, agents: { claude: Bool.True, codex: Bool.False, agy: Bool.False } } }, GateKit.measure), |o| if (Say.names_command(o.key)) Ok("${o.key} names a stride command beside a coach") else Err(Clean)), Shapes.fixtures) == []
+expect Shapes.failures(|f| List.keep_oks(Shapes.owned_of({ ..f.model, coach: { ..f.model.coach, on: Bool.True, found: Bool.True, agents: { claude: Bool.True, codex: Bool.False, agy: Bool.False } } }, GateKit.measure), |o| if (Say.names_command(o.key)) Ok("${o.key} names a stride command beside a coach") else Err(Clean)), Shapes.worded) == []
 
 # A failed projection is among the shapes on a Full view and beside the
 # coach panel, and its key draws the coach's words beside a coach agent and
@@ -1027,9 +1047,10 @@ expect {
 # on every shape's career pages the composition strip spans the plots'
 # width and its legend sits under it, every entry clear of the others and
 # inside the strip's card, in both faces; the no power meter shape's
-# rowing, a narrow segment, is named in the legend
+# rowing, a narrow segment, is named in the legend, by itself or among the
+# sports its `other` item lists
 expect {
-	rowing = |f| List.any(GateCareer.strip_band(f.model, GateKit.measure), |p| p.item.text == "rowing")
+	rowing = |f| List.any(GateCareer.strip_band(f.model, GateKit.measure), |p| p.item.text == "rowing" or (Str.starts_with(p.item.text, "other (") and Str.contains(p.item.text, "rowing")))
 	List.all(Shapes.career_fixtures, |f| GateCareer.strip_lined(f.model, GateKit.measure) and GateCareer.strip_lined(f.model, GateKit.builtin_measure))
 		and List.all(Shapes.career_fixtures, |f| GateCareer.legend_failures(f.model, GateKit.measure) == [] and GateCareer.legend_failures(f.model, GateKit.builtin_measure) == [])
 		and List.all(List.keep_if(Shapes.career_fixtures, |f| Str.starts_with(f.name, "no power meter career")), rowing)

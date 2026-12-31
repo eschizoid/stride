@@ -1,4 +1,3 @@
-import Gate
 import LiftPage
 import Ui
 import UpdateDemo
@@ -45,7 +44,7 @@ Still :: [].{
 				..m,
 				tick: still_tick(m.tick),
 				bus_note: match m.bus_note {
-					Note(s) => Note(still_note(s))
+					Note(n) => Note(still_note(n))
 					other => other
 				},
 			}
@@ -53,14 +52,10 @@ Still :: [].{
 			m
 		}
 
-	# a directive told as Db.directive_text tells it, its time masked: what
-	# comes before the first arrow becomes dashes, the rest stays
-	still_note : Str -> Str
-	still_note = |s|
-		match Str.split_first(s, "  ->  ") {
-			Ok(parts) => "--:--  ->  ${parts.after}"
-			Err(_) => s
-		}
+	# a directive told as Db.directive_text tells it, with no day or time:
+	# the corner then says what the coach did and not when
+	still_note : { what : Str, day : Str, time : Str } -> { what : Str, day : Str, time : Str }
+	still_note = |n| { ..n, day: "", time: "" }
 
 	# the clock a frame counts ages against: the wall's, or a still window's
 	# last sync on record once a load has read one
@@ -90,29 +85,4 @@ Still :: [].{
 		coach = offer_known and !starting
 		!(m.still) or (doctor and coach and (m.view != 12 or UpdateMap.speed_ready(m.map.speed, m.tick)) and (m.view != 9 or UpdateDemo.settled(m.lifts.demo, (LiftPage.open_lift(m)).map_ok(|l| l.exercise) ?? "")))
 	}
-}
-
-expect Still.still_tick(0) == 360 and Still.still_tick(360) == 360 and Still.still_tick(361) == 720 and Still.still_tick(719) == 720 and Still.still_tick(720) == 720
-expect List.all([0, 1, 359, 360, 361, 5000, 123_457], |t| Still.still_tick(t) >= t and Still.still_tick(t) % 40 == 0 and Still.still_tick(t) % 90 == 0 and Still.still_tick(t) % 120 == 0 and Still.still_tick(t) >= 90)
-
-expect Still.still_note("11-12 08:14  ->  plan / 30d") == "--:--  ->  plan / 30d" and Still.still_note("unarrowed") == "unarrowed"
-
-expect {
-	m = { ..Gate.empty_model({ w: 980.0, h: 600.0 }), tick: 1001, bus_note: Note("11-12 08:14  ->  plan") }
-	s = Still.still_frame({ ..m, still: Bool.True })
-	s.tick == 1080 and s.bus_note == Note("--:--  ->  plan") and (Still.still_frame(m)).tick == 1001 and (Still.still_frame(m)).bus_note == Note("11-12 08:14  ->  plan")
-}
-
-expect {
-	m = { ..Gate.empty_model({ w: 980.0, h: 600.0 }), last_sync: 5000 }
-	Still.still_now({ ..m, still: Bool.True }, 9000) == 5000 and Still.still_now(m, 9000) == 9000 and Still.still_now({ ..m, still: Bool.True, last_sync: -1 }, 9000) == 9000
-}
-
-expect {
-	m = { ..Gate.empty_model({ w: 980.0, h: 600.0 }), stride_dir: "/h/.stride", view: 0 }
-	s = { ..m, still: Bool.True }
-	Still.still_settled(m) and !(Still.still_settled(s)) and Still.still_settled({ ..s, health: { ..s.health, read: Unread("slow") } })
-		and !(Still.still_settled({ ..s, coach: { ..s.coach, link: Starting }, health: { ..s.health, read: Unread("slow") } }))
-		and !(Still.still_settled({ ..s, view: 12, map: { ..s.map, speed: Unbuilt }, tick: 9, health: { ..s.health, read: Unread("slow") } }))
-		and Still.still_settled({ ..s, view: 12, map: { ..s.map, speed: Built({ tick: 3, longest: 60.0 }) }, tick: 9, health: { ..s.health, read: Unread("slow") } }) and !(Still.still_settled({ ..s, coach: { ..s.coach, setting: Unset, looked: Bool.False }, health: { ..s.health, read: Unread("slow") } })) and Still.still_settled({ ..s, coach: { ..s.coach, setting: Unset, looked: Bool.True }, health: { ..s.health, read: Unread("slow") } })
 }

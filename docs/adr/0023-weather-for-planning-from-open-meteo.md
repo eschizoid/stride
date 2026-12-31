@@ -160,9 +160,9 @@ The engine's own shape constrains the rest:
      `could not fetch the forecast`, `before the forecast starts`, `beyond the forecast`,
      `no forecast stored for this day`, `forecast is for another place`. Which reason applies is `core.Weather.absence`,
      the rule the CLI's `absent_reason_code` reads too. A forecast the window cannot read at all, as on a database no
-     engine has migrated, says it could not read the forecast and names `stride sync`, rather than drawing nothing. A
-     forecast more than a day old shows its numbers and, on today's card, the time it was fetched. The focus row's
-     `weather` names what today's block says while the plan view shows it.
+     engine has migrated, says it could not read the forecast and names the step that fetches it, rather than drawing
+     nothing. A forecast more than a day old shows its numbers and, on today's card, the time it was fetched. The focus
+     row's `weather` names what today's block says while the plan view shows it.
    - The window's font atlases carry printable ASCII alone, so the degree sign and the middle dot are drawn as marks in
      a space the text leaves for them; nothing else outside ASCII is used, no emoji and no arrows, and every new string
      goes through the label placer and its gate, which fails a placed text holding a character the atlases lack.

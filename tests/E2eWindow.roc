@@ -33,6 +33,17 @@ E2eWindow :: [].{
 		_ = stride!(fctx.bin, fctx.home, ["plan", "add", d!(3), "rest", "Off", "recover"])
 		_ = stride!(fctx.bin, fctx.home, ["plan", "add", d!(4), "threshold", "Tempo 3x10", "build"])
 		_ = stride!(fctx.bin, fctx.home, ["plan", "add", d!(6), "endurance", "Steady hour", "base", "1x1:00:00@HR125-147"])
+		# the plan line the window shows with no coach agent, read from its
+		# source and filled in with real words, plans a session: the command
+		# it names takes those four words
+		form = Str.trim(sh!("grep -o 'plan_add_form = \".*\"' src/viz/Plan.roc | head -1 | sed -e 's/^plan_add_form = \"//' -e 's/\"$//' -e 's/\\\\\"/\"/g'"))
+		quoted = Str.split_on(Str.replace_each(Str.replace_each(form, "<date>", d!(5)), "<type>", "endurance"), "\"")
+		words = List.drop_first(List.keep_if(Str.split_on(Str.trim(List.first(quoted) ?? ""), " "), |w| w != ""), 1)
+		filled = List.concat(words, ["easy spin", "aerobic base"])
+		added = stride!(fctx.bin, fctx.home, filled)
+		check!("the window's plan line names a plan add that plans a session once its placeholders are filled (${Str.join_with(filled, " ")})", List.len(quoted) == 5 and List.len(filled) == 6 and Str.contains(added, "\"data\"") and !(Str.contains(added, "\"error\"")))?
+		# the day it planned is the empty one below
+		_ = sql!(fctx.db, "DELETE FROM planned_sessions WHERE target_date = '${d!(5)}';")
 		six = d!(6)
 		srcs = strjq!(fctx, ["project", six], "[.data.series[] | \"\\(.load_source):\\(.load * 100 | round / 100):\\(.load_known)\"] | join(\",\")")
 		check!("a prose plan's days carry loads from the athlete's history, each by its rule (got ${srcs})", srcs == "estimate:60:true,estimate:40:true,rest:0:true,estimate:56.25:true,habit:40:true,estimate:60:true")?
@@ -580,7 +591,19 @@ E2eWindow :: [].{
 		anchor_sites = Str.trim(sh!("cat src/viz/Db*.roc | grep -c \"'now', '..today_mod.'\""))
 		local_sites = Str.trim(sh!("cat src/viz/Db*.roc | grep -c \"'now', 'localtime')\\|date('now', '-'\\|strftime('%Y-%m', 'now')\""))
 		check!("the window's calendar anchor, read from its source, names the athlete's day under a far zone and never the machine's (${window_today} vs ${athlete_today}/${machine_today})", !Str.is_empty(anchor_expr) and window_today == athlete_today and window_today != machine_today)?
-		check!("...and every window loader that reads the calendar spells that anchor (the plan strip, the plan rows, the unlinked activities, the week's load strip, both curve windows, the most-trained family, the open month, the strength weeks, the strength month in progress, the lifts' trends' today and the lifts' next days in the plan); none anchors on localtime or on UTC's now (${anchor_sites}/${local_sites})", anchor_sites == "12" and local_sites == "0")?
+		check!("...and every window loader that reads the calendar spells that anchor (the plan strip, the plan rows, the unlinked activities, the week's load strip, both curve windows, the most-trained family, the open month, the strength weeks, the strength month in progress, the lifts' trends' today, the lifts' next days in the plan and the coach corner's day); none anchors on localtime or on UTC's now (${anchor_sites}/${local_sites})", anchor_sites == "13" and local_sites == "0")?
+		# the coach corner's day and time are the athlete's: the window's bus
+		# note query, read from its source with the modifier a zone at UTC+14
+		# resolves to, reads a directive five minutes past the athlete's
+		# midnight as today at 00:05, though its UTC day is the day before, and
+		# one five minutes before that midnight as yesterday at 23:55
+		bus_q = Str.trim(sh!("cat src/viz/DbBus.roc | grep -oE \"SELECT CAST\\(CASE WHEN date\\(created_at[^\\\"]*FROM viz_directives ORDER BY id DESC LIMIT 1\" | head -1 | sed 's/..today_mod./840 minutes/g'"))
+		local_midnight = "datetime(date('now', '840 minutes'), '-840 minutes')"
+		note_at! = |at| Str.trim(sql!(ctx.db, "SELECT dy || '/' || tm FROM (WITH viz_directives AS (SELECT 1 AS id, datetime(${local_midnight}, '${at}') AS created_at, 0 AS view, -1 AS range, '' AS cursor_day) ${bus_q});"))
+		after_midnight = note_at!("+5 minutes")
+		before_midnight = note_at!("-5 minutes")
+		yesterday = Str.trim(sql!(ctx.db, "SELECT strftime('%m-%d', date('now', '840 minutes', '-1 day'));"))
+		check!("the coach corner, read by the window's bus note query from its source, names the athlete's day across their midnight (${after_midnight}, ${before_midnight})", !Str.is_empty(bus_q) and after_midnight == "/00:05" and before_midnight == "${yesterday}/23:55")?
 		# end-of-week CTL: weekly_ramp's newest week vs the load series on that
 		# week's last loaded day, both in thousandths
 		wk_ctl = Str.trim(sql!(ctx.db, "SELECT CAST(ROUND(ctl_end * 1000) AS INTEGER) FROM weekly_ramp ORDER BY wk DESC LIMIT 1;"))

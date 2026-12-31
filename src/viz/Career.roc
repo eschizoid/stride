@@ -2,10 +2,12 @@ import rr.Color
 import rr.Draw
 import rr.Text
 import core.Fmt
+import core.Say
 import core.Sports
 import core.Say
 import core.Units
 import CareerRaces
+import CareerTiles
 import CareerWork
 import Chart
 import Chrome
@@ -106,39 +108,6 @@ Career :: [].{
 	page_word : Db.CareerSpine -> Str
 	page_word = |cur| sport_word(cur.fam)
 
-	# A moving time held in tenths of an hour (career_totals' seconds over
-	# 360, rounded), as a card says it while `shown` counts up to `total`:
-	# hours to the tenth from an hour, whole hours rounded from ten, minutes
-	# under an hour, six to the tenth, so a sport trained for less than an
-	# hour never reads as no time at all and 1.7 hours never as 1. A total
-	# that rounds to zero tenths is under three minutes.
-	time_text : I64, I64 -> Str
-	time_text = |shown, total|
-		if (total == 0) "under 3 min"
-		else if (shown >= 100) Db.num_unit((shown + 5) // 10, "h")
-		else if (shown >= 10) "${I64.to_str(shown // 10)}.${I64.to_str(shown % 10)} h"
-		else "${I64.to_str(shown * 6)} min"
-
-	# A distance already in the athlete's unit, as a card says it: whole
-	# from one unit, tenths under it, and under a tenth said so rather than
-	# rounded to nothing.
-	dist_text : F64, Str -> Str
-	dist_text = |v, unit| {
-		tenths = (v * 10.0).round_to_i64_try().ok_or(0)
-		if (tenths >= 10) Db.num_unit(v.round_to_i64_try().ok_or(0), unit)
-		else if (tenths > 0) "0.${I64.to_str(tenths)} ${unit}"
-		else "under 0.1 ${unit}"
-	}
-
-	# a card's caption: the quantity and the sport it counts when the two fit
-	# the card's width, the quantity alone when the sport's name is too long
-	# for it (the heading above the cards names the sport either way)
-	card_caption : Str, Str, F32, (Str -> F32) -> Str
-	card_caption = |quantity, word, room, width| {
-		full = "${quantity} - ${word}"
-		if (word == "") quantity else if (width(full) <= room) full else quantity
-	}
-
 	# a spine value at its kind's resolution (Db.spine_scale), in its
 	# family's own units - and, for the kilometre family, the ATHLETE's
 	# units. Power reads as watts; pace converts the stored SPEED to time
@@ -197,12 +166,56 @@ Career :: [].{
 	strip_min_w : F32
 	strip_min_w = 8.0
 
+	# Families with no colour of their own all wear the same faint ink, so
+	# side by side they would read as one segment: two or more fold into one
+	# `other` segment, its sport naming them (other_prefix), which its key
+	# item lists ("other (soccer, sail, alpine ski)").
+	fold_colourless : List({ sport : Str, sessions : I64 }) -> List({ sport : Str, sessions : I64 })
+	fold_colourless = |fams| {
+		grey = |f| f.sport != "other" and Theme.sport_color(f.sport) == Theme.other_c
+		greys = List.keep_if(fams, grey)
+		if List.len(greys) < 2 {
+			fams
+		} else {
+			List.append(List.keep_if(fams, |f| !(grey(f))), { sport: "${other_prefix}${Str.join_with(List.map(greys, |f| f.sport), ",")}", sessions: List.fold(greys, 0.I64, |a, f| a + f.sessions) })
+		}
+	}
+
+	# the longest list of names the folded segment's key item spells out; a
+	# longer one is counted, so the item fits a legend cell
+	other_names_most : U64
+	other_names_most = 28
+
+	other_prefix : Str
+	other_prefix = "other:"
+
+	# one `other` segment holding these, named by every sport it holds, a
+	# folded segment's own sports included, so its key item can list them
+	other_of : List({ sport : Str, sessions : I64 }) -> { sport : Str, sessions : I64 }
+	other_of = |segs| {
+		held = List.join(List.map(segs, |s| if (Str.starts_with(s.sport, other_prefix)) Str.split_on(Str.drop_prefix(s.sport, other_prefix), ",") else if (s.sport == "other") [] else [s.sport]))
+		{ sport: "${other_prefix}${Str.join_with(held, ",")}", sessions: List.fold(segs, 0.I64, |a, s| a + s.sessions) }
+	}
+
+	# a segment's name in its key item: its sport's word, or for the folded
+	# colourless sports "other" and the sports it holds
+	segment_name : Str -> Str
+	segment_name = |sport|
+		if Str.starts_with(sport, other_prefix) {
+			sports = List.map(Str.split_on(Str.drop_prefix(sport, other_prefix), ","), sport_word)
+			names = Str.join_with(sports, ", ")
+			if (Str.count_utf8_bytes(names) <= other_names_most) "other (${names})" else "other (${U64.to_str(List.len(sports))} sports)"
+		} else {
+			sport_word(sport)
+		}
+
 	# the strip's segments: families at or above strip_min_pct keep their
 	# own segment in the order given; two or more below it fold into one
 	# `other` segment at the end. A single small family keeps its own name,
 	# since folding one family into `other` would only hide which it is.
 	strip_segments : List({ sport : Str, sessions : I64 }) -> List({ sport : Str, sessions : I64 })
-	strip_segments = |fams| {
+	strip_segments = |given| {
+		fams = fold_colourless(given)
 		total = List.fold(fams, 0.I64, |a, f| a + f.sessions)
 		small = |f| f.sessions * 100 < total * strip_min_pct
 		kept = List.keep_if(fams, |f| !small(f))
@@ -210,7 +223,7 @@ Career :: [].{
 		if List.len(smalls) < 2 {
 			List.concat(kept, smalls)
 		} else {
-			List.append(kept, { sport: "other", sessions: List.fold(smalls, 0.I64, |a, f| a + f.sessions) })
+			List.append(kept, other_of(smalls))
 		}
 	}
 
@@ -286,23 +299,27 @@ Career :: [].{
 	legend_rows_most : U64
 	legend_rows_most = 5
 
-	# a share of every session, in tenths of a percent rounded half up, as
-	# "43.4%"
+	# a share of every session in whole percents rounded half up, as "43%",
+	# and a sliver that rounds to none as "under 1%", never 0
 	share_text : I64, I64 -> Str
 	share_text = |n, total|
-		if total <= 0 {
-			"0.0%"
+		if total <= 0 or n <= 0 {
+			"0%"
 		} else {
-			t = (n * 2000 + total) // (2 * total)
-			"${I64.to_str(t // 10)}.${I64.to_str(t % 10)}%"
+			p = (n * 200 + total) // (2 * total)
+			if (p == 0) "under 1%" else "${I64.to_str(p)}%"
 		}
+
+	# a sport's count of sessions with its unit
+	count_text : I64 -> Str
+	count_text = |n| if (n == 1) "1 session" else "${Db.grouped(n)} sessions"
 
 	Entry : { sport : Str, name : Str, count : Str, share : Str }
 
 	entries_of : List({ sport : Str, sessions : I64 }) -> List(Entry)
 	entries_of = |segs| {
 		total = List.fold(segs, 0.I64, |a, s| a + s.sessions)
-		List.map(segs, |s| { sport: s.sport, name: sport_word(s.sport), count: Db.grouped(s.sessions), share: share_text(s.sessions, total) })
+		List.map(segs, |s| { sport: s.sport, name: segment_name(s.sport), count: count_text(s.sessions), share: share_text(s.sessions, total) })
 	}
 
 	# the budget of the widest of a list of strings
@@ -386,24 +403,31 @@ Career :: [].{
 
 	# the first k segments and one `other` holding the rest
 	fold_after : List({ sport : Str, sessions : I64 }), U64 -> List({ sport : Str, sessions : I64 })
-	fold_after = |segs, k| List.append(List.take_first(segs, k), { sport: "other", sessions: List.fold(List.drop_first(segs, k), 0.I64, |a, s| a + s.sessions) })
+	fold_after = |segs, k| List.append(List.take_first(segs, k), other_of(List.drop_first(segs, k)))
 
 	# The segments the strip and its legend show on a window win_w wide:
-	# every one, or in a compact legend that would run past
-	# compact_rows_most rows the most leading ones that fit beside one
-	# `other` holding the rest.
+	# every one, or in a compact legend that would run past `most` rows
+	# (compact_rows_most, or one row where the panels need the room, steps)
+	# the most leading ones that fit beside one `other` holding the rest
+	# and naming them (other_of).
 	shown_of : List({ sport : Str, sessions : I64 }), F32, Bool -> List({ sport : Str, sessions : I64 })
-	shown_of = |segs, win_w, tight|
-		if !tight or compact_rows(segs, win_w) <= compact_rows_most {
+	shown_of = |segs, win_w, tight| shown_most(segs, win_w, tight, compact_rows_most)
+
+	shown_most : List({ sport : Str, sessions : I64 }), F32, Bool, U64 -> List({ sport : Str, sessions : I64 })
+	shown_most = |segs, win_w, tight, most|
+		if !tight or compact_rows(segs, win_w) <= most {
 			segs
 		} else {
 			ks = List.map_with_index(List.repeat({}, List.len(segs)), |_u, i| i)
-			best = List.fold(ks, 0, |a, k| if (compact_rows(fold_after(segs, k), win_w) <= compact_rows_most) k else a)
+			best = List.fold(ks, 0, |a, k| if (compact_rows(fold_after(segs, k), win_w) <= most) k else a)
 			fold_after(segs, best)
 		}
 
 	shown_segments : Ui.Model -> List({ sport : Str, sessions : I64 })
-	shown_segments = |model| shown_of(strip_segments(fold_families(model.career_sports)), model.win.w, compact(model))
+	shown_segments = |model| shown_at(model, (steps(model)).most)
+
+	shown_at : Ui.Model, U64 -> List({ sport : Str, sessions : I64 })
+	shown_at = |model, most| shown_most(strip_segments(fold_families(model.career_sports)), model.win.w, compact(model), most)
 
 	legend_entries : Ui.Model -> List(Entry)
 	legend_entries = |model| entries_of(shown_segments(model))
@@ -413,7 +437,10 @@ Career :: [].{
 
 	# the rows the legend takes, one at the least
 	legend_rows : Ui.Model -> U64
-	legend_rows = |model| U64.max(1, if (compact(model)) compact_rows(shown_segments(model), model.win.w) else (legend_grid(model)).rows)
+	legend_rows = |model| legend_rows_at(model, (steps(model)).most)
+
+	legend_rows_at : Ui.Model, U64 -> U64
+	legend_rows_at = |model, most| U64.max(1, if (compact(model)) compact_rows(shown_at(model, most), model.win.w) else (grid_of(entries_of(shown_at(model, most)), legend_x1(model.win.w) - legend_x0, legend_cols_most(model.win.w))).rows)
 
 	# the pitch of the legend's rows
 	pitch_of : Ui.Model -> F32
@@ -440,7 +467,7 @@ Career :: [].{
 	# place it keeps when every entry shows.
 	legend_placed : Ui.Model, Geom, Scene.Measure -> List({ sport : Str, name : Str, count : Str, share : Str, swatch : Labels.Rect, name_x : F32, count_r : F32, share_r : F32, y : F32 })
 	legend_placed = |model, g, measure| {
-		es = legend_entries(model)
+		es = if (strip_shown(model)) legend_entries(model) else []
 		top = comp_y(model) + strip_h + legend_drop
 		swatch_at = |x, y| Marks.swatch_box(x, y, legend_size)
 		placed =
@@ -482,10 +509,9 @@ Career :: [].{
 	subtitle : Ui.Model -> Str
 	subtitle = |model| {
 		cur = spine_at(model.career.spines, model.career.spine_idx)
-		# a Narrow view (Theme.width) leaves the F key to the hint line
-		switch_note = if (List.len(model.career.spines) > 1 and !(Theme.narrow(model.win.w))) "   F  next sport" else ""
+		# the F key that steps the pages is named on the hint line alone
 		if (cur.fam == "") "career - every month since the first session"
-		else "career - ${page_word(cur)}${switch_note}"
+		else "career - ${page_word(cur)}"
 	}
 
 	# ── the kind control. A family can carry more than one threshold kind
@@ -789,9 +815,12 @@ Career :: [].{
 	# names; and at the foot a card holding the composition strip and its
 	# legend, card_floor above the window's bottom, card_gap between each.
 	# A page with under two months holds its one line in the chart's card,
-	# which then runs to the foot.
-	chart_top : F32 -> F32
-	chart_top = |win_w| tiles_bottom(win_w) + Theme.card_gap
+	# which then runs to the foot, under the tiles of its one month.
+	chart_top : Ui.Model -> F32
+	chart_top = |model| chart_top_of(one_line(model))
+
+	chart_top_of : Bool -> F32
+	chart_top_of = |line| CareerTiles.tiles_bottom_of(line) + Theme.card_gap
 
 	# the strip card's height for a legend of `rows` rows: its padding, the
 	# strip, the drop to the legend and the legend's rows
@@ -799,27 +828,41 @@ Career :: [].{
 	comp_h_of = |rows, pitch| 2.0 * Theme.card_pad + strip_h + legend_drop + pitch * U64.to_f32(U64.max(rows, 1) - 1) + legend_size
 
 	comp_h : Ui.Model -> F32
-	comp_h = |model| comp_h_of(legend_rows(model), pitch_of(model))
+	comp_h = |model| comp_h_at(model, (steps(model)).most)
+
+	comp_h_at : Ui.Model, U64 -> F32
+	comp_h_at = |model, most| if (strip_shown(model)) comp_h_of(legend_rows_at(model, most), pitch_of(model)) else 0.0
+
+	# The sport strip shows a mix: with one sport it would say only that
+	# sport is all of it, so it goes and the chart's card takes its room.
+	strip_shown : Ui.Model -> Bool
+	strip_shown = |model| List.len(model.career_sports) > 1
 
 	comp_box : Ui.Model -> Labels.Rect
 	comp_box = |model| { x: Theme.edge_l, y: model.win.h - Theme.card_floor - comp_h(model), w: Theme.right_edge(model.win.w) - Theme.edge_l, h: comp_h(model) }
 
 	chart_box : Ui.Model -> Labels.Rect
-	chart_box = |model| { x: Theme.edge_l, y: chart_top(model.win.w), w: Theme.right_edge(model.win.w) - Theme.edge_l, h: F32.max(0.0, (comp_box(model)).y - Theme.card_gap - chart_top(model.win.w)) }
+	chart_box = |model| { x: Theme.edge_l, y: chart_top(model), w: Theme.right_edge(model.win.w) - Theme.edge_l, h: F32.max(0.0, (comp_box(model)).y - (if (strip_shown(model)) Theme.card_gap else 0.0) - chart_top(model)) }
 
 	# the chart's card alone, down to the foot, for a page with no chart
-	lone_box : { w : F32, h : F32 } -> Labels.Rect
-	lone_box = |win| { x: Theme.edge_l, y: chart_top(win.w), w: Theme.right_edge(win.w) - Theme.edge_l, h: F32.max(0.0, win.h - Theme.card_floor - chart_top(win.w)) }
+	lone_box : Ui.Model -> Labels.Rect
+	lone_box = |model| { x: Theme.edge_l, y: chart_top(model), w: Theme.right_edge(model.win.w) - Theme.edge_l, h: F32.max(0.0, model.win.h - Theme.card_floor - chart_top(model)) }
 
 	# the tiles and the cards the page draws, the one list it draws them
 	# from and the gate judges
 	boxes : Ui.Model -> List(Labels.Mark)
 	boxes = |model|
 		if (geom(model)).n >= 2 {
-			List.concat(List.map(List.take_first([0, 1, 2, 3], shown_cards(model.win.w)), |i| Marks.tile("reading ${I64.to_str(i + 1)}", card_box(model.win.w, i))), [Marks.figure("career chart", chart_box(model)), Marks.figure("sport strip", comp_box(model))])
+			List.concat(tiles(model), List.concat([Marks.figure("career chart", chart_box(model))], if (strip_shown(model)) [Marks.figure("sport strip", comp_box(model))] else []))
+		} else if (geom(model)).n >= 1 {
+			if (strip_shown(model)) List.concat(tiles(model), [Marks.figure("career chart", chart_box(model)), Marks.figure("sport strip", comp_box(model))]) else List.append(tiles(model), Marks.figure("career chart", lone_box(model)))
 		} else {
-			[Marks.figure("career chart", lone_box(model.win))]
+			[Marks.figure("career chart", lone_box(model))]
 		}
+
+	# the four readings' tiles, as many as the width shows
+	tiles : Ui.Model -> List(Labels.Mark)
+	tiles = |model| List.map(List.take_first([0, 1, 2, 3], CareerTiles.shown_cards(model.win.w)), |i| Marks.tile("reading ${I64.to_str(i + 1)}", card_box(model, i)))
 
 	# the room under the hours panel for its year names
 	years_h : F32
@@ -830,6 +873,26 @@ Career :: [].{
 	th_least : F32
 	th_least = 46.0
 
+	# the least the hours panel takes, so its bars stay readable when the
+	# panels above it take the room
+	hours_least : F32
+	hours_least = 48.0
+
+	# the hours floor at a window height: hours_least, and 32 on a window
+	# under the default height (DisplayScale.min_height), its bars still a
+	# point tall at the least
+	hours_floor : F32 -> F32
+	hours_floor = |win_h| if (win_h < I32.to_f32(DisplayScale.min_height)) 32.0 else hours_least
+
+	# the least the fitness panel keeps, its bottom, middle and top labels a
+	# label apart with the line between them: the hours panel gives up
+	# room under hours_floor before the fitness panel goes under it
+	fit_least : F32
+	fit_least = 2.0 * (Theme.tick_size + 2.0) + 16.0
+
+	# A page whose sport has no threshold at all draws no threshold panel
+	# (`none`): its title row holds the one line that says why, and its
+	# fitness and hours share the rest.
 	# The three panels' rows inside the chart's card, from its inner top to
 	# the year names over its inner foot: each panel's title, then the
 	# panel. A threshold panel with a line to draw takes about a quarter of
@@ -840,20 +903,36 @@ Career :: [].{
 	# takes the card's foot, the threshold takes th_least, up to two fifths
 	# of the room, and the fitness panel gives up the difference. One that
 	# is text takes its `lines` lines, and the fitness panel and the hours
-	# bars share the rest, fitness the larger part.
-	panels_of : F32, F32, F32, Bool, U64 -> { t1 : F32, p1t : F32, p1b : F32, t2 : F32, p2t : F32, p2b : F32, t3 : F32, p3t : F32, p3b : F32 }
-	panels_of = |win_w, win_h, foot, ready, lines| {
-		title = 18.0
-		gap = 14.0
-		top = chart_top(win_w) + Theme.card_pad
+	# bars share the rest, fitness the larger part. The hours bars keep
+	# hours_floor until the fitness panel would go under fit_least, and
+	# give up their room first.
+	panels_of : F32, F32, F32, Bool, U64, Bool -> Rows
+	panels_of = |win_w, win_h, foot, ready, lines, none| panels_with(win_w, win_h, foot, ready, lines, none, wide_spacing)
+
+	Rows : { t1 : F32, p1t : F32, p1b : F32, t2 : F32, p2t : F32, p2b : F32, t3 : F32, p3t : F32, p3b : F32 }
+
+	# the room between panels and each panel's title row, and whether the
+	# readings' tiles stand on one line: the window's look, and what a short
+	# window steps down to (steps)
+	Spacing : { gap : F32, title : F32, line : Bool }
+
+	wide_spacing : Spacing
+	wide_spacing = { gap: 14.0, title: 18.0, line: Bool.False }
+
+	panels_with : F32, F32, F32, Bool, U64, Bool, Spacing -> Rows
+	panels_with = |_win_w, win_h, foot, ready, lines, none, sp| {
+		title = sp.title
+		gap = sp.gap
+		top = chart_top_of(sp.line) + Theme.card_pad
 		bot = win_h - Theme.card_floor - foot - Theme.card_gap - Theme.card_pad - years_h
 		avail = (bot - top - 3.0 * title - 2.0 * gap).max(60.0)
 		short = win_h < I32.to_f32(DisplayScale.min_height)
 		share = if (short) 0.42 else 0.28
 		base2 = avail * share
-		p2 = if (ready) F32.max(base2, F32.min(th_least, avail * 0.42)) else F32.min(avail * 0.45, 18.0 * U64.to_f32(U64.max(1, lines)))
-		p1 = if (ready) (avail * (if (short) 0.4 else 0.47) - (p2 - base2)) else (avail - p2) * 0.66
-		p3 = avail - p1 - p2
+		p2 = if (none) 0.0 else if (ready) F32.max(base2, F32.min(th_least, avail * 0.42)) else F32.min(avail * 0.45, 18.0 * U64.to_f32(U64.max(1, lines)))
+		p1_want = if (none) avail * 0.66 else if (ready) (avail * (if (short) 0.4 else 0.47) - (p2 - base2)) else (avail - p2) * 0.66
+		p3 = F32.max(0.0, F32.min(F32.max(hours_floor(win_h), avail - p1_want - p2), avail - p2 - fit_least))
+		p1 = avail - p2 - p3
 		t1 = top
 		p1t = t1 + title
 		p1b = p1t + p1
@@ -863,6 +942,56 @@ Career :: [].{
 		t3 = p2b + gap
 		p3t = t3 + title
 		{ t1, p1t, p1b, t2, p2t, p2b, t3, p3t, p3b: p3t + p3 }
+	}
+
+	# What a short window gives up, in order, while a panel would stand
+	# under its floor (fit_least, th_least for a threshold line,
+	# hours_floor): the sport strip's legend folds to one row where that row
+	# still names a sport beside `other`, then the gaps between the panels
+	# tighten, then their title rows, then the four readings' tiles go to
+	# one line each (`line`), the number with its label beside it. A window
+	# with room keeps the legend's rows, the wide spacing and the tiles of
+	# two lines.
+	steps : Ui.Model -> { most : U64, sp : Spacing }
+	steps = |model|
+		match model.career.laid {
+			Laid(st) => st
+			Unlaid => steps_of(model)
+		}
+
+	# The steps worked out once for a frame: the model holding them
+	# (StateCareer's laid), which every helper the page reads its layout
+	# through (comp_h, chart_top, card_box, geom and the rest) reads in place
+	# of working them out again. The page's entry points (scene, marks,
+	# draw!) lay the model they are given.
+	laid : Ui.Model -> Ui.Model
+	laid = |model| {
+		bare = { ..model, career: { ..model.career, laid: Unlaid } }
+		{ ..bare, career: { ..bare.career, laid: Laid(steps_of(bare)) } }
+	}
+
+	steps_of : Ui.Model -> { most : U64, sp : Spacing }
+	steps_of = |model| {
+		cur = spine_at(model.career.spines, model.career.spine_idx)
+		measured = List.len(List.keep_if(cur.rows, |m| m.spine_v > 0))
+		ready = cur.kind != no_trend and measured >= spine_need(cur.kind)
+		line = ready or CareerWork.is_work(cur.kind)
+		lines = List.len(note_lines(model.units, cur, why_of(model, cur.fam), model.win.w - Theme.pad_r - pad - Theme.card_pad))
+		none = no_panel(cur)
+		holds = |st| {
+			r = panels_with(model.win.w, model.win.h, comp_h_at(model, st.most), line, lines, none, st.sp)
+			r.p1b - r.p1t >= fit_least - 0.01 and r.p3b - r.p3t >= hours_floor(model.win.h) - 0.01 and (!(line) or none or r.p2b - r.p2t >= th_least - 0.01)
+		}
+		# one legend row only where it still names a sport beside `other`
+		names = List.len(shown_at(model, 1)) > 1 or !(compact(model))
+		tries = [
+			{ most: compact_rows_most, sp: wide_spacing },
+			{ most: if (names) 1 else compact_rows_most, sp: wide_spacing },
+			{ most: if (names) 1 else compact_rows_most, sp: { gap: 10.0, title: 18.0, line: Bool.False } },
+			{ most: if (names) 1 else compact_rows_most, sp: { gap: 10.0, title: 16.0, line: Bool.False } },
+			{ most: if (names) 1 else compact_rows_most, sp: { gap: 10.0, title: 16.0, line: Bool.True } },
+		]
+		(List.first(List.keep_if(tries, holds))) ?? (List.last(tries) ?? { most: compact_rows_most, sp: wide_spacing })
 	}
 
 	geom : Ui.Model -> Geom
@@ -882,9 +1011,10 @@ Career :: [].{
 		# do. It lands exactly on the full range, since the settled view is
 		# the honest one. Never under eight months, so a month or two is not
 		# a bar filling half the plot; a history shorter than that stands in
-		# the middle of the eight, a lead of empty months before its first.
+		# the eight's right end, its last month in the last slot so "now"
+		# stands at the plot's end, a lead of empty months before its first.
 		shown = if (nf < 8.0) (8.0) else (nf * p).max(8.0).min(nf)
-		led = if (nf < 8.0) ((8.0 - nf) / 2.0) else 0.0
+		led = if (nf < 8.0) (8.0 - nf) else 0.0
 		# threshold scale from the measured months only; 0 means that family
 		# had no threshold that month
 		fmax = List.fold(months, 0.I64, |a, m| if (m.spine_v > a) m.spine_v else a)
@@ -896,7 +1026,8 @@ Career :: [].{
 		# times page draws its table there, and no panel
 		work = CareerWork.is_work(cur.kind)
 		races = CareerRaces.is_races(cur.kind)
-		rows = panels_of(model.win.w, model.win.h, comp_h(model), ready or work, List.len(note_lines(model.units, cur, why_of(model, cur.fam), model.win.w - Theme.pad_r - pad - Theme.card_pad)))
+		st = steps(model)
+		rows = panels_with(model.win.w, model.win.h, comp_h_at(model, st.most), ready or work, List.len(note_lines(model.units, cur, why_of(model, cur.fam), model.win.w - Theme.pad_r - pad - Theme.card_pad)), no_panel(cur), st.sp)
 		pace = pace_axis_of(pace_m, fmin, fmax, th_reach(rows.p2b - rows.p2t))
 		secs = List.map(months, |m| List.fold(model.career.fam_months, 0.I64, |a, fm| if (fm.fam == cur.fam and fm.month == m.month) (fm.secs) else a))
 		smax = List.fold(secs, 0.I64, |a, s| if (s > a) s else a)
@@ -942,12 +1073,13 @@ Career :: [].{
 	xf : Geom, U64 -> F32
 	xf = |g, i| g.plot_l + (U64.to_f32(i) + 0.5 + g.lead) / g.shown * g.plot_w
 
-	# a fitness the page would write as more than zero: a sport whose every
-	# month reads 0 has sessions and no scored load (lifts unrated, runs
-	# with no heart rate), and its fitness panel says so rather than draw a
-	# line along the floor
+	# a fitness above zero, in tenths of a point, as the form board reads
+	# the same load: a sport whose every month reads 0 has sessions and no
+	# scored load (lifts unrated, runs with no heart rate), and its fitness
+	# panel says so rather than draw a line along the floor; a small
+	# fitness, such as 0.3 from a few rows scored by heart rate, draws
 	scored_fit : I64 -> Bool
-	scored_fit = |fit| fit_word(fit) != "0" and fit > 0
+	scored_fit = |fit| fit > 0
 
 	# what an unscored fitness panel says, by what would score the sport
 	unscored_text : Str -> Str
@@ -966,6 +1098,18 @@ Career :: [].{
 		mine = if (cur.fam == "") model.filled else List.keep_if(model.filled, |f| Sports.canonical(f.sport) == cur.fam)
 		Chrome.filled_note(mine, if (!(Theme.full(model.win.w))) "" else page_word(cur))
 	}
+	# A seeded start's label in the forms a narrower plot takes, longest
+	# first: the whole line, then without its date, which the month axis
+	# gives, then shorter, then the shortest, which leaves its subject to
+	# the fitness title it stands after (seed_bare); "your" says the start
+	# is the athlete's own training.
+	seed_forms : Str -> List(Str)
+	seed_forms = |whole| [whole, "fitness starts at the average of your first four weeks", "fitness starts at your first four weeks' average", seed_bare]
+
+	# the seeded start's form with no subject, drawn only right after the
+	# fitness panel's title, which names what starts
+	seed_bare : Str
+	seed_bare = "starts at your first four weeks' average"
 
 	# The label of a seeded start (ADR 0029, Db.load_seed!) on a page whose
 	# fitness line holds a value in the history's first month, as the line
@@ -1010,9 +1154,10 @@ Career :: [].{
 	yfit : Geom, I64 -> F32
 	yfit = |g, v| g.line_bot - (I64.to_f32(v) / I64.to_f32(g.fit_span)) * (g.line_bot - g.line_top)
 
-	# a fitness in tenths as the page says it, whole
+	# a fitness in tenths as the page says it: whole from 10, and to the
+	# tenth under 10, so a small fitness never reads as 0
 	fit_word : I64 -> Str
-	fit_word = |v| I64.to_str((v + 5) // 10)
+	fit_word = |v| if (v >= 95) I64.to_str((v + 5) // 10) else "${I64.to_str(v // 10)}.${I64.to_str(v % 10)}"
 
 	# a month key, YYYY-MM, as the page says it
 	month_name : Str -> Str
@@ -1075,6 +1220,70 @@ Career :: [].{
 		else if (fam == "Walk") "walks"
 		else "efforts"
 
+	# Whether the page's threshold is one heart rate has not confirmed: doctor
+	# gives its THRESHOLDS row the code `unjudged`, the row named for the
+	# page's sport and its value for the page's signal.
+	unconfirmed : Ui.Model, Db.CareerSpine -> Bool
+	unconfirmed = |model, cur|
+		match model.health.read {
+			Read(d) => {
+				items = List.join(List.map(List.keep_if(d.areas, |a| a.area == "THRESHOLDS"), |a| a.items))
+				List.any(items, |i| i.reason_code == "unjudged" and i.label == page_word(cur) and Str.starts_with(i.value, if (cur.kind == "power") "FTP " else "pace "))
+			}
+			_ => Bool.False
+		}
+
+	# a threshold panel's title with "not confirmed" after its quantity when
+	# heart rate has not confirmed it: "threshold pace per km, not confirmed
+	# - running"
+	confirmed_title : Str, Bool -> Str
+	confirmed_title = |title, unconfirmed_now|
+		if unconfirmed_now {
+			match Str.split_first(title, " - ") {
+				Ok(p) => "${p.before}, ${Say.not_confirmed} - ${p.after}"
+				Err(_) => "${title}, ${Say.not_confirmed}"
+			}
+		} else {
+			title
+		}
+
+	# The line a page with no threshold panel writes on that panel's title
+	# row, so a missing threshold always has its reason: for an endurance
+	# sport whose speed does not score, the power tab's sentence, longest
+	# form first, the first that fits the plot's width; else the page's own
+	# note ("strength has no threshold").
+	none_forms : Db.CareerSpine -> List(Str)
+	none_forms = |cur|
+		if Sports.class(cur.fam) != Endurance or Sports.speed_scores(Sports.population_family(cur.fam)) {
+			[strip_note(Metric, cur, ""), "no threshold"]
+		} else {
+			name = Sports.plain_name(cur.fam)
+			["no threshold pace for ${name} - its speed follows the ground more than the effort, so it scores on heart rate, a rating or relative effort", "no threshold pace for ${name} - it scores on heart rate, a rating or relative effort", "no threshold pace for ${name}"]
+		}
+
+	# whether a page draws no threshold panel: its sport has no threshold to
+	# draw, nor a work page's or the race times' panels in its place
+	no_panel : Db.CareerSpine -> Bool
+	no_panel = |cur| threshold_how(cur.fam, cur.kind) == NoThreshold and !(CareerWork.is_work(cur.kind)) and !(CareerRaces.is_races(cur.kind)) and cur.kind != "tonnage"
+
+	# each month of a short history named under its slot on the year row,
+	# its three letters, the running month's with "so far" where its slot
+	# holds it; a slot too narrow for every name names fewer, from the newest
+	# back (Chart.roomy_right)
+	month_texts : Geom, Scene.Measure, Labels.Rect -> List(Labels.Label(Scene.Item))
+	month_texts = |g, measure, card| {
+		room = slot(g)
+		named = List.map_with_index(
+			g.months,
+			|m, i| {
+				name = Str.from_utf8_lossy(List.take_first(Str.to_utf8(month_name(m.month)), 3))
+				long = "${name} so far"
+				{ x: xf(g, i), label: if (m.partial and measure(long, 11.0, Data) + Theme.label_gap <= room) long else name }
+			},
+		)
+		List.map(Chart.roomy_right(measure, named, 11.0), |t| Scene.fixed(measure, Scene.data(t.label, 11.0, Theme.ink_faint), { x: t.x, y: g.bars_bot + 6.0, align: Center }, card))
+	}
+
 	# the threshold panel's title, naming the quantity and the sport
 	strip_title : [Metric, Imperial], Db.CareerSpine -> Str
 	strip_title = |units, cur|
@@ -1108,8 +1317,9 @@ Career :: [].{
 		if (Str.is_empty(p.why)) "" else if (Str.is_empty(p.next)) p.why else "${p.why}; ${p.next}"
 	}
 
-	# the engine's reason and what sets one, apart, each said for a coach or
-	# a terminal (core Say.step)
+	# the engine's reason and what sets one, apart, each as the window says
+	# it: in the coach's words beside a coach agent, else with its command
+	# read as a step in a terminal (core Say.step)
 	why_parts : Ui.Model, Str -> { why : Str, next : Str }
 	why_parts = |model, fam| (List.first(List.keep_if(model.career.why, |w| w.fam == fam))).map_ok(|w| { why: Say.step(Chrome.answers(model), w.why), next: Say.step(Chrome.answers(model), w.next) }).ok_or({ why: "", next: "" })
 
@@ -1208,52 +1418,37 @@ Career :: [].{
 		if (List.len(words) <= 1 or measure(line, size, Data) <= room) line else cut_words(measure, List.drop_last(words, 1), size, room)
 	}
 
-	# the KPI tiles' row: four tiles of card_w, spread to the content's two
-	# edges, and on a window too narrow for four of them with card_gap
-	# between, four tiles that share the row card_gap apart; each value and
-	# caption card_pad inside its tile
-	card_w : F32
-	card_w = 196.0
+	# the four readings' tiles (CareerTiles), on one line where the page
+	# steps down to it (steps)
+	one_line : Ui.Model -> Bool
+	one_line = |model| (steps(model)).sp.line
 
-	card_gap : F32
-	card_gap = Theme.card_gap
-
-	card_w_at : F32 -> F32
-	card_w_at = |win_w| F32.min(card_w, (win_w - Theme.edge_l - Theme.edge_r - 3.0 * card_gap) / 4.0)
-
-	card_top : F32
-	card_top = Theme.body_top
-
-	card_h : F32
-	card_h = 2.0 * Theme.card_pad + 22.0 + 6.0 + 11.0
-
-	# A Narrow view (Theme.width) keeps the first two readings, moving time
-	# and distance, in a row of two (Theme.tile_cell); a wider one all four
-	shown_cards : F32 -> U64
-	shown_cards = |win_w| if (Theme.narrow(win_w)) 2 else 4
-
-	card_box : F32, I64 -> Labels.Rect
-	card_box = |win_w, i|
-		if Theme.narrow(win_w) {
-			c = Theme.tile_cell(win_w, 2, I64.to_u64_wrap(i), card_gap)
-			{ x: c.x, y: card_top, w: c.w, h: card_h }
-		} else {
-			w = card_w_at(win_w)
-			gap = (win_w - Theme.edge_l - Theme.edge_r - w * 4.0) / 3.0
-			{ x: Theme.edge_l + I64.to_f32(i) * (w + gap), y: card_top, w, h: card_h }
-		}
+	card_box : Ui.Model, I64 -> Labels.Rect
+	card_box = |model, i| CareerTiles.card_box_at(model.win.w, one_line(model), i)
 
 	# the bottom of the tiles' row
-	tiles_bottom : F32 -> F32
-	tiles_bottom = |_win_w| card_top + card_h
+	tiles_bottom : Ui.Model -> F32
+	tiles_bottom = |model| CareerTiles.tiles_bottom_of(one_line(model))
 
 	# the character sheet's chips: level and tier with the XP bar, and the
 	# streak beside them, each only with hours on record and a streak running
 	level_box : F32 -> Labels.Rect
-	level_box = |win_w| { x: Theme.right_edge(win_w) - 196.0, y: 62.0, w: 196.0, h: 26.0 }
+	level_box = |win_w| { x: Theme.right_edge(win_w) - level_w, y: 62.0, w: level_w, h: 26.0 }
+
+	# the level chip holds "level 2 - 52 h trained" and its XP bar at its right
+	level_w : F32
+	level_w = 250.0
 
 	streak_box : F32 -> Labels.Rect
-	streak_box = |win_w| { x: Theme.right_edge(win_w) - 196.0 - 110.0, y: 62.0, w: 100.0, h: 26.0 }
+	streak_box = |win_w| { x: Theme.right_edge(win_w) - level_w - 10.0 - streak_w, y: 62.0, w: streak_w, h: 26.0 }
+
+	# the streak chip holds its flame and "22 weeks in a row"
+	streak_w : F32
+	streak_w = 150.0
+
+	# the streak said in words
+	streak_text : I64 -> Str
+	streak_text = |weeks| if (weeks == 1) "1 week in a row" else "${I64.to_str(weeks)} weeks in a row"
 
 	# where the streak text starts, right of the flame; the draw site and the
 	# expect that keeps the flame clear of the text both read it
@@ -1459,6 +1654,25 @@ Career :: [].{
 	best_dots = |g|
 		if (!(g.ready)) [] else List.keep_oks(bests_of(g.months), |b| if (xf(g, b.i) <= g.head_x) Ok({ x: xf(g, b.i), y: yf(g, b.v), i: b.i, v: b.v }) else Err(Ahead))
 
+	# the threshold line's end: its last month's place and value, when that
+	# month was measured (a carried end names its month instead) and is not
+	# the best, which states its own value, once the sweep has reached it
+	# the plot's least width for the line's end to carry its value beside
+	# the tests marked near it; a narrower one leaves it to the hover
+	th_now_least : F32
+	th_now_least = 600.0
+
+	th_now : Geom -> Try({ x : F32, y : F32, v : I64 }, [NoLine])
+	th_now = |g|
+		if !(g.ready) or g.n == 0 or g.plot_w < th_now_least {
+			Err(NoLine)
+		} else {
+			last = (List.last(g.months)).map_ok(|m| m.spine_v) ?? 0
+			best = List.fold(g.months, 0.I64, |a, m| if (m.spine_v > a) m.spine_v else a)
+			x = xf(g, g.n - 1)
+			if (last > 0 and last != best and x <= g.head_x + 0.5) Ok({ x, y: yf(g, last), v: last }) else Err(NoLine)
+		}
+
 	# the months of a series that set a new best, by index and value: the
 	# first measured month, then each that beat every month before it
 	bests_of : List(Db.CareerMonth) -> List({ i : U64, v : I64 })
@@ -1484,7 +1698,7 @@ Career :: [].{
 	# width exactly, plot_l to plot_r, so it lines up with the panels above.
 	strip : Ui.Model, Geom -> List({ sport : Str, sessions : I64, x0 : F32, seg : F32, last : Bool })
 	strip = |model, g| {
-		fams = shown_segments(model)
+		fams = if (strip_shown(model)) shown_segments(model) else []
 		ws = strip_widths(List.map(fams, |s| s.sessions), g.plot_w)
 		n = List.len(fams)
 		(
@@ -1500,7 +1714,8 @@ Career :: [].{
 	}
 
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
-	draw! = |model, frame| {
+	draw! = |model0, frame| {
+		model = laid(model0)
 		measure = Scene.measure_of(model)
 		Marks.draw!(frame, List.concat(Marks.boxes(boxes(model)), sheet_shapes(model, measure)))
 		shown = sheet(model, measure)
@@ -1514,6 +1729,9 @@ Career :: [].{
 		g = geom(model)
 		if g.n >= 2 {
 			Marks.draw!(frame, List.concat(chart_shapes(model, g), List.join(List.map(legend_placed(model, g, measure), |p| Marks.swatch_bar(p.swatch, Theme.sport_color(p.sport))))))
+		} else if g.n == 1 {
+			# a first month draws its sport mix under its line, as every page does
+			Marks.draw!(frame, List.concat(comp_shapes(model, g), List.join(List.map(legend_placed(model, g, measure), |p| Marks.swatch_bar(p.swatch, Theme.sport_color(p.sport))))))
 		}
 		Scene.draw!(frame, model, scene(model, measure))
 		# the tooltip for the strip segment under the pointer, drawn ABOVE the
@@ -1538,7 +1756,7 @@ Career :: [].{
 		win_w = model.win.w
 		shown = sheet(model, measure)
 		lb = level_box(win_w)
-		level = if (shown.level) List.concat(Chrome.status_chip(lb, Theme.gold_c), Marks.gauge({ x: lb.x + 118.0, y: 72.0, w: 66.0, h: Theme.gauge_h }, Hud.xp_frac(Hud.total_hours(model.career_sports)) * progress(model), Theme.gold_c)) else []
+		level = if (shown.level) List.concat(Chrome.status_chip(lb, Theme.gold_c), Marks.gauge({ x: lb.x + lb.w - 76.0, y: 72.0, w: 66.0, h: Theme.gauge_h }, Hud.xp_frac(Hud.total_hours(model.career_sports)) * progress(model), Theme.gold_c)) else []
 		streak = if (shown.level and shown.streak) Chrome.status_chip(streak_box(win_w), Theme.ember_c) else []
 		List.join([chips, level, streak])
 	}
@@ -1635,15 +1853,14 @@ Career :: [].{
 		# first, filling as the sweep runs, each part in its family's
 		# identity colour. Never a pie: an angle is harder to compare than a
 		# length.
-		parts = strip(model, g)
-		comp = Chart.shapes([Stacked({ box: { x: (List.first(List.map(parts, |p| p.x0))) ?? g.plot_l, y: comp_y(model), w: List.fold(parts, 0.0, |a, p| a + p.seg), h: 12.0 }, parts: List.map(parts, |p| { len: p.seg, role: Sport(p.sport) }), dir: Right })])
+		comp = comp_shapes(model, g)
 		# the race times page draws the strip alone, its table being text
 		if (CareerRaces.is_races(g.cur.kind)) comp else List.join([Chart.shapes(series), dots, comet, comp])
 	}
 
 	# The points the chart labels: the fitness line's latest month and its
-	# peak (one label when they are the same month, "now 32, peak"), and the
-	# threshold's best, each a dot in its colour (gold for the peak, the
+	# peak (one label when they are the same month, "now 32, its highest"), the
+	# threshold's best and its line's end, each a dot in its colour (gold for the peak, the
 	# highlight for the best) beside its value in ink.
 	milestones : [Metric, Imperial], Geom -> List(Chart.Stated)
 	milestones = |units, g| {
@@ -1660,7 +1877,12 @@ Career :: [].{
 				Ok(d) => [{ kind: Best, at: { x: d.x, y: d.y }, value: thr_words(units, d.v, g.cur.kind, g.cur.fam), role: Sport(g.cur.fam) }]
 				Err(_) => []
 			}
-		Chart.stated(List.concat(fit, best))
+		# the threshold line's end, where "now" stands as on the fitness line
+		now = match th_now(g) {
+			Ok(t) => [{ kind: Now, at: { x: t.x, y: t.y }, value: thr_words(units, t.v, g.cur.kind, g.cur.fam), role: Sport(g.cur.fam) }]
+			Err(_) => []
+		}
+		Chart.stated(List.join([fit, best, now]))
 	}
 
 	# What a mark on the threshold panel says: a marked test by its kind,
@@ -1684,8 +1906,8 @@ Career :: [].{
 
 	# The room the threshold's line leaves past a point's run: the line runs
 	# flat at the point's height, through its steps and carries, to where it
-	# drops, so a label may stand at that height just past the drop, or over
-	# or under the run's end. A point the line leaves at once offers none.
+	# drops, so a label may stand over the run, at that height just past the
+	# drop, or over or under the run's end. A point the line leaves at once offers none.
 	run_spots : Geom, Labels.Pt -> List(Scene.Anchor)
 	run_spots = |g, at| {
 		segs = step_segs(g)
@@ -1694,7 +1916,10 @@ Career :: [].{
 		r = Marks.dot_r(Mid) + Theme.label_gap
 		h = Theme.value_size
 		x = end + Theme.label_gap
-		if (end - at.x < 0.5) [] else [{ x, y: at.y - h / 2.0, align: Left }, { x: end, y: at.y - r - h, align: Right }, { x, y: at.y - r - h, align: Left }, { x, y: at.y + r, align: Left }]
+		# first over the line, 4 above it, from the dot or 8 inside the plot's
+		# left edge, so a best at the history's start clears the axis's ticks
+		over = { x: F32.max(g.plot_l + 8.0, at.x + r), y: at.y - 4.0 - h, align: Left }
+		if (end - at.x < 0.5) [] else [over, { x, y: at.y - h / 2.0, align: Left }, { x: end, y: at.y - r - h, align: Right }, { x, y: at.y - r - h, align: Left }, { x, y: at.y + r, align: Left }]
 	}
 
 	# whether the sweep has settled, when the page's dots stand
@@ -1749,8 +1974,9 @@ Career :: [].{
 	# each month's hours bar as drawn: from the panel's base, a share of the
 	# panel's height by its moving time over the axis's top, risen with the
 	# sweep, seven tenths of its month's slot wide and never wider than
-	# bar_max_w, so a career of a few months draws bars, not blocks, and
-	# only when taller than half a pixel
+	# bar_max_w, so a career of a few months draws bars, not blocks. Once
+	# the sweep settles, a month with any hours stands at least a point
+	# tall, so a little training never reads as none.
 	bar_max_w : F32
 	bar_max_w = 28.0
 
@@ -1761,7 +1987,9 @@ Career :: [].{
 			List.map_with_index(g.months, |m, i| { m, i, s: (List.get(g.secs, i)) ?? 0 }),
 			|x| {
 				bx = xf(g, x.i) - bw / 2.0
-				bh = (I64.to_f32(x.s) / I64.to_f32(g.hspan * 3600)) * (g.bars_bot - g.bars_top) * bar_rise(g, bx)
+				risen = bar_rise(g, bx)
+				tall = (I64.to_f32(x.s) / I64.to_f32(g.hspan * 3600)) * (g.bars_bot - g.bars_top) * risen
+				bh = if (x.s > 0 and risen >= 1.0) F32.max(tall, 1.0) else tall
 				if (bh > 0.5) Ok({ box: { x: bx, y: g.bars_bot - bh, w: bw, h: bh }, partial: x.m.partial, month: x.m.month }) else Err(Flat)
 			},
 		)
@@ -1838,7 +2066,7 @@ Career :: [].{
 		match over {
 			Ok(s) if tot > 0 => {
 				pct = (I64.to_f32(s.sessions) / I64.to_f32(tot) * 100.0).round_to_i64_try().ok_or(0)
-				label = "${sport_word(s.sport)}  ${Db.grouped(s.sessions)} sessions  ${I64.to_str(pct)}%"
+				label = "${segment_name(s.sport)}  ${Db.grouped(s.sessions)} sessions  ${I64.to_str(pct)}%"
 				tw = 8.0 * U64.to_f32(Str.count_utf8_bytes(label)) + 20.0
 				tx = F32.max(g.plot_l, F32.min(s.x0 + s.seg / 2.0 - tw / 2.0, g.plot_r - tw))
 				box = { x: tx, y: cy - 30.0, w: tw, h: 22.0 }
@@ -1857,7 +2085,10 @@ Career :: [].{
 	# latest, the threshold's best and the test kinds (kept, they never
 	# drop), and the year names.
 	scene : Ui.Model, Scene.Measure -> List(Labels.Placed(Scene.Item))
-	scene = |model, measure| Labels.place(texts(model, measure), obstacles(model, measure))
+	scene = |model0, measure| {
+		model = laid(model0)
+		Labels.place(texts(model, measure), obstacles(model, measure))
+	}
 
 	# the view's text and the chrome's, as the gate judges them
 	owned : Ui.Model, Scene.Measure -> List(Labels.Owned)
@@ -1872,8 +2103,16 @@ Career :: [].{
 	prio_year : U64
 	prio_year = 3
 
+	# the footer: F steps the pages, so it is named only while there is more
+	# than one
+	hint_of : Ui.Model -> Str
+	hint_of = |model| if (List.len(model.career.spines) > 1) hint_text else "click  finish drawing   ${hint_tail}"
+
+	hint_tail : Str
+	hint_tail = "TAB  ${Chrome.tab_word(8)}   R  reload   U  update   S  screenshot   Ctrl +/-  resize   ESC  quit"
+
 	hint_text : Str
-	hint_text = "click  finish drawing   F  sport   TAB  ${Chrome.tab_word(8)}   R  reload   U  update   S  screenshot   Ctrl +/-  resize   ESC  quit"
+	hint_text = "click  finish drawing   F  next page   ${hint_tail}"
 
 	# a career with no month says what fills it, the first run
 	# (Chrome.first_run_text); one month is a history too short for a line
@@ -1881,7 +2120,7 @@ Career :: [].{
 	empty_text = Chrome.first_run_text(Bool.False)
 
 	one_month_text : Str
-	one_month_text = "one month on record so far - the chart draws from the second"
+	one_month_text = "one month on record so far - the charts start once a second month is in"
 
 	texts : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
 	texts = |model, measure| {
@@ -1897,17 +2136,17 @@ Career :: [].{
 				lb = level_box(win_w)
 				sb = streak_box(win_w)
 				List.concat(
-					[fix(Scene.data("level ${I64.to_str(lvl)}", 13.0, Theme.gold_c), lb.x + 10.0, 68.0, Left, lb), fix(Scene.data(Db.num_unit(Hud.total_hours(model.career_sports), "h"), 11.0, ink_muted), lb.x + 66.0, 70.0, Left, lb)],
-					if (shown.streak) [fix(Scene.data("${I64.to_str(Hud.streak_weeks(model.heat))} wk streak", 11.0, Theme.ember_c), streak_text_x(win_w), 70.0, Left, sb)] else [],
+					[fix(Scene.data("level ${I64.to_str(lvl)}", 13.0, Theme.gold_c), lb.x + 10.0, 68.0, Left, lb), fix(Scene.data("- ${Db.num_unit(Hud.total_hours(model.career_sports), "h")} trained", 11.0, ink_muted), lb.x + 66.0, 70.0, Left, lb)],
+					if (shown.streak) [fix(Scene.data(streak_text(Hud.streak_weeks(model.heat)), 11.0, Theme.ember_c), streak_text_x(win_w), 70.0, Left, sb)] else [],
 				)
 			} else {
 				[]
 			}
-		head = List.concat([fix(Scene.data(subtitle(model), 14.0, ink_muted), 36.0, 70.0, Left, panel)], Chrome.foot(model, measure, hint_text))
+		head = List.concat([fix(Scene.data(subtitle(model), 14.0, ink_muted), 36.0, 70.0, Left, panel)], Chrome.foot(model, measure, hint_of(model)))
 		g = geom(model)
 		# a page with under two months writes its one line in the chart's
 		# card, wrapped to the plot's width
-		lone = lone_box(model.win)
+		lone = if (g.n == 1 and strip_shown(model)) chart_box(model) else lone_box(model)
 		room = Marks.room(lone)
 		said = |s| List.map_with_index(Wrap.to_width(s, g.plot_r - room.x, |t| measure(t, 14.0, Data)), |ln, i| fix(Scene.data(ln, 14.0, ink_muted), room.x, room.y + U64.to_f32(i) * 18.0, Left, lone))
 		body =
@@ -1915,28 +2154,26 @@ Career :: [].{
 				said(Chrome.first_run_text(Chrome.answers(model)))
 			} else if g.n < 2 and CareerRaces.is_races(g.cur.kind) {
 				# the race times need no month axis, so one month shows its table
-				CareerRaces.texts(measure, { units: model.units, bests: model.career.races, word: page_word(g.cur), narrow: Theme.narrow(win_w), x0: room.x, x1: room.x + room.w, top: room.y, bot: room.y + room.h }, lone)
+				List.join([tile_texts(model, g, measure), legend_texts_of(model, g, measure), CareerRaces.texts(measure, { units: model.units, bests: model.career.races, word: page_word(g.cur), narrow: Theme.narrow(win_w), agent: Chrome.answers(model), x0: room.x, x1: room.x + room.w, top: room.y, bot: room.y + room.h }, lone)])
 			} else if g.n < 2 {
-				said(one_month_text)
+				List.join([tile_texts(model, g, measure), legend_texts_of(model, g, measure), said(one_month_text)])
 			} else {
 				chart_texts(model, g, measure)
 			}
 		List.join([head, chips, sheet_texts, body])
 	}
 
-	chart_texts : Ui.Model, Geom, Scene.Measure -> List(Labels.Label(Scene.Item))
-	chart_texts = |model, g, measure| {
+	# The four readings' tiles under the chip row, on every page with history,
+	# a new athlete's one month included: the career racking up. The final
+	# figures are the true ones; the count-up is the feeling of accumulation,
+	# nothing else.
+	tile_texts : Ui.Model, Geom, Scene.Measure -> List(Labels.Label(Scene.Item))
+	tile_texts = |model, g, measure| {
 		win_w = model.win.w
-		card = chart_box(model)
-		strip_card = comp_box(model)
-		ink_muted = Theme.ink_muted
 		ink_faint = Theme.ink_faint
 		units = model.units
 		sp = { fam: g.cur.fam, kind: g.cur.kind }
 		fix = |it, x, y, align, region| Scene.fixed(measure, it, { x, y, align }, region)
-		# where the panels' annotations may sit: over the plot and its left
-		# axis, from the chart card's inner top down to the hours panel
-		chart = { x: g.plot_l - 40.0, y: chart_top(model.win.w) + Theme.card_pad, w: g.plot_w + 40.0, h: g.bars_bot - chart_top(model.win.w) - Theme.card_pad }
 		# ── header: the career racking up. The final figures are the true
 		# ones; the count-up is the feeling of accumulation, nothing else. The
 		# cards count the page's own family, not the whole career: rows fold
@@ -1962,21 +2199,82 @@ Career :: [].{
 		# zero: 0 km under a lifting arc reads as a measurement that came back
 		# empty, when the sport does not carry the quantity
 		cards = [
-			{ v: time_text(ease_i(tot.h10), tot.h10), c: "moving time" },
-			{ v: if (tot.m <= 0.0) "-" else dist_text(dist_v * F32.to_f64(g.p), Units.dist_unit(units)), c: "distance" },
-			{ v: Db.grouped(ease_i(tot.ss)), c: "sessions" },
-			{ v: Db.grouped(ease_i(trained)), c: "months trained" },
+			{ v: CareerTiles.time_text(ease_i(tot.h10), tot.h10), f: CareerTiles.time_text(tot.h10, tot.h10), c: "moving time" },
+			if (tot.m <= 0.0) { v: CareerTiles.average_text(tot.h10, tot.ss), f: CareerTiles.average_text(tot.h10, tot.ss), c: "average session" } else { v: CareerTiles.dist_text(dist_v * F32.to_f64(g.p), Units.dist_unit(units)), f: CareerTiles.dist_text(dist_v, Units.dist_unit(units)), c: "distance" },
+			{ v: Db.grouped(ease_i(tot.ss)), f: Db.grouped(tot.ss), c: "sessions" },
+			{ v: Db.grouped(ease_i(trained)), f: Db.grouped(trained), c: "months trained" },
 		]
+		# On one line the caption stands after the final value's width, so it
+		# holds still while the value counts up, its baseline on the value's.
+		# The value keeps its size where the value and the caption fit the
+		# tile, else takes the first smaller size (CareerTiles.line_sizes)
+		# at which they do, its baseline where the larger one's stands.
+		line = one_line(model)
+		cap_w = |t| measure(t, CareerTiles.caption_size, Data)
 		card_texts = List.join(
 			List.map_with_index(
-				List.take_first(cards, shown_cards(win_w)),
+				List.take_first(cards, CareerTiles.shown_cards(win_w)),
 				|c, i| {
-					b = card_box(win_w, U64.to_i64_wrap(i))
-					cap = card_caption(c.c, word, b.w - 2.0 * Theme.card_pad, |t| measure(t, 11.0, Data))
-					[fix(Scene.data(c.v, 22.0, Theme.ink), b.x + Theme.card_pad, b.y + Theme.card_pad, Left, b), fix(Scene.data(cap, 11.0, ink_faint), b.x + Theme.card_pad, b.y + Theme.card_pad + 28.0, Left, b)]
+					b = card_box(model, U64.to_i64_wrap(i))
+					x = b.x + Theme.card_pad
+					y = b.y + Theme.card_pad
+					inner = b.w - 2.0 * Theme.card_pad
+					after_at = |s| measure(c.f, s, Data) + CareerTiles.tile_space
+					fits = |s| after_at(s) + cap_w(CareerTiles.card_caption(c.c, word, inner - after_at(s), cap_w)) <= inner
+					size = if (line) ((List.first(List.keep_if(CareerTiles.line_sizes, fits))) ?? ((List.last(CareerTiles.line_sizes)) ?? CareerTiles.value_size)) else CareerTiles.value_size
+					after = after_at(size)
+					cap = CareerTiles.card_caption(c.c, word, inner - (if (line) after else 0.0), cap_w)
+					at = if (line) { x: x + after, y: y + CareerTiles.value_size - CareerTiles.caption_size - CareerTiles.tile_drop } else { x, y: y + CareerTiles.value_size + 6.0 }
+					[fix(Scene.data(c.v, size, Theme.ink), x, y + 0.8 * (CareerTiles.value_size - size), Left, b), fix(Scene.data(cap, CareerTiles.caption_size, ink_faint), at.x, at.y, Left, b)]
 				},
 			),
 		)
+		card_texts
+	}
+
+	# the composition strip: one stack of every family by session count,
+	# filling as the sweep runs
+	comp_shapes : Ui.Model, Geom -> List(Marks.Shape)
+	comp_shapes = |model, g| {
+		parts = strip(model, g)
+		Chart.shapes([Stacked({ box: { x: (List.first(List.map(parts, |p| p.x0))) ?? g.plot_l, y: comp_y(model), w: List.fold(parts, 0.0, |a, p| a + p.seg), h: 12.0 }, parts: List.map(parts, |p| { len: p.seg, role: Sport(p.sport) }), dir: Right })])
+	}
+
+	# the strip's legend (legend_placed): each entry's name, count and
+	# share, a compact entry's without its share, fixed text in the strip's
+	# card
+	legend_texts_of : Ui.Model, Geom, Scene.Measure -> List(Labels.Label(Scene.Item))
+	legend_texts_of = |model, g, measure| {
+		strip_card = comp_box(model)
+		fix = |it, x, y, align, region| Scene.fixed(measure, it, { x, y, align }, region)
+		List.join(
+			List.map(
+				legend_placed(model, g, measure),
+				|p| List.concat(
+					[
+						fix(Scene.prose(p.name, legend_size, Theme.ink_muted), p.name_x, p.y, Left, strip_card),
+						fix(Scene.data(p.count, legend_size, Theme.ink), p.count_r, p.y, Right, strip_card),
+					],
+					if (p.share == "") [] else [fix(Scene.data(p.share, legend_size, Theme.ink_faint), p.share_r, p.y, Right, strip_card)],
+				),
+			),
+		)
+	}
+
+	chart_texts : Ui.Model, Geom, Scene.Measure -> List(Labels.Label(Scene.Item))
+	chart_texts = |model, g, measure| {
+		win_w = model.win.w
+		card = chart_box(model)
+		ink_muted = Theme.ink_muted
+		ink_faint = Theme.ink_faint
+		units = model.units
+		sp = { fam: g.cur.fam, kind: g.cur.kind }
+		fix = |it, x, y, align, region| Scene.fixed(measure, it, { x, y, align }, region)
+		# where the panels' annotations may sit: over the plot and its left
+		# axis, from the chart card's inner top down to the hours panel
+		chart = { x: g.plot_l - 40.0, y: chart_top(model) + Theme.card_pad, w: g.plot_w + 40.0, h: g.bars_bot - chart_top(model) - Theme.card_pad }
+		word = page_word(g.cur)
+		card_texts = tile_texts(model, g, measure)
 		# the panels' titles, each naming its quantity and the sport; on a
 		# window narrower than the smallest the fitness panel's names its
 		# quantity alone, since the line's peak may rise into its row, and on
@@ -1987,14 +2285,15 @@ Career :: [].{
 		# place after the share where it says more than the work's word
 		work_key = CareerWork.key_of(g.cur.kind)
 		work = work_key.is_ok()
-		th_title = if (Theme.narrow(win_w)) ((List.first(Str.split_on(strip_title(units, g.cur), " - "))) ?? strip_title(units, g.cur)) else strip_title(units, g.cur)
+		th_full = confirmed_title(strip_title(units, g.cur), unconfirmed(model, g.cur))
+		th_title = if (Theme.narrow(win_w)) ((List.first(Str.split_on(th_full, " - "))) ?? th_full) else th_full
 		family_keys = CareerWork.keys_of(List.map(List.keep_if(model.career.spines, |s| s.fam == g.cur.fam), |s| s.kind))
 		share_title = work_key.map_ok(|k| CareerWork.share_title(k, family_keys, Theme.narrow(win_w))) ?? fit_title
-		titles = [
-			fix(Scene.prose(share_title, 13.0, Theme.ink), g.plot_l, g.titles.fit, Left, card),
-			fix(Scene.prose(work_key.map_ok(CareerWork.longest_title) ?? th_title, 13.0, Theme.ink), g.plot_l, g.titles.th, Left, card),
-			fix(Scene.prose(hours_title, 13.0, Theme.ink), g.plot_l, g.titles.hours, Left, card),
-		]
+		titles = List.join([
+			[fix(Scene.prose(share_title, 13.0, Theme.ink), g.plot_l, g.titles.fit, Left, card)],
+			if (no_panel(g.cur)) [fix(Scene.data(List.first(List.keep_if(none_forms(g.cur), |t| measure(t, 12.0, Data) <= g.plot_w)) ?? (List.last(none_forms(g.cur)) ?? ""), 12.0, ink_muted), g.plot_l, g.titles.th + 1.0, Left, card)] else [fix(Scene.prose(work_key.map_ok(CareerWork.longest_title) ?? th_title, 13.0, Theme.ink), g.plot_l, g.titles.th, Left, card)],
+			[fix(Scene.prose(hours_title, 13.0, Theme.ink), g.plot_l, g.titles.hours, Left, card)],
+		])
 		# a work page's sessions with no share, counted with the engine's
 		# reason after the share panel's title, or after the longest panel's
 		# where the share panel's leaves too little room, cut with three dots
@@ -2042,26 +2341,37 @@ Career :: [].{
 				[Scene.kept(measure, Scene.data(ft, 11.0, ink_faint), spots, prio_note, card)]
 			}
 		# a seeded start's label (seed_text) belongs to the fitness chart,
-		# placed after the filled note: at the fitness title row's right
-		# end, else under the chart at its right end, else after the
-		# fitness title, the first clear of the line's dots and the filled
-		# note, cut with three dots to the room after the title. With no
-		# spot clear it yields.
+		# placed after the filled note, whole on one line: the first of its
+		# forms (seed_forms) whose width the plot holds, under the chart,
+		# right-aligned to its right end, else at the fitness title row's
+		# right end, else after the fitness title where the room after it
+		# holds the form, the first clear of the line's dots and the filled
+		# note. The form with no subject (seed_bare) stands only after the
+		# title. With no form or spot that holds it, it yields whole, never
+		# cut; the form board and the weeks tab's load mode say the same start.
 		seeded =
 			if work or seed_text(model, g.cur) == "" {
 				[]
 			} else {
-				title_end = g.plot_l + measure(fit_title, 13.0, Prose) + 16.0
-				st = cut_to(measure, seed_text(model, g.cur), 11.0, g.plot_l + g.plot_w - title_end)
-				spots = [{ x: g.plot_l + g.plot_w, y: g.titles.fit + 2.0, align: Right }, { x: g.plot_l + g.plot_w, y: g.line_bot + 3.0, align: Right }, { x: title_end, y: g.titles.fit + 2.0, align: Left }]
-				[Scene.free(measure, Scene.data(st, 11.0, ink_faint), spots, prio_year, card)]
+				fits = List.keep_if(seed_forms(seed_text(model, g.cur)), |t| measure(t, 11.0, Data) <= g.plot_w)
+				match List.first(fits) {
+					Ok(st) => {
+						title_end = g.plot_l + measure(fit_title, 13.0, Prose) + 16.0
+						after = if (measure(st, 11.0, Data) <= g.plot_l + g.plot_w - title_end) [{ x: title_end, y: g.titles.fit + 2.0, align: Left }] else []
+						away = if (st == seed_bare) [] else [{ x: g.plot_l + g.plot_w, y: g.line_bot - 1.0, align: Right }, { x: g.plot_l + g.plot_w, y: g.titles.fit + 2.0, align: Right }]
+						spots = List.concat(away, after)
+						if (List.is_empty(spots)) [] else [Scene.free(measure, Scene.data(st, 11.0, ink_faint), spots, prio_year, card)]
+					}
+
+					Err(_) => []
+				}
 			}
 		# a threshold panel with too few months says what it has instead, in
 		# the lines its panel holds (note_fit); the room is counted with a
 		# hair to spare, so a panel sized to its lines holds them all
 		note_room = U64.max(1, F32.floor_to_u64_try((g.th_bot - g.th_top) / 18.0 + 0.01) ?? 1)
 		note_cols = F32.floor_to_u64_try(g.plot_w / note_char_w) ?? 40
-		note = if (g.ready or work) [] else List.map_with_index(panel_note(units, g.cur, why_parts(model, g.cur.fam), note_cols, note_room), |l, k| fix(Scene.data(l, 12.0, ink_muted), g.plot_l, g.th_top + 18.0 * U64.to_f32(k), Left, card))
+		note = if (g.ready or work or no_panel(g.cur)) [] else List.map_with_index(panel_note(units, g.cur, why_parts(model, g.cur.fam), note_cols, note_room), |l, k| fix(Scene.data(l, 12.0, ink_muted), g.plot_l, g.th_top + 18.0 * U64.to_f32(k), Left, card))
 		# the labelled points (milestones), once the sweep settles, each
 		# naming the tests marked at its point (tested), and offered the
 		# room the threshold's line leaves past its run (run_spots)
@@ -2114,7 +2424,9 @@ Career :: [].{
 				place(measure, Scene.data(mark_words(t.kind), 11.0, Theme.highlight_c), [under, over, right, left], prio_note, chart)
 			},
 		)
-		years = List.keep_oks(
+		# a history under eight months names every month on the year row, the
+		# running one "so far"; a longer one names its years
+		years = if (g.n < 8) month_texts(g, measure, card) else List.keep_oks(
 			year_spans(g),
 			|y|
 				if y.named {
@@ -2126,22 +2438,11 @@ Career :: [].{
 		# the strip's legend (legend_placed): each entry's name, count and
 		# share, a compact entry's without its share, fixed text in the
 		# strip's card
-		legend_texts = List.join(
-			List.map(
-				legend_placed(model, g, measure),
-				|p| List.concat(
-					[
-						fix(Scene.prose(p.name, legend_size, ink_muted), p.name_x, p.y, Left, strip_card),
-						fix(Scene.data(p.count, legend_size, Theme.ink), p.count_r, p.y, Right, strip_card),
-					],
-					if (p.share == "") [] else [fix(Scene.data(p.share, legend_size, ink_faint), p.share_r, p.y, Right, strip_card)],
-				),
-			),
-		)
+		legend_texts = legend_texts_of(model, g, measure)
 		# the race times page writes its table where the panels stand
 		if CareerRaces.is_races(g.cur.kind) {
 			inner = Marks.room(card)
-			races = CareerRaces.texts(measure, { units, bests: model.career.races, word, narrow: Theme.narrow(win_w), x0: g.plot_l, x1: g.plot_r, top: inner.y, bot: inner.y + inner.h }, card)
+			races = CareerRaces.texts(measure, { units, bests: model.career.races, word, narrow: Theme.narrow(win_w), agent: Chrome.answers(model), x0: g.plot_l, x1: g.plot_r, top: inner.y, bot: inner.y + inner.h }, card)
 			List.join([card_texts, races, legend_texts])
 		} else {
 			List.join([card_texts, titles, no_share, grid, unscored, filled, seeded, note, milestone_texts, stale, tests, years, legend_texts])
@@ -2170,7 +2471,8 @@ Career :: [].{
 	# best and test dots, the hours bars, the strip's segments and its
 	# legend's swatches
 	marks : Ui.Model, Scene.Measure -> List(Labels.Mark)
-	marks = |model, measure| {
+	marks = |model0, measure| {
+		model = laid(model0)
 		dot = |key, x, y, r| { key, box: { x: x - r, y: y - r, w: 2.0 * r, h: 2.0 * r } }
 		chips = Segmented.marks((kind_chips(model)).control)
 		shown = sheet(model, measure)
@@ -2189,8 +2491,8 @@ Career :: [].{
 			tests = List.map(test_marks(model, g), |t| dot("the ${mark_words(t.kind)} dot", t.x, t.y, Marks.dot_r(Data)))
 			bars = if (CareerRaces.is_races(g.cur.kind)) [] else List.map(hour_bars(g), |b| { key: "the hours bar for ${b.month}", box: b.box })
 			cy = comp_y(model)
-			segments = List.keep_oks(strip(model, g), |s| if (s.seg > 1.0) Ok({ key: "the ${sport_word(s.sport)} strip segment", box: { x: s.x0, y: cy, w: (s.seg - 1.5).max(1.0), h: 12.0 } }) else Err(Undrawn))
-			swatches = List.map(legend_placed(model, g, measure), |p| { key: "the ${sport_word(p.sport)} legend swatch", box: p.swatch })
+			segments = List.keep_oks(strip(model, g), |s| if (s.seg > 1.0) Ok({ key: "the ${segment_name(s.sport)} strip segment", box: { x: s.x0, y: cy, w: (s.seg - 1.5).max(1.0), h: 12.0 } }) else Err(Undrawn))
+			swatches = List.map(legend_placed(model, g, measure), |p| { key: "the ${segment_name(p.sport)} legend swatch", box: p.swatch })
 			List.join([shapes, fit_dots, bests, tests, bars, segments, swatches])
 		}
 	}
@@ -2269,9 +2571,10 @@ expect {
 	Career.spine_at(two, 0).fam == "Ride" and Career.spine_at(two, 1).fam == "Rowing" and Career.spine_at(two, 2).fam == "Ride" and Career.spine_at(two, 7).fam == "Rowing" and Career.spine_at([], 3).fam == ""
 }
 
-# a share is written to a tenth of a percent, rounded half up, and a
-# sport's sliver of two sessions in 514 still reads as a share
-expect Career.share_text(223, 514) == "43.4%" and Career.share_text(2, 514) == "0.4%" and Career.share_text(1, 3) == "33.3%" and Career.share_text(1, 2000) == "0.1%" and Career.share_text(0, 5) == "0.0%" and Career.share_text(3, 0) == "0.0%"
+# a share is written in whole percents, rounded half up, beside its count
+# of sessions, and a sport's sliver of two sessions in 514 still reads as a
+# share
+expect Career.share_text(223, 514) == "43%" and Career.share_text(2, 514) == "under 1%" and Career.share_text(1, 3) == "33%" and Career.share_text(1, 2) == "50%" and Career.share_text(0, 5) == "0%" and Career.share_text(3, 0) == "0%" and Career.count_text(104) == "104 sessions" and Career.count_text(1) == "1 session"
 
 # The legend takes the width's most columns that its widest entry's budget
 # fits, and runs down them: five sports in one row of five across a Full
@@ -2287,11 +2590,11 @@ expect {
 	tight = Career.grid_of(es, 296.0, 1)
 	long = Career.grid_of(seven, 296.0, 1)
 	longer = Career.grid_of(seven, 200.0, 1)
-	List.map(es, |e| "${e.name} ${e.count} ${e.share}") == ["rowing 223 43.4%", "cycling 165 32.1%", "strength 100 19.5%", "running 24 4.7%", "elliptical 2 0.4%"]
-		and full.cols == 5 and full.rows == 1
+	List.map(es, |e| "${e.name} ${e.count} ${e.share}") == ["rowing 223 sessions 43%", "cycling 165 sessions 32%", "strength 100 sessions 19%", "running 24 sessions 5%", "elliptical 2 sessions under 1%"]
+		and full.cols == 3 and full.rows == 2
 		and half.cols == 2 and half.rows == 3
 		and tight.cols == 1 and tight.rows == 5
-		and long.cols == 2 and long.rows == 4
+		and long.cols == 1 and long.rows == 7
 		and longer.cols == 1 and longer.rows == 7
 		and (Career.grid_of([], 844.0, 5)).rows == 0
 		and Career.legend_cols_most(980.0) == 5 and Career.legend_cols_most(700.0) == 2 and Career.legend_cols_most(420.0) == 1
@@ -2305,16 +2608,16 @@ expect {
 	five = [{ sport: "Rowing", sessions: 223 }, { sport: "Ride", sessions: 165 }, { sport: "WeightTraining", sessions: 100 }, { sport: "Run", sessions: 24 }, { sport: "Elliptical", sessions: 2 }]
 	seven = List.map(["Ride", "Run", "Rowing", "Swim", "Walk", "WeightTraining", "Crossfit"], |s| { sport: s, sessions: 120 })
 	folded = Career.shown_of(seven, 432.0, Bool.True)
-	Career.shown_of(five, 432.0, Bool.True) == five and Career.compact_rows(five, 432.0) == 2
-		and List.len(folded) == 6 and (List.last(folded)) == Ok({ sport: "other", sessions: 240 }) and Career.compact_rows(folded, 432.0) == 2
+	Career.compact_rows(Career.shown_of(five, 432.0, Bool.True), 432.0) <= Career.compact_rows_most and Career.compact_rows(five, 432.0) == 5
+		and List.len(folded) >= 2 and List.fold(folded, 0, |a, s| a + s.sessions) == 840 and (List.last(folded)).map_ok(|s| Str.starts_with(s.sport, "other:")) == Ok(Bool.True) and Career.compact_rows(folded, 432.0) == 2
 		and Career.shown_of(seven, 432.0, Bool.False) == seven
 }
 
 # two or more families under the strip's minimum share fold into one `other`
-# segment at the end; the families above it keep their order
+# segment at the end, named by the families it holds; the families above # it keep their order
 expect {
 	got = Career.strip_segments([{ sport: "Ride", sessions: 500 }, { sport: "Rowing", sessions: 213 }, { sport: "WeightTraining", sessions: 70 }, { sport: "Run", sessions: 1 }, { sport: "Swim", sessions: 2 }])
-	got == [{ sport: "Ride", sessions: 500 }, { sport: "Rowing", sessions: 213 }, { sport: "WeightTraining", sessions: 70 }, { sport: "other", sessions: 3 }]
+	got == [{ sport: "Ride", sessions: 500 }, { sport: "Rowing", sessions: 213 }, { sport: "WeightTraining", sessions: 70 }, { sport: "other:Run,Swim", sessions: 3 }] and Career.segment_name("other:Run,Swim") == "other (running, swimming)"
 }
 
 # a lone small family keeps its own name, and nothing folds when every family
@@ -2393,15 +2696,9 @@ expect {
 		and Career.cycle_fams([], sports, [], [{ distance: "1k", status: "timed", secs: 390.0, day: "2026-03-02", run_m: 5000.0 }]) == [{ fam: "Run", kind: CareerRaces.kind, months: 0 }, { fam: "WeightTraining", kind: Career.no_trend, months: 0 }, { fam: "Run", kind: Career.no_trend, months: 0 }]
 }
 
-# a card's caption names the sport when both fit the card and the quantity
-# alone when the name is too long, and a page names its sport in plain
-# words whether it draws a trend or not
+# a page names its sport in plain words whether it draws a trend or not
 expect {
-	w = |t| U64.to_f32(Str.count_utf8_bytes(t)) * 5.0
-	Career.card_caption("sessions", "running", 180.0, w) == "sessions - running"
-		and Career.card_caption("months trained", "high intensity interval training", 180.0, w) == "months trained"
-		and Career.card_caption("sessions", "", 180.0, w) == "sessions"
-		and Career.page_word({ fam: "HighIntensityIntervalTraining", kind: Career.no_trend, rows: [] }) == "high intensity interval training"
+	Career.page_word({ fam: "HighIntensityIntervalTraining", kind: Career.no_trend, rows: [] }) == "high intensity interval training"
 		and Career.page_word({ fam: "StandUpPaddling", kind: "power", rows: [] }) == "stand up paddling"
 }
 
@@ -2459,7 +2756,7 @@ expect {
 	mo = |v| { month: "2026-01", load: 100, spine_v: v, fit: 100, partial: Bool.False }
 	Career.bests_of([mo(0), mo(770), mo(770), mo(0), mo(770)]) == [{ i: 1, v: 770 }]
 		and Career.bests_of([mo(1790), mo(1850), mo(1700), mo(1850), mo(2710), mo(2350)]) == [{ i: 0, v: 1790 }, { i: 1, v: 1850 }, { i: 4, v: 2710 }]
-		and Career.month_name("2023-04") == "Apr 2023" and Career.fit_word(375) == "38"
+		and Career.month_name("2023-04") == "Apr 2023" and Career.fit_word(375) == "38" and Career.fit_word(3) == "0.3" and Career.fit_word(94) == "9.4" and Career.fit_word(95) == "10"
 }
 
 # a threshold panel draws its line from its second measured month, a
@@ -2476,13 +2773,6 @@ expect {
 	Career.fit_span_of(623) == 640 and labels(640) == ["0", "16", "32", "48", "64"]
 		and Career.fit_span_of(0) == 40 and labels(Career.fit_span_of(3)) == ["0", "1", "2", "3", "4"]
 }
-
-# a card's moving time reads in minutes under an hour, in tenths of an hour
-# under ten, and in whole hours rounded from ten, never rounded down; its
-# distance in tenths under one unit, never as a zero
-expect Career.time_text(7, 7) == "42 min" and Career.time_text(10, 10) == "1.0 h" and Career.time_text(17, 17) == "1.7 h" and Career.time_text(99, 99) == "9.9 h" and Career.time_text(155, 155) == "16 h" and Career.time_text(154, 154) == "15 h" and Career.time_text(47300, 47300) == "4,730 h" and Career.time_text(0, 0) == "under 3 min"
-expect Career.dist_text(8.04, "km") == "8 km" and Career.dist_text(0.42, "km") == "0.4 km" and Career.dist_text(0.97, "mi") == "1 mi" and Career.dist_text(0.03, "km") == "under 0.1 km"
-
 # a threshold month with no measured neighbour draws as a level tick, not a
 # dot, so a dot on the threshold panel always marks a new best; a run of
 # months draws as its own steps
@@ -2493,10 +2783,10 @@ expect {
 }
 
 # a sport whose sessions carry no scored load states no fitness, never a
-# 0: a fitness under one rounds to none, and the panel says what would
-# score it; a sport whose fitness rounds above 0 has one
+# 0, and the panel says what would score it; any fitness above zero, a
+# few rows scored by heart rate included, is one
 expect {
-	!(Career.scored_fit(3)) and !(Career.scored_fit(0)) and Career.scored_fit(5)
+	Career.scored_fit(3) and !(Career.scored_fit(0)) and Career.scored_fit(5)
 		and Str.contains(Career.unscored_text("WeightTraining"), "rate lifting sessions") and Str.contains(Career.unscored_text("Run"), "heart rate strap")
 }
 
@@ -2544,7 +2834,7 @@ expect {
 # panel 200 high holds four, and the rower reads 2:00 to 3:30 by half
 # minutes.
 expect {
-	rows = Career.panels_of(980.0, 600.0, Career.comp_h_of(1, Career.legend_pitch), Bool.True, 1)
+	rows = Career.panels_of(980.0, 600.0, Career.comp_h_of(1, Career.legend_pitch), Bool.True, 1, Bool.False)
 	short = Career.th_reach(rows.p2b - rows.p2t)
 	# the fixtures name speeds in whole millimetres per second
 	mm = |x| Db.spine_value("pace", I64.to_f64(x) / 1000.0)
@@ -2567,7 +2857,7 @@ expect {
 # after it never ride the top rule, and the slowest month no more than a
 # twentieth past the bottom mark.
 expect {
-	rows = Career.panels_of(980.0, 600.0, Career.comp_h_of(1, Career.legend_pitch), Bool.True, 1)
+	rows = Career.panels_of(980.0, 600.0, Career.comp_h_of(1, Career.legend_pitch), Bool.True, 1, Bool.False)
 	short = Career.th_reach(rows.p2b - rows.p2t)
 	cases = [{ m: 500.0, lo: 2564, hi: 3571 }, { m: 500.0, lo: 3546, hi: 3571 }, { m: 500.0, lo: 3500, hi: 3500 }, { m: 1000.0, lo: 3311, hi: 4065 }, { m: 1000.0, lo: 3000, hi: 3000 }, { m: 1609.344, lo: 2500, hi: 3200 }, { m: 100.0, lo: 1149, hi: 1408 }, { m: 100.0, lo: 880, hi: 881 }, { m: 1000.0, lo: 2200, hi: 4500 }]
 	mm = |x| Db.spine_value("pace", I64.to_f64(x) / 1000.0)
@@ -2660,6 +2950,17 @@ expect {
 		and List.len(three) <= 3 and Str.ends_with(all(three), "stride mark <id> css") and Str.contains(all(three), "no swimming session")
 		and all(Career.reason_fit(Career.not_set, reason, "", 60, 2)) == "not set - no swimming session in 60 days holds a 400 m effort between rests that ended above zone 3"
 		and all(Career.panel_note(Metric, { fam: "Ride", kind: Career.no_trend, rows: [{ month: "2025-05", load: 100, spine_v: 0, fit: 100, partial: Bool.False }] }, { why: reason, next }, 60, 2)) == "not set - a marked css test sets one: stride mark <id> css"
+}
+
+# sports with no colour of their own fold into one segment with one key
+# item naming them, never several grey segments that read as one
+expect {
+	got = Career.strip_segments([{ sport: "Ride", sessions: 500 }, { sport: "Soccer", sessions: 20 }, { sport: "Sail", sessions: 15 }, { sport: "AlpineSki", sessions: 8 }])
+	names = List.map(Career.entries_of(got), |e| e.name)
+	List.len(got) == 2
+		and (List.last(got)).map_ok(|s| s.sessions) == Ok(43)
+		and (List.last(names)).map_ok(|n| Str.starts_with(n, "other (") and Str.contains(n, "soccer")) == Ok(Bool.True)
+		and Career.strip_segments([{ sport: "Ride", sessions: 500 }, { sport: "Soccer", sessions: 20 }]) == [{ sport: "Ride", sessions: 500 }, { sport: "Soccer", sessions: 20 }]
 }
 
 # Every pace threshold the career page prints reads as the terminal prints

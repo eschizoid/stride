@@ -2,6 +2,7 @@ import rr.Camera
 import rr.Color
 import rr.Draw
 import core.Fmt
+import core.Say
 import core.Sports
 import core.Units
 import map.Geo
@@ -26,6 +27,7 @@ import Segmented
 import StateMap
 import Theme
 import Ui
+import Wrap
 
 Map :: [].{
 	# The map view: every GPS session drawn over the street map, in Web
@@ -274,7 +276,7 @@ Map :: [].{
 	list_view : Ui.Model, Scene.Measure -> Try(MapList.View, [Closed])
 	list_view = |model, measure|
 		if list_open(model) {
-			r = rect(model.win)
+			r = rect_of(model)
 			match picker_panel(model) {
 				Ok(p) => MapList.view(model, measure, p.list, Bool.True)
 				Err(_) => MapList.view(model, measure, { x: list_left(model), y: MapList.top_y, w: MapList.width_of(model.win.w), h: r.y + r.h - 12.0 - MapList.top_y }, Bool.False)
@@ -296,12 +298,12 @@ Map :: [].{
 	# where the map of the places stands with the list at this window
 	# (MapPicker.arranged): beside it, above it, or nowhere
 	arrangement : Ui.Model -> MapPicker.Arrangement
-	arrangement = |model| MapPicker.arranged(rect(model.win), model.win.w)
+	arrangement = |model| MapPicker.arranged(rect_of(model), model.win.w)
 
 	# the panel that would hold the list and the map of the places at this
 	# window, open or not, and the panel while the list is open
 	panel_at : Ui.Model -> Try(MapPicker.Panel, [NoPanel])
-	panel_at = |model| (MapPicker.panel(rect(model.win), model.win.w, list_left(model), List.len(model.map.data.places))).map_err(|_| NoPanel)
+	panel_at = |model| (MapPicker.panel(rect_of(model), model.win.w, list_left(model), List.len(model.map.data.places))).map_err(|_| NoPanel)
 
 	picker_panel : Ui.Model -> Try(MapPicker.Panel, [NoPanel])
 	picker_panel = |model| if (list_open(model)) panel_at(model) else Err(NoPanel)
@@ -407,6 +409,11 @@ Map :: [].{
 
 	# playback's clock as the route time every marker shows: hours and
 	# minutes into each session
+	# the map's corner note, its play clock and its empty line stand this far
+	# inside its corner, as every card's text stands inside its card
+	corner_in : F32
+	corner_in = Theme.card_pad
+
 	clock_text : F32 -> Str
 	clock_text = |secs| {
 		m = (F32.round_to_u64_try(F32.div_floor_by(secs, 60.0))) ?? 0
@@ -417,14 +424,16 @@ Map :: [].{
 
 	# the empty map's note, true to why it is empty (Db.RouteGap): nothing
 	# synced, routes the next sync fetches, answers that would not read, or
-	# sessions that carry no GPS at all
-	no_routes_text : Db.RouteGap -> Str
-	no_routes_text = |gap|
+	# sessions that carry no GPS at all. A sync is the U key either way; a
+	# fetch the key does not make is the coach's beside a coach agent and a
+	# command in a terminal without one (core Say).
+	no_routes_text : Db.RouteGap, Bool -> Str
+	no_routes_text = |gap, agent|
 		match gap {
-			NothingSynced => "nothing synced yet - stride sync fetches a GPS route per outdoor session"
-			Owed => "no GPS routes yet - stride sync fetches one per outdoor session"
-			Unread => "no GPS route would read - stride sync --all asks for them again"
-			NoGps => "no GPS routes - the synced sessions carry none (indoor sessions have no GPS)"
+			NothingSynced => "nothing synced yet - press U to sync, which fetches your sessions and their GPS routes"
+			Owed => "routes not fetched yet - press U to sync, which fetches each outdoor session's GPS route"
+			Unread => Say.coach_or(agent, "no GPS route could be read - ask the coach to fetch them again", "no GPS route could be read - `stride sync --all` fetches them again (it re-reads your whole Strava history)")
+			NoGps => "no GPS routes yet - indoor sessions carry none; an outdoor session recorded with GPS draws here"
 		}
 
 	fetching_text : Str
@@ -444,9 +453,55 @@ Map :: [].{
 			_ => Bool.True
 		}
 
-	# the map's rectangle: the panel between the title row and the hint row
+	# the map's rectangle: the panel between the title row and the hint row,
+	# starting where every card does and ending on the content's right edge;
+	# where the modes' titles take a row of their own under the switch
+	# (title_low), the map starts under that row
+	rect_of : Ui.Model -> Geo.Rect
+	rect_of = |model| rect_at(model.win, title_low(model))
+
+	# the map's rectangle at a window with no places row, as the width alone
+	# decides it (title_below)
 	rect : { w : F32, h : F32 } -> Geo.Rect
-	rect = |win| { x: 36.0, y: 96.0, w: win.w - 72.0, h: win.h - 96.0 - 48.0 }
+	rect = |win| rect_at(win, title_below(win.w))
+
+	rect_at : { w : F32, h : F32 }, Bool -> Geo.Rect
+	rect_at = |win, low| {
+		top = 100.0 + (if (low) title_row else 0.0)
+		{ x: Theme.edge_l, y: top, w: Theme.right_edge(win.w) - Theme.edge_l, h: win.h - top - 48.0 }
+	}
+
+	# A mode's title shares the switch's row while the longest of the three
+	# fits there, after the places' row where one is drawn (title_at), at a
+	# generous advance per character of its 15-point face, so no face
+	# measures it short of the row; else every mode's title takes a row of
+	# its own under the switch, at the same size, never dropped.
+	title_low : Ui.Model -> Bool
+	title_low = |model| title_below_at(title_at(model), model.win.w)
+
+	title_below : F32 -> Bool
+	title_below = |win_w| title_below_at(title_x, win_w)
+
+	title_below_at : F32, F32 -> Bool
+	title_below_at = |x, win_w| List.any([10, 11, 12], |v| x + U64.to_f32(Str.count_utf8_bytes(title_text(v))) * 8.6 > Theme.right_edge(win_w))
+
+	title_row : F32
+	title_row = 26.0
+
+	# The rectangle an opening fits the routes into: the map less the rows
+	# its overlays take at its top (the play clock) and its bottom (the key),
+	# so no route opens under them.
+	fit_rect_of : Ui.Model -> Geo.Rect
+	fit_rect_of = |model| inset_fit(rect_of(model))
+
+	fit_rect : { w : F32, h : F32 } -> Geo.Rect
+	fit_rect = |win| inset_fit(rect(win))
+
+	inset_fit : Geo.Rect -> Geo.Rect
+	inset_fit = |r| { ..r, y: r.y + overlay_row, h: F32.max(0.0, r.h - 2.0 * overlay_row) }
+
+	overlay_row : F32
+	overlay_row = 32.0
 
 	# the camera the view shows: part way through a glide (glide_cam), else
 	# the camera it rests at (rest_cam)
@@ -463,8 +518,8 @@ Map :: [].{
 			model.map.cam
 		} else {
 			match away(model) {
-				Ok(p) => Geo.opening(p.box, { box: p.box, anchor: p.anchor }, rect(model.win))
-				Err(_) => Geo.opening(model.map.data.fit, model.map.data.focus, rect(model.win))
+				Ok(p) => Geo.opening(p.box, { box: p.box, anchor: p.anchor }, fit_rect_of(model))
+				Err(_) => Geo.opening(model.map.data.fit, model.map.data.focus, fit_rect_of(model))
 			}
 		}
 
@@ -597,7 +652,7 @@ Map :: [].{
 
 	# the tiles the camera shows, at the zoom its scale needs (Tiles.view)
 	cells : Ui.Model, Geo.Cam -> List(Tiles.Cell)
-	cells = |model, c| (Tiles.view(c, rect(model.win), model.map.data.origin)).cells
+	cells = |model, c| (Tiles.view(c, rect_of(model), model.map.data.origin)).cells
 
 	# The tiles a camera shows, the nearest first: nearest the pointer while
 	# it is over the map, else the map's middle, by the distance from each
@@ -605,8 +660,8 @@ Map :: [].{
 	# for, and drawn, before the edges.
 	cells_near : Ui.Model, Geo.Cam -> List(Tiles.Cell)
 	cells_near = |model, c| {
-		r = rect(model.win)
-		at = if (on_map(model.win, model.mouse_x, model.mouse_y)) { x: model.mouse_x, y: model.mouse_y } else { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 }
+		r = rect_of(model)
+		at = if (on_map(model, model.mouse_x, model.mouse_y)) { x: model.mouse_x, y: model.mouse_y } else { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 }
 		apart = |cell| {
 			p = Tiles.place(c, r, model.map.data.origin, cell.key.z, cell.col, U64.to_i64_wrap(cell.key.y))
 			half = p.k * Mvt.extent_units / 2.0
@@ -719,7 +774,7 @@ Map :: [].{
 	# draws once, whole.
 	paint_tiles! : Ui.Model, Geo.Cam, [Whole, Squared(F32)], Draw.Frame => {}
 	paint_tiles! = |model, c, how, frame| {
-		r = rect(model.win)
+		r = rect_of(model)
 		o = model.map.data.origin
 		shown = List.keep_oks(cells(model, c), |cell| Tiles.shown(model.map.tiles, cell).map_ok(|s| { cell, s }))
 		match how {
@@ -751,8 +806,8 @@ Map :: [].{
 	# What each mode paints, straight to the frame when the window holds
 	# no picture. The street map goes first, the view's tiles, then the
 	# street map's names over them (names), then the routes over both.
-	# Routes mode draws the routes in the accent; play draws them in strips
-	# coloured by speed band (paint_speed!); heat draws none here, its
+	# Routes mode draws the routes in the accent; play draws them in faint
+	# ink, each frame colouring the part travelled (trail_series); heat draws none here, its
 	# passes being summed into a texture of their own (paint_heat!) and
 	# drawn over the picture, unless the window could not build that
 	# texture, when it draws them as routes mode does.
@@ -806,7 +861,7 @@ Map :: [].{
 					}
 					NoText => draw_names!(frame, model, k, 0.0, placed)
 				}
-				_ = frame.with_scissor!(clip_px(rect(model.win), k), |g| g.with_camera!(zoom, |h| Ok(paint_over!(model, c, h))))
+				_ = frame.with_scissor!(clip_px(rect_of(model), k), |g| g.with_camera!(zoom, |h| Ok(paint_over!(model, c, h))))
 				{}
 			}
 			_ => {}
@@ -870,7 +925,7 @@ Map :: [].{
 	paint_over! : Ui.Model, Geo.Cam, Draw.Frame => {}
 	paint_over! = |model, c, frame| {
 		if model.view == 12 {
-			paint_speed!(model, c, frame)
+			paint_routes!(model, c, |_l| Rug, frame)
 		} else if model.view != 11 or !(heat_ready(model)) {
 			paint_routes!(model, c, route_role, frame)
 		}
@@ -885,8 +940,8 @@ Map :: [].{
 	# place name is drawn under one: in every mode the note in the map's
 	# top-left corner, or in playback with no note the clock there, and in
 	# heat and playback, while there is a route for it to key, a key in
-	# its bottom-left corner: heat's from "less" through the volume ramp to
-	# "more", playback's from "slower" through the speed ramp's steps to
+	# its bottom-left corner: heat's from "fewer passes" through the volume ramp to
+	# "more passes", playback's from "slower" through the speed ramp's steps to
 	# "faster", so the speed colours read as the speeds they are and borrow
 	# no chart meaning. A map with no route draws no key, and its note,
 	# with no picture under it, stands bare in the map's card
@@ -907,7 +962,7 @@ Map :: [].{
 		} else if loading(model) and List.is_empty(model.map.data.routes) {
 			Ok(Scene.prose(loading_text, 13.0, Theme.ink_muted))
 		} else if List.is_empty(model.map.data.routes) {
-			Ok(Scene.prose(no_routes_text(model.map.data.gap), 13.0, Theme.ink_muted))
+			Ok(Scene.prose(no_routes_text(model.map.data.gap, Chrome.answers(model)), 13.0, Theme.ink_muted))
 		} else if base_note(model) != "" {
 			Ok(Scene.prose(base_note(model), 13.0, Theme.ink_muted))
 		} else {
@@ -925,28 +980,28 @@ Map :: [].{
 		}
 
 	# The corner's text as the map holds it: whole while it fits between the
-	# map's insets, else cut with three dots to the room, as a narrow window
-	# beside the coach panel leaves a long note.
-	fitted : Ui.Model, Scene.Measure, Scene.Item -> Scene.Item
-	fitted = |model, measure, it| {
-		room = (rect(model.win)).w - 28.0 - chip_pad
-		if (measure(it.text, it.size, it.face) <= room) it else { ..it, text: cut_to(measure, it, it.text, room) }
+	# map's insets, else wrapped by phrase onto as many lines as it needs
+	# (Wrap.to_room), as a narrow window beside the coach panel leaves a
+	# long note; every word of it stays.
+	corner_lines : Ui.Model, Scene.Measure, Scene.Item -> List(Scene.Item)
+	corner_lines = |model, measure, it| {
+		room = (rect_of(model)).w - 28.0 - chip_pad
+		List.map(Wrap.to_room(measure, it.text, it.size, it.face, room), |t| { ..it, text: t })
 	}
 
-	cut_to : Scene.Measure, Scene.Item, Str, F32 -> Str
-	cut_to = |measure, it, s, room| {
-		shorter = Str.trim_end(Glyphs.shorter(s))
-		if (shorter == "") "..."
-		else if (measure("${shorter}...", it.size, it.face) <= room) "${shorter}..."
-		else cut_to(measure, it, shorter, room)
-	}
+	# the room from one of the corner's lines to the next
+	corner_pitch : Scene.Item -> F32
+	corner_pitch = |it| it.size + 4.0
 
-	# the corner's chip, sized to the text it backs
+	# the corner's chip, sized to the lines it backs
 	corner_chip : Ui.Model, Scene.Measure -> Try(Labels.Rect, [NoCorner])
 	corner_chip = |model, measure| {
-		r = rect(model.win)
-		it = fitted(model, measure, corner_text(model)?)
-		box = { x: r.x + 14.0 - chip_pad, y: r.y + 14.0 - chip_pad, w: Scene.width(measure, it) + 2.0 * chip_pad, h: it.size + 2.0 + 2.0 * chip_pad }
+		r = rect_of(model)
+		it = corner_text(model)?
+		lines = corner_lines(model, measure, it)
+		w = List.fold(lines, 0.0, |a, l| F32.max(a, Scene.width(measure, l)))
+		n = U64.to_f32(U64.max(1, List.len(lines)))
+		box = { x: r.x + corner_in - chip_pad, y: r.y + corner_in - chip_pad, w: w + 2.0 * chip_pad, h: (n - 1.0) * corner_pitch(it) + it.size + 2.0 + 2.0 * chip_pad }
 		if (under_list(model, measure, box)) Err(NoCorner) else Ok(box)
 	}
 
@@ -963,36 +1018,70 @@ Map :: [].{
 	heat_key_n : U64
 	heat_key_n = 8
 
-	# A mode's key: the word at its low end, its swatches' colours low to
-	# high, and the word at its high end. Heat's samples the ramp the shader
-	# tone-maps through, playback's is the speed ramp's steps, slowest first.
-	Key : { lo : Str, steps : List(Color.Rgba), hi : Str }
+	# A mode's key: first its named swatches, each a colour and its word,
+	# then the word at a ramp's low end, the ramp's colours low to high and
+	# the word at its high end. Routes names each sport the map draws, by
+	# its colour; heat samples the ramp the shader tone-maps through;
+	# playback names the faint ink of the part not yet travelled, then the
+	# speed ramp's steps, slowest first.
+	Key : { items : List({ color : Color.Rgba, word : Str }), lo : Str, steps : List(Color.Rgba), hi : Str }
 
 	key_of : Ui.Model -> Try(Key, [NoKey])
 	key_of = |model|
 		if List.is_empty(model.map.data.routes) {
 			Err(NoKey)
 		} else if model.view == 11 {
-			Ok({ lo: "less", steps: List.map_with_index(List.repeat(0, heat_key_n), |_z, i| Motion.heat_rgba(U64.to_f32(i) / U64.to_f32(heat_key_n - 1))), hi: "more" })
+			Ok({ items: [], lo: "fewer passes", steps: List.map_with_index(List.repeat(0, heat_key_n), |_z, i| Motion.heat_rgba(U64.to_f32(i) / U64.to_f32(heat_key_n - 1))), hi: "more passes" })
 		} else if model.view == 12 {
-			Ok({ lo: "slower", steps: List.map_with_index(Theme.speed_ramp, |_c, i| Chart.color(Speed(i))), hi: "faster" })
+			Ok({ items: [{ color: Chart.color(Rug), word: ahead_text }], lo: "slower", steps: List.map_with_index(Theme.speed_ramp, |_c, i| Chart.color(Speed(i))), hi: "faster" })
 		} else {
-			Err(NoKey)
+			Ok({ items: sport_items(model.map.data.routes), lo: "", steps: [], hi: "" })
 		}
 
-	# the key's chip in the map's bottom-left corner, where its low word,
-	# its swatches and its high word start, and the row they sit on
-	key_chip : Ui.Model, Scene.Measure -> Try({ box : Labels.Rect, lo_x : F32, run : List(Labels.Rect), hi_x : F32, y : F32, key : Key }, [NoKey])
+	# the part of a route playback has not reached yet, as its key names it
+	ahead_text : Str
+	ahead_text = "still ahead"
+
+	# one key item a colour the routes wear, in the order the routes first
+	# wear it, named by the first sport that wears it
+	sport_items : List(Db.MapLine) -> List({ color : Color.Rgba, word : Str })
+	sport_items = |routes|
+		List.fold(
+			routes,
+			[],
+			|acc, l| {
+				c = Chart.color(route_role(l))
+				if (List.any(acc, |i| i.color == c)) acc else List.append(acc, { color: c, word: Sports.plain_name(Sports.canonical(l.session.sport)) })
+			},
+		)
+
+	# the key's chip in the map's bottom-left corner: its named swatches and
+	# their words, then its ramp's low word, swatches and high word, on one
+	# row; named swatches that would run past the map's right edge are left
+	# out, the ramp kept whole
+	key_chip : Ui.Model, Scene.Measure -> Try({ box : Labels.Rect, items : List({ swatch : Labels.Rect, word_x : F32, word : Str, color : Color.Rgba }), lo_x : F32, run : List(Labels.Rect), hi_x : F32, y : F32, key : Key }, [NoKey])
 	key_chip = |model, measure| {
 		key = key_of(model)?
-		r = rect(model.win)
+		r = rect_of(model)
 		y = r.y + r.h - 14.0 - 2.0 * chip_pad - 8.0
 		x = r.x + 8.0
-		run = Marks.swatch_run(Marks.key_after(x + chip_pad + measure(key.lo, 11.0, Data)), y + chip_pad, 11.0, List.len(key.steps))
-		hi_x = Marks.label_x(Marks.run_box(run))
-		w = hi_x + measure(key.hi, 11.0, Data) + chip_pad - x
-		box = { x, y, w, h: 14.0 + 2.0 * chip_pad }
-		if (under_list(model, measure, box)) Err(NoKey) else Ok({ box, lo_x: x + chip_pad, run, hi_x, y: y + chip_pad, key })
+		ramp_w = if (key.lo == "") 0.0 else measure(key.lo, 11.0, Data) + Theme.group_gap + U64.to_f32(List.len(key.steps)) * 16.0 + measure(key.hi, 11.0, Data) + Theme.group_gap
+		placed = List.fold(
+			key.items,
+			{ at: x + chip_pad, out: [] },
+			|acc, it| {
+				sw = Marks.swatch_box(acc.at, y + chip_pad, 11.0)
+				word_x = Marks.label_x(sw)
+				end = word_x + measure(it.word, 11.0, Data)
+				if (end + ramp_w + chip_pad > r.x + r.w - 8.0 and !(List.is_empty(acc.out))) acc else { at: end + Theme.group_gap, out: List.append(acc.out, { swatch: sw, word_x, word: it.word, color: it.color }) }
+			},
+		)
+		lo_x = placed.at
+		run = if (key.lo == "") [] else Marks.swatch_run(Marks.key_after(lo_x + measure(key.lo, 11.0, Data)), y + chip_pad, 11.0, List.len(key.steps))
+		hi_x = if (key.lo == "") lo_x else Marks.label_x(Marks.run_box(run))
+		right = if (key.lo == "") (placed.at - Theme.group_gap) else hi_x + measure(key.hi, 11.0, Data)
+		box = { x, y, w: right + chip_pad - x, h: 14.0 + 2.0 * chip_pad }
+		if (under_list(model, measure, box) or (List.is_empty(placed.out) and key.lo == "")) Err(NoKey) else Ok({ box, items: placed.out, lo_x, run, hi_x, y: y + chip_pad, key })
 	}
 
 	# every overlay chip the view draws over the picture
@@ -1016,7 +1105,7 @@ Map :: [].{
 		backings = if (List.is_empty(model.map.data.routes)) [] else List.join(List.map(overlay_chips(model, measure), |b| Marks.round(b, Theme.chip_r, Color.with_alpha(Theme.panel, Theme.a_backing))))
 		swatches =
 			match key_chip(model, measure) {
-				Ok(k) => List.join(List.map2(k.run, k.key.steps, Marks.swatch_bar))
+				Ok(k) => List.concat(List.join(List.map(k.items, |i| Marks.swatch_bar(i.swatch, i.color))), List.join(List.map2(k.run, k.key.steps, Marks.swatch_bar)))
 				Err(_) => []
 			}
 		List.concat(backings, swatches)
@@ -1041,7 +1130,7 @@ Map :: [].{
 		if List.is_empty(runs) {
 			[]
 		} else {
-			r = rect(model.win)
+			r = rect_of(model)
 			g = MapNames.grid(r, route_lines(model, c), |p| Geo.to_screen(c, r, p))
 			MapNames.place(runs, c.mpp, measure, r, g, { boxes: held(model, measure), segs: [] })
 		}
@@ -1070,7 +1159,7 @@ Map :: [].{
 	# than every name the tiles carry.
 	name_runs : Ui.Model, Geo.Cam -> List(MapNames.Run)
 	name_runs = |model, c| {
-		r = rect(model.win)
+		r = rect_of(model)
 		o = model.map.data.origin
 		shown = List.keep_oks(cells(model, c), |cell| Tiles.shown(model.map.tiles, cell))
 		once = List.fold(shown, [], |acc, s| if (List.any(acc, |x| x.z == s.z and x.col == s.col and x.row == s.row)) acc else List.append(acc, s))
@@ -1093,7 +1182,7 @@ Map :: [].{
 	# repaint at this zoom draws
 	route_lines : Ui.Model, Geo.Cam -> List(List(Geo.Pt))
 	route_lines = |model, c| {
-		r = rect(model.win)
+		r = rect_of(model)
 		List.keep_oks(model.map.data.routes, |l| if (Geo.visible(c, r, l.box)) Ok(if (c.mpp > far_mpp) l.far else l.pts) else Err(Hidden))
 	}
 
@@ -1161,7 +1250,7 @@ Map :: [].{
 
 	route_series : Ui.Model, Geo.Cam, (Db.MapLine -> Chart.Role) -> List(Chart.Series)
 	route_series = |model, c, role_of| {
-		r = rect(model.win)
+		r = rect_of(model)
 		List.keep_oks(model.map.data.routes, |l| if (Geo.visible(c, r, l.box)) Ok(Line({ pts: Geo.strip(c, r, if (c.mpp > far_mpp) l.far else l.pts, 1.0), role: role_of(l), how: Straight })) else Err(Hidden))
 	}
 
@@ -1171,9 +1260,42 @@ Map :: [].{
 	paint_speed! : Ui.Model, Geo.Cam, Draw.Frame => {}
 	paint_speed! = |model, c, frame| Marks.draw!(frame, Marks.batched(Chart.shapes(speed_series(model, c))))
 
+	# Playback's routes: the picture holds every route in faint ink, and
+	# each frame draws over it, in the speed ramp's colours, the part of each
+	# route travelled by the playback time, from its start to its marker, so
+	# a route not yet run never wears a speed.
+	trail_series : Ui.Model, Geo.Cam -> List(Chart.Series)
+	trail_series = |model, c| {
+		r = rect_of(model)
+		t = Motion.play_time(model.map.play.secs, longest(model))
+		wide = c.mpp > far_mpp
+		List.join(
+			List.keep_oks(
+				model.map.data.routes,
+				|l|
+					if Geo.visible(c, r, l.box) {
+						gone = if (wide) travelled(l.far, l.fts, l.fbands, t) else travelled(l.pts, l.ts, l.bands, t)
+						Ok(List.map(Motion.strips(gone.pts, gone.bands, |p| Geo.to_screen(c, r, p), 1.0), |s| Line({ pts: s.pts, role: Speed(U8.to_u64(s.band)), how: Straight })))
+					} else {
+						Err(Hidden)
+					},
+			),
+		)
+	}
+
+	# a route's points and their bands up to route time t: every point it has
+	# passed and the point it stands at, under the band it is in
+	travelled : List(Geo.Pt), List(F32), List(U8), F32 -> { pts : List(Geo.Pt), bands : List(U8) }
+	travelled = |pts, ts, bands, t| {
+		k = List.count_if(ts, |x| x <= t)
+		if (k == 0) { pts: [], bands: [] }
+		else if (k >= List.len(pts)) { pts, bands }
+		else { pts: List.append(List.take_first(pts, k), Motion.at_time(pts, ts, t)), bands: List.take_first(bands, k + 1) }
+	}
+
 	speed_series : Ui.Model, Geo.Cam -> List(Chart.Series)
 	speed_series = |model, c| {
-		r = rect(model.win)
+		r = rect_of(model)
 		wide = c.mpp > far_mpp
 		List.join(
 			List.keep_oks(
@@ -1197,7 +1319,7 @@ Map :: [].{
 	paint_heat! : Ui.Model, Geo.Cam, Draw.Frame => {}
 	paint_heat! = |model, c, frame| {
 		_ = frame.with_scissor!(
-			clip_px(rect(model.win), model.ui_scale),
+			clip_px(rect_of(model), model.ui_scale),
 			|f| {
 				paint_routes!(model, c, |_l| Count, f)
 				Ok({})
@@ -1252,7 +1374,7 @@ Map :: [].{
 
 	marker_shapes : Ui.Model, Geo.Cam -> List(Marks.Shape)
 	marker_shapes = |model, c| {
-		r = rect(model.win)
+		r = rect_of(model)
 		ms = match model.map.marks {
 			Held(kept) => kept
 			Stale => markers(model)
@@ -1325,9 +1447,9 @@ Map :: [].{
 				}
 		}
 
-	on_map : { w : F32, h : F32 }, F32, F32 -> Bool
-	on_map = |win, x, y| {
-		r = rect(win)
+	on_map : Ui.Model, F32, F32 -> Bool
+	on_map = |model, x, y| {
+		r = rect_of(model)
 		x >= r.x and x <= r.x + r.w and y >= r.y and y <= r.y + r.h
 	}
 
@@ -1404,7 +1526,7 @@ Map :: [].{
 
 	# the selected route on screen, as the zoom draws it, cut to the map
 	picked_parts : Ui.Model, Geo.Cam, Db.MapLine -> List(List(Geo.Pt))
-	picked_parts = |model, c, l| MapNames.clip(Geo.strip(c, rect(model.win), if (c.mpp > far_mpp) l.far else l.pts, 1.0), rect(model.win))
+	picked_parts = |model, c, l| MapNames.clip(Geo.strip(c, rect_of(model), if (c.mpp > far_mpp) l.far else l.pts, 1.0), rect_of(model))
 
 	# The selected route drawn over every mode's picture: a dark casing under
 	# a chart line in the focus ink, so it reads over the sport colours, the
@@ -1489,20 +1611,25 @@ Map :: [].{
 	# the card's box and its lines as fixed text inside it: beside the
 	# clicked point, 14 pixels right of it, or left of it when the right
 	# would leave the map, centred on it vertically, and held inside the map
-	# on both axes; a clicked point panned off the map anchors the card at
-	# the map's edge, so the card stays up beside the nearest part of the map
+	# on both axes and above the key's chip; a clicked point panned off the
+	# map anchors the card at the map's edge, so the card stays up beside the
+	# nearest part of the map
 	card : Ui.Model, Scene.Measure -> Try({ box : Labels.Rect, lines : List(Labels.Label(Scene.Item)) }, [NoCard])
 	card = |model, measure|
 		match (picked(model), model.map.card) {
 			(Ok(l), Open(o)) => {
-				r = rect(model.win)
+				r = rect_of(model)
 				ls = card_lines(l.session, model.units, o.state)
 				w = 2.0 * card_pad + List.fold(ls, 0.0, |m, x| F32.max(m, measure(x.text, x.size, x.face)))
 				h = 2.0 * card_pad + List.fold(ls, 0.0, |acc, x| acc + x.size) + U64.to_f32(List.len(ls) - 1) * card_gap
 				a = Geo.to_screen(cam(model), r, o.at)
 				right = a.x + 14.0
 				left = F32.max(r.x, F32.min(if (right + w <= r.x + r.w) right else a.x - 14.0 - w, r.x + r.w - w))
-				top = F32.max(r.y, F32.min(a.y - h / 2.0, r.y + r.h - h))
+				floor = match key_chip(model, measure) {
+					Ok(k) => k.box.y - chip_pad
+					Err(_) => r.y + r.h
+				}
+				top = F32.max(r.y, F32.min(a.y - h / 2.0, floor - h))
 				box = { x: left, y: top, w, h }
 				tone = |t|
 					match t {
@@ -1565,7 +1692,7 @@ Map :: [].{
 					if on_card {
 						{ card: up, open: ready }
 					} else {
-						r = rect(model.win)
+						r = rect_of(model)
 						c = cam(model)
 						match hit(model.map.data.routes, c, r, p.x, p.y) {
 							Ok(s) => { card: Open({ id: s.id, at: Geo.to_world(c, r, p.x, p.y), state: Ready }), open: -1 }
@@ -1650,24 +1777,26 @@ Map :: [].{
 	texts : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
 	texts = |model, measure| {
 		panel = Labels.panel(model.win)
-		r = rect(model.win)
+		r = rect_of(model)
 		fix = |it, x, y, align, region| Scene.fixed(measure, it, { x, y, align }, region)
 		corner =
 			match (corner_chip(model, measure), note(model)) {
 				(Err(_), _) => []
-				(Ok(_), Ok(it)) => [fix(fitted(model, measure, it), r.x + 14.0, r.y + 14.0, Left, r)]
-				(Ok(_), Err(_)) => if (model.view == 12) [fix(Scene.data(clock_text(Motion.play_time(model.map.play.secs, longest(model))), 12.0, Theme.ink_muted), r.x + 14.0, r.y + 14.0, Left, r)] else []
+				(Ok(_), Ok(it)) => List.map_with_index(corner_lines(model, measure, it), |l, i| fix(l, r.x + corner_in, r.y + corner_in + U64.to_f32(i) * corner_pitch(it), Left, r))
+				(Ok(_), Err(_)) => if (model.view == 12) [fix(Scene.data(clock_text(Motion.play_time(model.map.play.secs, longest(model))), 12.0, Theme.ink_muted), r.x + corner_in, r.y + corner_in, Left, r)] else []
 			}
-		# the title gives way where its row cannot hold it between the chips
-		# and the content's right edge
+		# the title on the switch's row, or on its own row under the switch
+		# where the modes' titles do not fit beside it (title_low), at its
+		# size; the open list's card hangs under the chip row, over that own
+		# row, so while the list is open its field heads the page there
 		tx = title_at(model)
-		title_fits = tx + measure(title_text(model.view), 15.0, Prose) <= Theme.right_edge(model.win.w)
+		title_fits = !(title_low(model))
 		List.join([
-			if (title_fits) [fix(Scene.prose(title_text(model.view), 15.0, Theme.ink_muted), tx, 70.0, Left, panel)] else [],
+			if (title_fits) [fix(Scene.prose(title_text(model.view), 15.0, Theme.ink_muted), tx, 70.0, Left, panel)] else if (list_open(model)) [] else [fix(Scene.prose(title_text(model.view), 15.0, Theme.ink_muted), Theme.edge_l, 70.0 + title_row, Left, panel)],
 			Chrome.foot(model, measure, hint_line(model)),
 			corner,
 			match key_chip(model, measure) {
-				Ok(k) => [fix(Scene.data(k.key.lo, 11.0, Theme.ink_muted), k.lo_x, k.y, Left, r), fix(Scene.data(k.key.hi, 11.0, Theme.ink_muted), k.hi_x, k.y, Left, r)]
+				Ok(k) => List.concat(List.map(k.items, |i| fix(Scene.data(i.word, 11.0, Theme.ink_muted), i.word_x, k.y, Left, r)), if (k.key.lo == "") [] else [fix(Scene.data(k.key.lo, 11.0, Theme.ink_muted), k.lo_x, k.y, Left, r), fix(Scene.data(k.key.hi, 11.0, Theme.ink_muted), k.hi_x, k.y, Left, r)])
 				Err(_) => []
 			},
 			chip_texts(model, measure),
@@ -1688,10 +1817,13 @@ Map :: [].{
 
 	# The shapes no text may cover but its own: the pills, the mode chips,
 	# the map, and the list of places while it is open, whose own words lie
-	# in the part of its card over the map (list_region).
+	# in the part of its card over the map (list_region). The open list
+	# hangs under the chip row and covers the map on purpose, over the row
+	# a low title would take, so while it is open the map's mark reaches up
+	# to that row with it and the list owns that mark.
 	marks : Ui.Model, Scene.Measure -> List(Labels.Mark)
 	marks = |model, measure| {
-		r = rect(model.win)
+		r = if (list_open(model)) rect_at(model.win, Bool.False) else rect_of(model)
 		on_list = match list_box(model, measure) {
 			Ok(l) => [{ key: "the list of places", box: l }]
 			Err(_) => []
@@ -1700,10 +1832,12 @@ Map :: [].{
 	}
 
 	# the region the list's words are held to: its card where it lies over
-	# the map, which holds every line it writes
+	# the map as it stands with no title row of its own, which holds every
+	# line it writes: the card hangs under the chip row whether or not the
+	# modes' title takes a row of its own
 	list_region : Ui.Model, Labels.Rect -> Labels.Rect
 	list_region = |model, l| {
-		r = rect(model.win)
+		r = rect_at(model.win, Bool.False)
 		x0 = F32.max(r.x, l.x)
 		y0 = F32.max(r.y, l.y)
 		{ x: x0, y: y0, w: F32.min(r.x + r.w, l.x + l.w) - x0, h: F32.min(r.y + r.h, l.y + l.h) - y0 }
@@ -1747,7 +1881,7 @@ Map :: [].{
 
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
 	draw! = |model, frame| {
-		r = rect(model.win)
+		r = rect_of(model)
 		c = cam(model)
 		measure = Scene.measure_of(model)
 		draw_chips!(model, frame)
@@ -1780,6 +1914,7 @@ Map :: [].{
 				}
 				draw_picked!(model, c, f)
 				if model.view == 12 {
+					Marks.draw!(f, Marks.batched(Chart.shapes(trail_series(model, c))))
 					draw_markers!(model, c, f)
 				}
 				Ok({})
@@ -1802,10 +1937,11 @@ Map :: [].{
 	}
 }
 
-# the map sits inside the panel, under the title row and above the hint row
+# the map sits inside the panel, under the title row and above the hint
+# row, on the cards' left and right edges and their top
 expect {
 	r = Map.rect({ w: 980.0, h: 600.0 })
-	r.x == 36.0 and r.y == 96.0 and r.w == 908.0 and r.h == 456.0
+	r.x == 36.0 and r.y == 100.0 and r.w == 904.0 and r.h == 452.0
 }
 
 # streets and cycleways are gone at the wide zooms, ramp in between, and
@@ -2175,4 +2311,17 @@ expect {
 		and Map.glide_alpha(fade, 100) == 1.0 and Map.glide_alpha(fade, 100 + half) < 0.01 and near(Map.glide_alpha(fade, 100 + 13), 0.4444) and Map.glide_alpha(fade, 100 + 18) == 1.0
 		and !(Map.glide_rests(fade, 100 + half - 1)) and Map.glide_rests(fade, 100 + half)
 		and Map.gliding(fade, 117) and !(Map.gliding(fade, 118)) and !(Map.gliding(Still, 5)) and Map.glide_cam(rest, Still, 5) == rest
+}
+
+# playback colours only what a route has travelled: nothing before its
+# start, every point it has passed and the point it stands at while under
+# way, the whole route once it has ended
+expect {
+	pts = [{ x: 0.0, y: 0.0 }, { x: 100.0, y: 0.0 }, { x: 200.0, y: 0.0 }]
+	ts = [0.0, 300.0, 600.0]
+	bands = [1, 2, 3]
+	mid = Map.travelled(pts, ts, bands, 450.0)
+	(Map.travelled(pts, ts, bands, -1.0)).pts == []
+		and mid.pts == [{ x: 0.0, y: 0.0 }, { x: 100.0, y: 0.0 }, { x: 150.0, y: 0.0 }] and mid.bands == [1, 2, 3]
+		and Map.travelled(pts, ts, bands, 600.0) == { pts, bands }
 }

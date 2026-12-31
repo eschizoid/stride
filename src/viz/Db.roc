@@ -259,6 +259,7 @@ Db :: [].{
 	clear_focus_error! = DbBus.clear_focus_error!
 	clear_focus! = DbBus.clear_focus!
 	BusNote : DbBus.BusNote
+	BusNoteText : DbBus.NoteText
 	load_bus_note! = DbBus.load_bus_note!
 
 	load_layers! = DbState.load_layers!

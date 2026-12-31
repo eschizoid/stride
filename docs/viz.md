@@ -176,16 +176,17 @@ and no fetch has succeeded), `before the forecast starts`, `beyond the forecast`
 reason that holds for every day alike is said once, in today's card's block, and the ladder's rows leave their blocks
 empty: `no weather place set`, `forecast is for another place` (fetched for other coordinates or another timezone than
 config names now), and, when the forecast view or the clock does not answer, as on a database no engine has migrated,
-that it could not read the forecast, naming `stride sync`. The focus row's `weather` names what today's block says while
-the plan view shows it. The window shows no credit line for the data. The degree sign and the middle dot are text in the
-data face, like the digits beside them. The window reads the forecast from the `weather_forecast` view alone and never
-fetches it: `stride sync` and `stride weather` do. The icons are Lucide's (ISC licence, its notice shipped as
-`ISC-Lucide.txt` beside the fonts' licences), one per group of WMO codes: clear (0) a sun, mainly clear and partly
-cloudy (1, 2) a sun behind a cloud, overcast (3) a cloud, fog (45 to 48), drizzle (51 to 57), rain and its showers (61
-to 67, 80 to 82), snow and its showers (71 to 77, 85, 86) and thunderstorms (95 to 99), each its own cloud. Each ships
-as a white PNG under `img/weather/`, which every launcher seeds into `~/.stride/img/weather/`, and is tinted as it
-draws: the sun and the partly cloudy sky gold, drizzle and rain the map's water blue, a storm the alarm red, overcast
-the muted ink, fog the faint ink and snow the brightest. A code outside the table draws no icon; its numbers still show.
+that it could not read the weather forecast, with the step that fetches it: U with Strava connected, else the coach, or
+`stride setup` in a terminal. The focus row's `weather` names what today's block says while the plan view shows it. The
+window shows no credit line for the data. The degree sign and the middle dot are text in the data face, like the digits
+beside them. The window reads the forecast from the `weather_forecast` view alone and never fetches it: `stride sync`
+and `stride weather` do. The icons are Lucide's (ISC licence, its notice shipped as `ISC-Lucide.txt` beside the fonts'
+licences), one per group of WMO codes: clear (0) a sun, mainly clear and partly cloudy (1, 2) a sun behind a cloud,
+overcast (3) a cloud, fog (45 to 48), drizzle (51 to 57), rain and its showers (61 to 67, 80 to 82), snow and its
+showers (71 to 77, 85, 86) and thunderstorms (95 to 99), each its own cloud. Each ships as a white PNG under
+`img/weather/`, which every launcher seeds into `~/.stride/img/weather/`, and is tinted as it draws: the sun and the
+partly cloudy sky gold, drizzle and rain the map's water blue, a storm the alarm red, overcast the muted ink, fog the
+faint ink and snow the brightest. A code outside the table draws no icon; its numbers still show.
 
 The ladder is one card under today's, its rows, scroll hints and scrollbar inside it and the load strip as its footer
 line, and it fills the window's height, from under today's card down to the `more below` line over the load strip. Its
@@ -2084,9 +2085,11 @@ font file and measures what the window measures.
 job) lays every view out headless over fixture athletes at the minimum window, the default window at 100%, and a wide
 display (the default window at the default scale is the minimum layout). Each `Gate<View>` module holds its view's
 fixtures and expects, `GateKit` the athletes, faces, sizes and judges they share, and `Gate` the source guards and the
-rules that read every view at once. The athletes come from the families in `core.Sports`: one per family, each pace
-family again in imperial units, and a mixed athlete with a single session of a strength-like sport no family holds. The
-fixtures per view:
+rules that read every view at once. The window imports none of them: roc works out the constants of every module a build
+reaches, and the fixtures would cost each build gigabytes, so an expect that reads them stands in a `Gate` module,
+`GateAll` is the root the runner reaches them from, and `tools/layer-check.sh` holds both. The athletes come from the
+families in `core.Sports`: one per family, each pace family again in imperial units, and a mixed athlete with a single
+session of a strength-like sport no family holds. The fixtures per view:
 
 - power: every curve each athlete has, at 30, 60 and 90 days (a usable fit, a test due on a fit through steady efforts,
   a marked test that set the threshold), power curves of sports outside every family under long Strava names, and on
