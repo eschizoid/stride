@@ -514,7 +514,7 @@ expect List.all(
 		ls = List.map(Career.page_ticks(m, g), |t| t.label)
 		owned = Career.owned(m, GateKit.measure)
 		missing = if (g.n < 2) [] else List.keep_if(ls, |l| !(List.any(owned, |o| o.key == "'${l}'")))
-		dbg (if (List.is_empty(missing)) "" else e.name, missing)
+		dbg (if (List.is_empty(missing)) ("", [], [], []) else (e.name, missing, List.map(Career.page_ticks(m, g), |t| (t.label, g.line_bot - t.q * (g.line_bot - g.line_top))), List.keep_if(List.map(owned, |o| o.key), |k| Str.contains(k, "0") or Str.contains(k, "5"))))
 		List.all(ls, |l| List.len(List.keep_if(ls, |x| x == l)) == 1)
 			and (g.n < 2 or List.all(ls, |l| List.any(owned, |o| o.key == "'${l}'")))
 	},
@@ -552,6 +552,8 @@ expect {
 	flat = sparse(" flat career at ")
 	one = sparse(" one threshold month career at ")
 	bare = List.keep_if(GateCareer.career_models, |e| (cur(e)).kind == Career.no_trend and (cur(e)).fam != "")
+	names = |es, ok| List.map(List.take_first(List.drop_if(es, ok), 3), |e| e.name)
+	dbg ("528", names(flat, flat_ok), names(flat, lined), names(one, one_ok), names(one, lined), names(bare, |e| lined(e)), names(bare, |e| List.is_empty(Career.threshold_dots(Career.geom(e.model)))), names(bare, |e| GateCareer.writes_note(e.model)), List.len(flat), List.len(one), List.len(bare))
 	List.any(flat, |e| (cur(e)).kind == "power") and List.any(flat, |e| (cur(e)).kind == "pace")
 		and List.any(one, |e| (cur(e)).kind == "power") and List.any(one, |e| (cur(e)).kind == "pace")
 		and List.all(flat, |e| flat_ok(e) and lined(e)) and List.all(one, |e| one_ok(e) and lined(e))
@@ -918,6 +920,16 @@ expect {
 			and !(List.any(texts, |t| Str.starts_with(t, "now ") or Str.starts_with(t, "not set") or Str.starts_with(t, "threshold")))
 			and List.map((Career.kind_chips(m)).control.segs, |s| s.label) == ["work share", "fitness"]
 	}
+	why = |e| {
+		m = e.model
+		g = Career.geom(m)
+		ds = Career.work_dots(m, g)
+		texts = List.map(Career.scene(m, GateKit.measure), |p| p.item.text)
+		first = (List.first(ds)) ?? { share: { x: 0.0, y: 0.0 }, longest: { x: 0.0, y: 0.0 } }
+		last = (List.last(ds)) ?? first
+		(e.name, List.len(ds), told, List.all(ds, |d| d.share.y >= g.line_top and d.share.y <= g.line_bot and d.longest.y >= g.th_top and d.longest.y <= g.th_bot and d.share.x >= g.plot_l and d.share.x <= g.plot_r), last.share.y < first.share.y and last.longest.y < first.longest.y, List.keep_if(texts, |t| Str.contains(t, "running") or Str.contains(t, "%") or Str.contains(t, "20:00") or Str.starts_with(t, "now ") or Str.starts_with(t, "not set") or Str.starts_with(t, "threshold")), List.map((Career.kind_chips(m)).control.segs, |s| s.label))
+	}
+	dbg ("902", List.len(runs), List.map(List.take_first(List.drop_if(runs, ok), 2), why))
 	List.len(runs) == List.len(GateKit.sizes) and List.all(runs, ok)
 }
 

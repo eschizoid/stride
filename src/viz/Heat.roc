@@ -268,7 +268,7 @@ Heat :: [].{
 	# at the key's left on a row of its own under the key's row
 	unscored_swatch : Ui.Model, Scene.Measure -> Try(Labels.Rect, [NoneShown])
 	unscored_swatch = |model, measure|
-		if (List.any((layout(model)).cells, |c| unscored(model, c.h))) {
+		if List.any((layout(model)).cells, |c| unscored(model, c.h)) {
 			inline = Marks.swatch_box(Marks.label_x(key_box(model, measure)) + measure("more", key_size, Data) + Theme.key_gap + 4.0, key_y(model), key_size)
 			if (Marks.label_x(inline) + measure(unscored_text, key_size, Data) <= Theme.right_edge(model.win.w) - Theme.card_pad) Ok(inline) else Ok(Marks.swatch_box(key_left(model), unscored_row_y(model), key_size))
 		} else {

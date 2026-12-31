@@ -454,6 +454,7 @@ expect {
 	chips = List.map(Ramp.chipped(m, GateKit.measure), |b| b.cx)
 	drawn = List.map(List.keep_if(Ramp.drawn_bars(m), |b| List.contains(named, b.cx)), |b| b.cx)
 	last_two = List.map(List.take_last(Ramp.bars(m), 2), |b| b.cx)
+	dbg ("450", named, last_two, List.map(List.take_last(Ramp.bars(m), 3), |b| (b.cx, Weeks.load_text(b.w), Weeks.week_label(b.w.wk), b.drawn, (Ramp.chip_box(b, GateKit.measure)).w, (Ramp.chip_box(b, GateKit.measure)).x)), List.len(Ramp.real_weeks), List.len(Ramp.readings(m)), chips == drawn)
 	List.len(named) < List.len(Ramp.real_weeks) and chips == drawn and List.len(Ramp.readings(m)) == 2
 		and List.all(last_two, |cx| List.contains(named, cx))
 }
