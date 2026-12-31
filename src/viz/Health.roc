@@ -75,7 +75,7 @@ Health :: [].{
 	cards_top = |measure, win_w| Theme.body_top + (Chrome.title_row(measure, win_w, title_text, [])).drop
 
 	# a line wrapped between words to a width (Wrap.to_room), the age
-	# formula's words ("208 - 0.7 x 40, your age, = 180 bpm") kept on one line
+	# formula's words ("208 - 0.7 x your age of 40 = 180 bpm") kept on one line
 	wrap_to : Scene.Measure, Str, F32, Scene.Face, F32 -> List(Str)
 	wrap_to = |measure, s, size, face, room| {
 		ps = Wrap.phrases(s)
@@ -756,6 +756,6 @@ expect {
 # the age formula stays on one line where the zone check's summary wraps
 expect {
 	measure = |t, _size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * 7.0
-	lines = Health.wrap_to(measure, "from Tanaka's age formula: 208 - 0.7 x 40, your age, = 180 bpm; zone 4 starts at 153 bpm", 11.0, Data, 300.0)
-	List.len(lines) > 1 and List.any(lines, |l| Str.contains(l, "208 - 0.7 x 40, your age, = 180 bpm"))
+	lines = Health.wrap_to(measure, "from Tanaka's age formula: 208 - 0.7 x your age of 40 = 180 bpm; zone 4 starts at 153 bpm", 11.0, Data, 300.0)
+	List.len(lines) > 1 and List.any(lines, |l| Str.contains(l, "208 - 0.7 x your age of 40 = 180 bpm"))
 }

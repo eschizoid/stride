@@ -744,7 +744,7 @@ Report :: [].{
 	# Health.work_share judges the athlete by.
 	Markers : { efficiency : Health.Efficiency, durability : Health.Durability, zone_check : Health.ZoneCheck, work_share : Health.WorkShare }
 
-	markers! : Str, I64 => Try(Markers, _)
+	markers! : Str, I64 => Try({ emitted : Markers, unjudged_sports : List(Str) }, _)
 	markers! = |path, today| {
 		cutoff = Dates.days_to_date_str(today - Health.marker_days)
 		dated = steady_sessions!(path, cutoff, { frag: "", binds: [] })?
@@ -831,10 +831,13 @@ Report :: [].{
 		})?
 		basis = Health.zone_basis(bounds, { lthr: zi.lthr, age: zi.age })
 		Ok({
-			efficiency: Health.efficiency_marker(Health.efficiency(steady, today), census),
-			durability: Health.durability_marker(Health.durability(drifts), census),
-			zone_check: Health.zone_check({ bounds, basis, maxima, sessions_in_z4: in_z4, age: zi.age }),
-			work_share: Health.work_share(work_sessions, today),
+			emitted: {
+				efficiency: Health.efficiency_marker(Health.efficiency(steady, today), census),
+				durability: Health.durability_marker(Health.durability(drifts), census),
+				zone_check: Health.zone_check({ bounds, basis, maxima, sessions_in_z4: in_z4, age: zi.age }),
+				work_share: Health.work_share(work_sessions, today),
+			},
+			unjudged_sports: Health.unjudged_sports(census),
 		})
 	}
 
@@ -1367,7 +1370,7 @@ Report :: [].{
 		# absent one is absent, and what easy training shows (Health)
 		today = Db.today_days!(mode)
 		thr_inputs = threshold_inputs!(path, today)?
-		marks = markers!(path, today)?
+		marks = (markers!(path, today)?).emitted
 		asks = ask_effort!(path, today)?
 		planned = Sql.query_many!({
 			path: Path.utf8(path),
