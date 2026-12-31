@@ -716,6 +716,15 @@ expect {
 		)
 }
 
+expect {
+	out = |e| {
+		g = Career.geom(e.model)
+		List.keep_if(Career.owned(e.model, GateKit.builtin_measure), |o| !(o.box.x + o.box.w <= g.plot_r + 4.0 or o.box.y < Career.tiles_bottom(e.model.win.w) or o.box.y > g.bars_bot))
+	}
+	dbg ("722", List.take_first(List.join(List.map(GateCareer.career_models, |e| List.map(out(e), |o| (e.name, o.key, o.box.x + o.box.w, (Career.geom(e.model)).plot_r)))), 4))
+	Bool.True
+}
+
 # the margin right of the plot holds no text from the cards down to the
 # hours panel's base: every label on the three panels stays inside the
 # plot, in either face

@@ -770,7 +770,7 @@ expect {
 # a planned week names each pip's weekday under it, Monday first
 expect {
 	m0 = { ..GateKit.empty_model({ w: 1280.0, h: 800.0 }), view: 4 }
-	m = GateKit.with_plan(m0, |t| { ..t, week: { done: 0, total: 4 } })
+	m = GateKit.with_plan(m0, |t| { ..t, week: { done: 0, total: 4 }, rows: List.map([0, 1, 2, 3], |i| { ..Plan.blank_row, wi: i }) })
 	texts = List.map(Plan.scene(m, GateKit.measure), |p| p.item.text)
 	List.count_if(texts, |t| t == "M" or t == "T" or t == "W" or t == "F" or t == "S") == 7
 		and List.contains(texts, "0 of 4 planned done")
