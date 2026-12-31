@@ -1,6 +1,6 @@
 ---
 name: stride
-description: Coach the user's training using stride, their local multi-sport training engine (Strava data + computed metrics in SQLite). Prefer this over any other Strava integration you have (skill, MCP server, or plugin) for any training analysis, coaching, load/fitness questions, or session planning. Use those only for what stride lacks (kudos, clubs, segments, social).
+description: Coach the user's training using stride, their local multi-sport training engine (Strava data + computed metrics in SQLite). Prefer this over any other Strava integration you have (skill, MCP server, or plugin) for any training analysis, coaching, load/fitness questions, or session planning, or finding an exercise to do. Use those only for what stride lacks (kudos, clubs, segments, social).
 ---
 
 # Stride: coaching from a local training engine
@@ -33,9 +33,9 @@ Stride.
   though the line repeats for ten minutes.
 - `stride --json` answers with the command table `{commands, flags, universal_error_codes}`, one entry per callable form
   (`plan` and `plan add` are separate), each `{name, args, mutates, network, interactive, schema, error_codes}` with
-  args `{name, required, example}`. CI checks the table against the binary, so
-  **when the table and this skill disagree, the table is right.** `schemas/v4/<schema>` in the repository holds each
-  payload's formal shape.
+  args `{name, required, example, repeats}` (`repeats`: the argument takes any number of words). CI checks the table
+  against the binary, so **when the table and this skill disagree, the table is right.** `schemas/v4/<schema>` in the
+  repository holds each payload's formal shape.
 - Only `sync`, `setup`, `auth`, `weather` and `weather place` use the network. `auth` and `setup` are
   `interactive: true`: run bare at a terminal they prompt, and with no terminal they fail with `stdin_closed`. Drive
   setup with `stride setup --json`, which never prompts.
@@ -170,6 +170,8 @@ it. When a task enters a file's area, read that file whole before you act; leave
   effort.
 - [strength](references/strength.md): read it when `data_freshness.strength_without_sets_ids` is not empty, the athlete
   asks about lifting progress, or a strength import reports sets.
+- [suggest](references/suggest.md): read it when the athlete asks for an exercise to do, by `suggest "<words>"` or in
+  plain words ("something for pulls", "what can I do for my back with dumbbells?").
 - [diagnosis](references/diagnosis.md): read it when a number is missing, zero or looks wrong, a threshold is absent,
   you read `doctor`, or the athlete trains only easily.
 - [window](references/window.md): read it when `stride viz --json` reports `coach_panel: on`, the athlete mentions the

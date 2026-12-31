@@ -69,8 +69,13 @@ E2eAgent :: [].{
 		# was invisible to every check in this file — the declared argument list not
 		# corresponding to the parser.
 		junk = "| .name | \"x\""
-		phantom = Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' 2>/dev/null | jq -r '.data.commands[] | select(.network == false) | [.name] + [.args[] ${junk}] + [\"x\"] | join(\" \")' | { while read -r line; do code=$(HOME='${arity_probe}' STRIDE_FORMAT=json '${ctx.bin}' $line 2>/dev/null | jq -r '.error.code // \"ok\"'); [ \"$code\" = \"usage\" ] || echo \"$line\"; done; true; } | tr '\\n' '|'"))
+		phantom = Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' 2>/dev/null | jq -r '.data.commands[] | select(.network == false) | select([.args[-1:][] | .repeats] != [true]) | [.name] + [.args[] ${junk}] + [\"x\"] | join(\" \")' | { while read -r line; do code=$(HOME='${arity_probe}' STRIDE_FORMAT=json '${ctx.bin}' $line 2>/dev/null | jq -r '.error.code // \"ok\"'); [ \"$code\" = \"usage\" ] || echo \"$line\"; done; true; } | tr '\\n' '|'"))
 		check!("one argument PAST what the table declares is always a usage error (bad: ${phantom})", phantom == "")?
+		# ...the one exception, a form whose last argument repeats (Arg.repeats),
+		# held the other way: two words past its count are never a usage error,
+		# so a form marked repeating that refuses them fails here
+		repeated = Str.trim(sh!("HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' 2>/dev/null | jq -r '.data.commands[] | select(.network == false) | select([.args[-1:][] | .repeats] == [true]) | [.name] + [.args[] ${junk}] + [\"x\", \"x\"] | join(\" \")' | { while read -r line; do code=$(HOME='${arity_probe}' STRIDE_FORMAT=json '${ctx.bin}' $line 2>/dev/null | jq -r '.error.code // \"ok\"'); [ \"$code\" = \"usage\" ] && echo \"bad:$line\" || echo \"$line\"; done; true; } | tr '\\n' '|'"))
+		check!("...except a form whose last argument repeats, which takes two words past its count (got: ${repeated})", repeated == "exercises x x x x|")?
 		# ...and the LOWER bound, which is what actually catches a phantom: exactly the declared
 		# count must NOT be a usage error. Without it, declaring one argument too many just
 		# shifts both probes up together — `complete <session_id> <activity_id> <since>` makes

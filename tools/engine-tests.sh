@@ -48,6 +48,8 @@ t src/core/WPrime.roc
 t src/core/Cadence.roc
 t src/core/WorkShare.roc
 t src/core/Races.roc
+t src/core/DemoNames.roc
+t src/core/ExerciseWords.roc
 t src/core/Say.roc
 # net next: the HTTP package both binaries import. Its pure modules run
 # bare; Client imports http, so its expects run with OpenMeteo, which
@@ -80,6 +82,7 @@ t --main=src/cli/main.roc src/cli/RenderFitness.roc
 t --main=src/cli/main.roc src/cli/RenderPlan.roc
 t --main=src/cli/main.roc src/cli/RenderDoctor.roc
 t --main=src/cli/main.roc src/cli/RenderWeather.roc
+t --main=src/cli/main.roc src/cli/RenderExercises.roc
 t --main=src/cli/main.roc src/cli/Health.roc
 t --main=src/cli/main.roc src/cli/Drain.roc
 t --main=src/cli/main.roc src/cli/Csv.roc

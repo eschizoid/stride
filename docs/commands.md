@@ -846,6 +846,65 @@ sessions are not counted under it, and a month whose sessions lifted none, like 
 latest estimate and its trend, each with its reason where it has none; the direction mark beside each lift's sparkline
 in the tab's list is the trend's where there is one, else first against latest.
 
+### `stride exercises <words>... [without=<words>]...`
+
+_What could I do for pulls?_ The exercises of the library, the movements the window's lifts tab can show on the 3D body,
+that the words find, each with why it matched, the muscles it works with each one's share of its lead muscle, what it
+needs, whether it works one side at a time, its usual mistakes, and when you last logged it and in how many sessions. It
+says what matches; it never says which to do (ADR 0012), so the order is the library's own and choosing is the coach's.
+The command needs no window installed: the engine carries the library, generated from `assets/demo/data/catalog.json`
+and held to it by `tools/exercise-catalog.sh --check`.
+
+The words say what is wanted, and only that. Each is read as one of these, left to right, the first 40 words of an ask
+(`cut` says when there were more):
+
+- a movement: `pull`, `push`, `squat`, `lunge`, `hinge`, `carry`, `core` (or `abs`), `power`, `mobility` (or `stretch`),
+  `cardio`. A movement is read from the clip set the library files the exercise under and the words of its name, so a
+  curl, a shrug or a pullover is no pull, a squat is two-footed (a split squat or a pistol is a lunge), and an exercise
+  that combines two, a thruster, is under both;
+- a muscle or body part: `lats`, `back`, `chest`, `shoulders`, `arms`, `legs`, `glutes`, `hips`, `calves`, `neck`,
+  `upper body`, `posterior chain` and the rest of the library's muscles. A muscle word finds an exercise that works the
+  muscle at 0.6 or more of its lead muscle's share;
+- equipment: `dumbbell`, `barbell`, `kettlebell`, `band`, `cable`, `machine`, `bench`, `pull-up bar` and the other
+  things an exercise can need. What an exercise needs is read from its name, and from a table in
+  `src/core/ExerciseWords.roc` where the name does not say; an exercise whose need neither says is `needs_known: false`
+  and no equipment word finds it. `no equipment` or `bodyweight` finds what needs nothing, or only a towel, a backpack
+  or a stick, and says which;
+- `one side` or `unilateral`: one side at a time;
+- words of exercises' names: `split squat`, `romanian deadlift`, `bench press`, `pushups`. A run of words read this way
+  must stand in the name, and a run longer than a vocabulary phrase it starts with wins over it, so `bench press` is a
+  name and not a bench;
+- grammar (`some`, `exercise`, `for`, `with`, `my`), read past;
+- anything else is not read and is named in `unread`, a word with no letter Stride reads (`приседания`, an emoji) too.
+
+What to leave out is never read from the words. Each `without=` value (repeat it, or separate values with commas) is
+read as one movement, muscle, thing or name, and leaves out what it names and every exercise whose name holds its words,
+an -ing form too: `without=squats` leaves out a pistol squat filed under lunge, `without=jumps` a jumping jack. A value
+read as anything else is refused with `bad_without`. A value naming a joint is answered plainly in `without_notes`:
+`without=knee` answers
+`knee is not a muscle in the library: without=knee leaves out only exercises whose name holds "knee", not every exercise that loads it`.
+A shoulder, a hip, the neck or the back reads as muscles, and its note says it leaves out what the library lists as
+working them, not every exercise that loads it. An empty value is refused too. Words that say what not to do (`no`,
+`not`, `without`, `except`, `avoid`, `nothing`, `but`, `instead`, `skip`, `other than`) or that speak of pain (`hurts`,
+`sore`, `pain`, `injured`, `killing`, `bothering`, `bad`) are not guessed at: the ask is refused unsearched, with
+`negation_in_words` or `pain_in_words` and a sentence saying what to do instead. A vocabulary phrase (`no equipment`) or
+a name (`Power Clean - no overhead press`) is read as itself first. Which exercises suit something that hurts is the
+coach's to judge.
+
+Words of one kind widen the search (`pull push`, `dumbbell band`), words of different kinds narrow it
+(`pull with dumbbells`). When movements are asked, the exercises that are only those movements come before the ones that
+combine one with another. No match is a payload fact, not an error: `none_reason_code` is `no_match` when words were
+read but nothing matches them together, and `nothing_read` when no word was read. A logged lift counts as the exercise
+when stride's table of names maps it there or its name is the exercise's own in any spelling, and `logged_as` names the
+spellings that differ. A logged name that fits several exercises ("Dumbbell Row", "Squat") is never counted as one of
+them: each exercise whose name holds all its words names it in `maybe_logged_as`, and the screen says so under the
+table. A logged name no exercise's name holds is named once in `not_in_library`, whatever the ask. The screen lists the
+first 40 matches; the JSON lists every one.
+
+The coach's `suggest` turns what the athlete says into these words and picks a few with a reason each
+(`skills/stride/references/suggest.md`); the athlete asks it in plain words, or names the skill:
+`/stride suggest "<words>"` in Claude Code and Antigravity, `$stride:stride suggest "<words>"` in Codex.
+
 ### `stride tte <watts> [sport]`
 
 _How long could I hold this?_ Time to exhaustion at a power you name, from a Critical Power model fitted on one whole

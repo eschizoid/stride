@@ -371,7 +371,7 @@ Say :: [].{
 	# The stride commands, by verb, as the engine's parser answers to them;
 	# an expect in cli Command holds this list to its command_names.
 	commands : List(Str)
-	commands = ["--help", "--version", "-h", "help", "activities", "activity", "analyze", "auth", "compare", "complete", "config", "doctor", "event", "events", "import", "init", "load", "mark", "pace-curve", "plan", "power-curve", "progress", "project", "rate", "relabel", "reps", "review", "season", "setup", "skip", "stats", "strength", "summary", "sync", "tell", "top", "tte", "unmark", "untell", "viz", "weather", "week", "zones"]
+	commands = ["--help", "--version", "-h", "help", "activities", "activity", "analyze", "auth", "compare", "complete", "config", "doctor", "event", "events", "exercises", "import", "init", "load", "mark", "pace-curve", "plan", "power-curve", "progress", "project", "rate", "relabel", "reps", "review", "season", "setup", "skip", "stats", "strength", "summary", "sync", "tell", "top", "tte", "unmark", "untell", "viz", "weather", "week", "zones"]
 
 	# whether a text names a stride command: "stride" and a command's verb
 	# as consecutive whole words, in any case

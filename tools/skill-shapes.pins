@@ -17,7 +17,7 @@ analyze.json	early_load,first_date,late_load,opening_date,seed,start	early_load,
 auth.json	authorized,expires_at	authorized,expires_at	doc	$
 commands.json	args,error_codes,interactive,mutates,name,network,schema	args,error_codes,interactive,mutates,name,network,schema	-	properties.commands.items
 commands.json	commands,flags,universal_error_codes	commands,flags,universal_error_codes	-	$
-commands.json	example,name,required	example,name,required	-	properties.commands.items.properties.args.items
+commands.json	example,name,repeats,required	example,name,repeats,required	-	properties.commands.items.properties.args.items
 compare.json	ctl,easy_pct,hard_s,has_data,imputed_load,imputed_sessions,load,polarization_known,sessions,split_unjudged_s,split_unjudged_sessions,split_unjudged_sports,unscored_sessions	ctl,easy_pct,hard_s,has_data,imputed_load,imputed_sessions,load,polarization_known,sessions,split_unjudged_s,split_unjudged_sessions,split_unjudged_sports,unscored_sessions	doc	properties.current
 compare.json	ctl,easy_pct,hard_s,has_data,imputed_load,imputed_sessions,load,polarization_known,sessions,split_unjudged_s,split_unjudged_sessions,split_unjudged_sports,unscored_sessions	ctl,easy_pct,hard_s,has_data,imputed_load,imputed_sessions,load,polarization_known,sessions,split_unjudged_s,split_unjudged_sessions,split_unjudged_sports,unscored_sessions	doc	properties.prior
 compare.json	current,fitness_start,period,prior	current,fitness_start,period,prior	doc	$
@@ -73,6 +73,14 @@ events.json	baseline_known,events,fitness_start,ftp_known,projected_from	baselin
 events.json	date,reason_code,target_literal	date,reason_code,target_literal	-	properties.events.items.properties.unprojected.items
 events.json	early_load,first_date,late_load,opening_date,seed,start	early_load,first_date,late_load,opening_date,seed,start	-	properties.fitness_start
 events.json	estimate,habit,none,rest,target	estimate,habit,none,rest,target	doc	properties.events.items.properties.load_sources
+exercises.json	asked,cut,exercises,found,library_size,none_reason_code,not_in_library,unread,without,without_notes,words	asked,cut,exercises,found,library_size,none_reason_code,not_in_library,unread,without,without_notes,words	doc	$
+exercises.json	id,label,region	id,label,region	doc	properties.exercises.items.properties.mistakes.items
+exercises.json	id,last_logged,logged,logged_as,matched_by,maybe_logged_as,mistakes,movements,muscles,name,needs,needs_known,needs_optional,needs_words,one_side,reasons,sessions	id,last_logged,logged,logged_as,matched_by,maybe_logged_as,mistakes,movements,muscles,name,needs,needs_known,needs_optional,needs_words,one_side,reasons,sessions	doc	properties.exercises.items
+exercises.json	last_logged,name,sessions	last_logged,name,sessions	doc	properties.exercises.items.properties.maybe_logged_as.items
+exercises.json	last_logged,name,sessions	last_logged,name,sessions	doc	properties.not_in_library.items
+exercises.json	means,read_as,words	means,read_as,words	doc	properties.without.items
+exercises.json	means,read_as,words	means,read_as,words	doc	properties.words.items
+exercises.json	name,share	name,share	doc	properties.exercises.items.properties.muscles.items
 import.json	imported,skipped	imported,skipped	doc	$
 init.json	database_path	database_path	doc	$
 load.json	atl,ctl,day,earlier_sports,families,fitness_start_code,imputed_load,imputed_sessions,load,sessions,tsb,unscored_sessions	atl,ctl,day,earlier_sports,families,fitness_start_code,imputed_load,imputed_sessions,load,sessions,tsb,unscored_sessions	doc	items

@@ -47,7 +47,7 @@ FILES="README.md AGENTS.md docs/*.md docs/adr/*.md skills/stride/SKILL.md skills
 
 MIN_REFS=79
 MIN_DOCS=9
-EXPECTED_NFILES=52
+EXPECTED_NFILES=53
 FILE_FLOORS='docs/commands.md=28
 skills/stride/SKILL.md=11
 skills/stride/references/payloads.md=34
@@ -55,7 +55,7 @@ skills/stride/references/planning.md=11
 skills/stride/references/diagnosis.md=11
 README.md=14'
 EXPECTED_QUOTING=2
-EXPECTED_UNPARSED=53
+EXPECTED_UNPARSED=55
 
 # ------------------------------------------- the trailing-token rule, and its self-test
 #
@@ -384,6 +384,7 @@ config set=1,2
 config unset=1
 event add=1,2
 event remove=1
+exercises=1
 import=1
 mark=1,2
 plan add=1,2,3,4
@@ -443,6 +444,7 @@ config set=1,2
 config unset=1
 event add=1,2
 event remove=1
+exercises=1,2
 import=1
 load=1
 mark=1,2

@@ -37,7 +37,8 @@
               "required": [
                 "name",
                 "required",
-                "example"
+                "example",
+                "repeats"
               ],
               "additionalKeys": false,
               "properties": {
@@ -47,6 +48,10 @@
                 },
                 "required": {
                   "type": "boolean"
+                },
+                "repeats": {
+                  "type": "boolean",
+                  "description": "The argument takes any number of words, as a search's words do, so a word past the declared count is this argument again rather than a usage error. Only a form's last arguments repeat, and their names end in `...`, as usage text writes them."
                 },
                 "example": {
                   "type": "string",

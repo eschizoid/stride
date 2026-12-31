@@ -3,7 +3,7 @@
 # implement its name names, and its usual mistakes. Any exercise can be
 # opened from here by its id or its name, whether or not the athlete ever
 # logged it. The shares colour the body and enter no number (ADR 0026). Pure.
-import DemoNames
+import core.DemoNames
 
 DemoCatalog :: [].{
 	Muscle : { name : Str, share : F32 }

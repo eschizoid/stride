@@ -263,6 +263,22 @@ trend
 month `{month, tonnage_kg, tonnage_known, tonnage_per_session_kg, tonnage_per_session_known, lifted, covered, total}`;
 sessions `{total, with_sets, pasted_unparsed}`.
 
+### `stride exercises <words>... [without=<words>]...`
+
+`{asked, words, without, without_notes, unread, cut, not_in_library, found, none_reason_code, library_size, exercises}`;
+word `{words, read_as, means}`, `read_as` one of `movement`, `muscle`, `equipment`, `no_equipment`, `one_side`, `name`,
+`filler`, `unread`, and `without` holds the same shape for each `without=` value, read as `movement`, `muscle`,
+`equipment` or `name`; exercise
+`{id, name, movements, muscles, needs_known, needs, needs_optional, needs_words, one_side, mistakes, matched_by, reasons, logged, last_logged, sessions, logged_as, maybe_logged_as}`,
+muscle `{name, share}`, mistake `{id, label, region}`, maybe `{name, last_logged, sessions}`: a logged name with no sure
+exercise in the library, whose every word the exercise's name holds, so `logged` stays false; `not_in_library` lists the
+same shape for a logged name no exercise's name holds. `needs` is a list of groups, every group needed and any one thing
+in a group enough; empty with `needs_known: true` is no equipment, and `needs_known: false` says nothing. `last_logged`
+is `""` and `sessions` 0 when `logged` is false. `none_reason_code` is `""`, `no_match` or `nothing_read`. `cut: true`
+means the ask ran past the words read. `without_notes` says, for a `without=` naming a joint, that it leaves out only
+what is named with it (a knee) or works it (a shoulder), not every exercise that loads it. Refusals:
+`negation_in_words`, `pain_in_words`, `bad_without`. The [suggest](suggest.md) reference says how to read it.
+
 ### `stride weather [--refresh]`
 
 - `{fetched, fetch_reason_code, place_known, place, lat, lon, timezone, timezone_source, fetched_known, fetched_at, stale, matches_config, last_error, days}`
