@@ -33,7 +33,7 @@ Directive :: [].{
 	# inline block: on the pinned compiler, a large conditional binding captured
 	# by a task closure compiles to its empty default, and a call compiles
 	# correctly.
-	refusals_for : { has_d : Bool, id : I64, view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, capture : Str, family : Str, short : I64, layers : Str, pane : Str, setting : Str, place : I64, map_id : I64, lift : Str, mistake : Str, form : Str, muscle : Str }, Str, U64, U64, List(UpdateTrace.TraceId), Bool, Bool -> Str
+	refusals_for : { has_d : Bool, id : I64, view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, capture : Str, family : Str, short : I64, layers : Str, pane : Str, setting : Str, place : I64, map_id : I64, lift : Str, mistake : Str, form : Str, muscle : Str, exercise : Str }, Str, U64, U64, List(UpdateTrace.TraceId), Bool, Bool -> Str
 	refusals_for = |dv, cwhy, wsel, cur_sel, ids, rec_active, cap_pending| {
 		segs = List.keep_if(
 			[
@@ -104,6 +104,15 @@ Directive :: [].{
 		)
 		Str.join_with(segs, "; ")
 	}
+
+	# Whether a directive moves the athlete's page or the field they type in:
+	# a view other than the one on screen, or what one tab opens (a lift or an
+	# exercise, a mistake or a muscle on the lifts tab, a place or a session
+	# on the map, a settings row, the keyboard's side). One that does waits
+	# while a field takes the typing (UpdateLifts.steer_held); a capture or a
+	# range goes through.
+	steers : { has_d : Bool, id : I64, view : I64, range : I64, cursor_day : Str, trace_day : Str, ghost_day : Str, trace_id : I64, ghost_id : I64, capture : Str, family : Str, short : I64, layers : Str, pane : Str, setting : Str, place : I64, map_id : I64, lift : Str, mistake : Str, form : Str, muscle : Str, exercise : Str }, I64 -> Bool
+	steers = |dv, on_screen| (dv.view >= 0 and dv.view != on_screen) or dv.lift != "" or dv.exercise != "" or dv.mistake != "" or dv.muscle != "" or dv.place >= 0 or dv.map_id >= 0 or dv.setting != "" or dv.pane != ""
 
 	# two refusals joined the way the segments are
 	join_refusal : Str, Str -> Str
@@ -202,6 +211,7 @@ Directive :: [].{
 		{ name: "mistake", kind: "text", accepts: "one of the open lift's mistakes, by its label or its id as the demo catalogue has it, case aside ('Knees cave in' or 'knees'): the stage shows it on the body, in the form that form names; refused by name when the lift has no 3D movement, when its movement has no such mistake (the refusal names the ones it has), and when the movement library could not be read; a request that finds the library still being read is held, unmarked and unapplied, until it is read; the focus row's demo names what is in view; omitted leaves it unchanged" },
 		{ name: "form", kind: "text", accepts: "wrong or right, the form the mistake is shown in; wrong when a mistake is named with no form; refused with no mistake, and anything else is refused by name" },
 		{ name: "muscle", kind: "text", accepts: "one of the open lift's muscles by its name as the demo catalogue has it, case aside ('Quads'): the body shows that muscle alone; refused by name as a mistake is, and beside a mistake, since the body shows one at a time; omitted leaves it unchanged" },
+		{ name: "exercise", kind: "text", accepts: "an exercise of the library by its id, as `stride exercises` and `stride viz picks` give it ('dumbbell-goblet-squat'): opens the lifts tab's suggested mode, the coach's picks, on that exercise, its movement, its reason when it is a pick and what it needs, whether or not it is a pick or was ever logged, and switches to the lifts tab when no view is named; the keyboard stays where it is; a new set of picks stored with `stride viz picks` opens the picks on its first by itself; refused by name when the window's library has no such id, and beside lift=; omitted leaves it unchanged" },
 	]
 }
 
@@ -224,7 +234,7 @@ expect {
 		{ id: 1, day: "d1", name: "n1", sport: "Ride", chan: Db.watts_chan, word: "" },
 		{ id: 2, day: "d2", name: "n2", sport: "Rowing", chan: Db.watts_chan, word: "" },
 	]
-	dv = { has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "d1", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "", mistake: "", form: "", muscle: "" }
+	dv = { has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "d1", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "", mistake: "", form: "", muscle: "", exercise: "" }
 	# naming the shown session as its own ghost is refused BY NAME - the kind
 	# test cannot catch it (a session trivially matches itself) and the
 	# dismissal downstream is silent
@@ -233,7 +243,7 @@ expect {
 		# these two differ by sport
 		and Directive.refusals_for(dv, "", 1, 1, m, Bool.False, Bool.False) == "ghost_day d1 is Ride, the session is Rowing"
 		# a clean directive refuses nothing
-		and Directive.refusals_for({ has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "", mistake: "", form: "", muscle: "" }, "", 0, 0, m, Bool.False, Bool.False) == ""
+		and Directive.refusals_for({ has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "", mistake: "", form: "", muscle: "", exercise: "" }, "", 0, 0, m, Bool.False, Bool.False) == ""
 }
 
 # a session named by id is judged by identity: absent, the one on screen, or
@@ -243,7 +253,7 @@ expect {
 		{ id: 1, day: "d1", name: "n1", sport: "Ride", chan: Db.watts_chan, word: "" },
 		{ id: 2, day: "d2", name: "n2", sport: "Rowing", chan: Db.watts_chan, word: "" },
 	]
-	blank = { has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "", mistake: "", form: "", muscle: "" }
+	blank = { has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "", mistake: "", form: "", muscle: "", exercise: "" }
 	# an id no picker entry carries; the selection did not move, so it is
 	# judged against the shown session and refused by name
 	Directive.refusals_for({ ..blank, trace_id: 9 }, "", 0, 0, m, Bool.False, Bool.False) == "trace_id 9 not in the picker"
@@ -270,7 +280,7 @@ expect {
 		{ id: 1, day: "d1", name: "n1", sport: "Ride", chan: Db.watts_chan, word: "" },
 		{ id: 2, day: "d2", name: "n2", sport: "Rowing", chan: Db.watts_chan, word: "" },
 	]
-	blank = { has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "", mistake: "", form: "", muscle: "" }
+	blank = { has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "", mistake: "", form: "", muscle: "", exercise: "" }
 	Directive.refusals_for({ ..blank, trace_day: "d9", trace_id: 9 }, "", 0, 0, m, Bool.False, Bool.False) == "trace_id 9 not in the picker"
 		and Directive.refusals_for({ ..blank, trace_day: "d9" }, "", 0, 0, m, Bool.False, Bool.False) == "trace_day d9 not in the picker"
 		and Directive.refusals_for({ ..blank, trace_day: "d9", trace_id: 1 }, "", 0, 0, m, Bool.False, Bool.False) == ""
@@ -290,7 +300,7 @@ expect {
 	m = [
 		{ id: 1, day: "d1", name: "n1", sport: "Ride", chan: Db.watts_chan, word: "" },
 	]
-	blank = { has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "", mistake: "", form: "", muscle: "" }
+	blank = { has_d: Bool.True, id: 0, view: 2, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "", mistake: "", form: "", muscle: "", exercise: "" }
 	Directive.refusals_for({ ..blank, capture: "gif" }, "", 0, 0, m, Bool.False, Bool.False) == "capture gif not png/webm_start/webm_stop"
 		and Directive.refusals_for({ ..blank, capture: "png" }, "", 0, 0, m, Bool.False, Bool.False) == ""
 		and Directive.refusals_for({ ..blank, capture: "png" }, "", 0, 0, m, Bool.True, Bool.False) == ""
@@ -313,7 +323,7 @@ expect List.last(Directive.caps_views) == Ok({ id: Directive.last_view, name: "s
 # directive may name, and neither the coach panel's number, with its flag
 # off, nor the number past the last is
 expect {
-	dv = { has_d: Bool.True, id: 0, view: 10, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "", mistake: "", form: "", muscle: "" }
+	dv = { has_d: Bool.True, id: 0, view: 10, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "", mistake: "", form: "", muscle: "", exercise: "" }
 	List.all([10, 11, 12, 14, 15], |v| Directive.refusals_for({ ..dv, view: v }, "", 0, 0, [], Bool.False, Bool.False) == "") and Directive.refusals_for({ ..dv, view: 13 }, "", 0, 0, [], Bool.False, Bool.False) == "view 13 unknown" and Directive.refusals_for({ ..dv, view: 16 }, "", 0, 0, [], Bool.False, Bool.False) == "view 16 unknown"
 }
 
@@ -340,3 +350,13 @@ expect {
 # the layout the athlete sees, as the coach reads it: zones and ramp are
 # the weeks tab's, the plan, table and heat views the plan tab's
 expect Directive.view_accepts == "0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, an id from views; ids are not tab order. The tabs left to right and the views each shows: form: 0 form-board; plan: 4 plan (week), 3 data-table (log), 5 heat (year); weeks: 6 zones (zones), 7 ramp (load); trace: 2 session-trace; map: 10 map (routes), 11 map-heat (heat), 12 map-play (play); power: 1 power; lifts: 9 lifts; career: 8 career; health: 14 health; settings: 15 settings"
+
+# a directive that moves the page or the typed-in field is one a steer
+# hold keeps; a capture, a range or the view already on screen is not
+expect {
+	dv = { has_d: Bool.True, id: 0, view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, capture: "", family: "", short: -1, layers: "", pane: "", setting: "", place: -1, map_id: -1, lift: "", mistake: "", form: "", muscle: "", exercise: "" }
+	!(Directive.steers({ ..dv, capture: "png" }, 9)) and !(Directive.steers({ ..dv, range: 60 }, 9)) and !(Directive.steers({ ..dv, view: 9 }, 9))
+		and Directive.steers({ ..dv, view: 15 }, 9) and Directive.steers({ ..dv, exercise: "barbell-squat" }, 9) and Directive.steers({ ..dv, lift: "Squat" }, 9)
+		and Directive.steers({ ..dv, setting: "units" }, 15) and Directive.steers({ ..dv, place: 1 }, 10) and Directive.steers({ ..dv, pane: "coach" }, 0)
+		and Directive.steers({ ..dv, mistake: "knees" }, 9)
+}

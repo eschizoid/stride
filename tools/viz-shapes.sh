@@ -14,11 +14,13 @@
 # none is captured on the session the trace opens on. It is captured again
 # on each family's newest session whose share of work is not told or that
 # was not read, so its reason shows, and on the newest open-water swim
-# with a told share. A directive that closes any other way, a capture with
-# no file, a page or session the focus never names, a window that ends, or
-# a beginner whose lifts capture did not open its goblet squat from the
-# library the launcher names (the window's "lift demo:" line) fails the
-# run, naming the shape and the view, and prints the window's output.
+# with a told share. The lifts tab is captured on the athlete's own lifts,
+# then on the coach's picks in four states (capture_picks). A directive
+# that closes any other way, a capture with no file, a page or session the
+# focus never names, a window that ends, or a beginner whose lifts capture
+# did not open its goblet squat from the library the launcher names (the
+# window's "lift demo:" line) fails the run, naming the shape and the
+# view, and prints the window's output.
 #
 # The window is started by a launcher with HOME set to the shape's home: the
 # macOS bundle's Contents/MacOS/launcher, or the linux package's stride-app,
@@ -188,6 +190,30 @@ career_pages() {
      ORDER BY part, n DESC, f0, fam"
 }
 
+# The lifts tab's coach's picks (LiftPicks), after its own lifts: a set
+# written as `stride viz picks` stores it, four picks with a left-out line,
+# opens the picks on the first by itself, which the focus row's demo names;
+# a logged pick asked by its id with a mistake, which demo_mistake names; a
+# set the coach answered with no pick; and, the set taken away, the mode
+# before any ask, which nothing in the focus row names, so it is captured
+# once two polls have passed.
+capture_picks() {
+  q "BEGIN; DELETE FROM viz_picks; INSERT OR REPLACE INTO viz_ask (id, asked, asked_on, left_out) VALUES (1, 'something for my legs', date('now'), '2 that need a leg-press machine, which your gym doesn''t have'); INSERT INTO viz_picks (ord, exercise, reason) VALUES (1, 'barbell-squat', 'the same squat as your Goblet Squat, with the bar on your back; you said the gym has a rack'), (2, 'dumbbell-goblet-squat', 'you already log it every week; the other picks work your legs in other ways'), (3, 'bulgarian-split-squat', 'one leg at a time, with the dumbbells you have'), (4, 'glute-bridge', 'it needs nothing but the floor'); COMMIT;"
+  await "the coach's picks to open on the first" "SELECT 1 FROM viz_focus WHERE view = 9 AND demo = 'Barbell Squat'"
+  capture "the coach's picks" 9 "09-lifts-suggested.png"
+  # taken while its clip opens, so it closes applied_partial; the focus row
+  # says when the mistake shows
+  q "INSERT INTO viz_directives (exercise, mistake) VALUES ('dumbbell-goblet-squat', 'knees');"
+  await "the goblet squat's mistake to show" "SELECT 1 FROM viz_focus WHERE view = 9 AND demo_mistake = 'Knees cave in'"
+  capture "a logged pick with a mistake" 9 "09-lifts-suggested-mistake.png"
+  q "BEGIN; DELETE FROM viz_picks; INSERT OR REPLACE INTO viz_ask (id, asked, asked_on, left_out) VALUES (1, 'something for my legs', date('now'), 'everything for your legs, until you tell the coach what makes your knee hurt'); COMMIT;"
+  await "an ask with no pick to show" "SELECT 1 FROM viz_focus WHERE view = 9 AND COALESCE(demo, '') = ''"
+  capture "an ask with no pick" 9 "09-lifts-suggested-nothing.png"
+  q "BEGIN; DELETE FROM viz_picks; DELETE FROM viz_ask; COMMIT;"
+  sleep 3
+  capture "the coach's picks before any ask" 9 "09-lifts-suggested-empty.png"
+}
+
 for shape in $shapes; do
   home="$homes/$shape"
   db="$home/.stride/db.sqlite"
@@ -247,6 +273,9 @@ for shape in $shapes; do
         await "the trace to show $fam session $aid" "SELECT 1 FROM viz_focus WHERE view = 2 AND trace_id = $aid"
         capture "the trace of $fam session $aid" 2 "$file"
       done <<<"$(work_trace_sessions)"
+    elif [ "$v" = 9 ]; then
+      capture "view 9" 9 ""
+      capture_picks
     else
       capture "view $v" "$v" ""
     fi

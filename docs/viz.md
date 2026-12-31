@@ -388,6 +388,40 @@ settings field does, so ESC never quits (`UpdateLifts`). A lift opened by a key 
 view. The open lift is kept by its name, so a reload keeps it, and with no lift named the list's first is open. A key
 works whether or not the footer names it.
 
+The page has two modes, picked by a segmented control at the right of the title row, `yours | suggested`, which stands
+on the lead's line where both fit and on the line under it where they do not, the cards moving down with it. `yours` is
+the athlete's own lifts, as above; `suggested` is the coach's picks for the athlete's last ask, stored by
+`stride viz picks` in the bus's `viz_ask` and `viz_picks` tables (`LiftPicks`). It is one page: one state
+(`StateLifts`), one layout (`LiftFacts.page`, a gate holding that no other module lays the page out), and one drawing
+path for the body, the chips, the numbers card and the charts; only the list's rows and the lines named here differ. The
+window always opens on `yours`. The lead reads `lifts - the coach's picks for what you asked`, or
+`lifts - exercises the coach picks for you` before any ask, `lifts - every exercise in the library, by name` with no
+coach set up. The list's heading, 11 and muted, names the day and the ask
+(`the coach's picks, 30 Dec - you asked: "something for my legs"`), the day alone where the list is a Narrow column;
+under it, when the coach left something out, `left out: <what>, because <why>` in the coach's words, 11 and faint,
+wrapping, never dropped, since it says what hurts or what is missing. Then a row per pick in the coach's order: the
+exercise's name, the athlete's own name for a lift they log (read by the rule the engine reads a logged name with,
+`ExerciseWords.catalogue_id`), and under it `last logged 25 Dec` or `not logged yet`. The numbers card names the open
+pick, then right under it `coach: <reason>`, wrapping and never cut, and what it needs (`needs: a barbell`,
+`needs: no equipment`, or `needs: not known from its name`); a pick the athlete logs then shows that lift's numbers as
+`yours` does, and one never logged says `not logged yet`, how to log it by the library's exact name, and the muscles it
+works. No line under a pick names a weight, a set or a rep. Before any ask one card spans the top row with one line, the
+coach's way with a coach (`no picks yet - ask the coach in your own words, ...`) and without one the find field's and
+the terminal's
+(`... press / to look through every exercise in the library by name, or in a terminal: stride exercises pull`); an ask
+the coach answered with no pick shows the heading and the left-out line alone in that card.
+
+In `suggested`, a click on a row or up and down open a pick; a slash opens the field over the whole library,
+`find an exercise:` (`find:` on a Narrow window), whose letters keep every exercise whose name holds them and open the
+best, which the numbers card marks `from the library, not a pick`; the picks list stays the coach's. A set of picks
+unlike the last one the window read, which every bus poll reads, opens `suggested` on its first pick, whatever view is
+open, and leaves the keyboard where it is, so an ask typed in the coach panel keeps it there; the set the window reads
+first is where it starts, so a window opened after an ask shows `yours`. A directive's `exercise` opens that exercise in
+`suggested`, a pick or not. Both wait while a field takes the athlete's typing (a settings value, the map's list, the
+lifts find field) or a recording runs, and land on the first poll after (`UpdateLifts.steer_held`), so a steer never
+turns typing into the window's keys. The movement of a pick comes from the library by its id, logged or not; an id the
+window's library lacks says so on the stage.
+
 The stage (`LiftStage`) is the open lift's movement on a 3D body while one is drawn for it (the lift demo, below). A
 lift with no movement keeps the stage for words saying why (`no 3D movement matches this lift for certain`,
 `no movement to show for this lift yet`, or the library's own reason) and, 16 under them, its history charted large
@@ -432,11 +466,11 @@ strip's left edge in the first column and 132 further in the second, square at i
 end, scaled to the muscle that works most, in the body's muscle colour, all faint while a mistake is shown; a click on a
 muscle's row shows that muscle alone. A card too short for all of it drops from the end, the muscles first, whole rows
 from the end, the most working kept, while their heading and a row still fit, then the strip, then facts from the
-bottom, and ends in `2 more below - make the window taller` (`2 more below` where the words do not fit). While no lift
-has its sets logged one card spans the stage's and the numbers' columns and says once, at 13 points, what stands there
-and what fills it: a set line such as `3 x 10 • 18 kg` pasted under the lift's name in a session's description on
-Strava, then U to sync, since a description reaches stride only by a sync; `press U` and the set line never break across
-lines.
+bottom, and ends in `2 more below - make the window taller`, a block gap under the last block kept and wrapping where
+the words do not fit on a line. While no lift has its sets logged one card spans the stage's and the numbers' columns
+and says once, at 13 points, what stands there and what fills it: a set line such as `3 x 10 • 18 kg` pasted under the
+lift's name in a session's description on Strava, then U to sync, since a description reaches stride only by a sync;
+`press U` and the set line never break across lines.
 
 Under the cards, `lifting sessions each week` charts twelve Monday-started weeks of strength sessions as stacks split
 into sessions with sets logged and without, the current week faded, under a heading whose key puts a swatch in each
@@ -1097,6 +1131,8 @@ limits.
 - click a row, `↓` or `N`, `↑`, wheel over the list (lifts tab): open the lift clicked, the next lift in the list or the
   one before it, and scroll the list a row a notch; `/` opens the `find a lift:` field, which takes every key until
   `ENTER` or `ESC` closes it (The strength view)
+- click `yours` or `suggested` (lifts tab): the athlete's own lifts or the coach's picks; on the picks a click, `↓` or
+  `N`, `↑` open a pick, and `/` opens the `find an exercise:` field over the whole library (The strength view)
 - `1` / `2` / `3`, `W`, `SPACE`, `,`, `B`, drag and wheel over the body (lifts tab, while the open lift shows its
   movement): show a mistake (again, the muscles), turn it between wrong and right, pause, slow the clip to half and a
   quarter, swap the body between the woman and the man, turn the body, zoom (The lift demo)
@@ -2122,6 +2158,10 @@ session of a strength-like sport no family holds. The fixtures per view:
   kilograms, scrolled in pounds with a lift far down open, with the find field open on letters some lifts hold and on
   letters none does, with a lift logged without a weight open, and a beginner's one session of three lifts, for every
   athlete who lifts, and the empty tab for every athlete who does not;
+- the coach's picks: four picks, two of them lifts the athlete logs, the first open and moving, a logged pick with a
+  mistake shown, a pick whose movement the library lacks, in pounds, the find field over the library finding and finding
+  nothing, an exercise it opened that is no pick, an ask the coach answered with no pick, and nothing asked yet with a
+  coach and without one;
 - every view that can have nothing to draw (form, power, trace, week, log, year, zones, load and lifts) on a database
   with no activity, on one holding a single ride no plan claims that analyze has not scored, and on the same ride
   scored, in the brand faces and in the built-in face; each says in one line what fills it: the first run where there is
@@ -2286,6 +2326,12 @@ INSERT INTO viz_directives (place) VALUES (1);
 -- which it switches to when no view is named; a name no logged lift has is
 -- refused by name, with up to three logged names that hold it.
 INSERT INTO viz_directives (lift) VALUES ('Goblet Squat');
+-- exercise: an exercise of the library by its id, as `stride exercises`
+-- gives it, opened on the lifts tab's coach's picks, a pick or not, which
+-- it switches to when no view is named; an id the window's library lacks,
+-- or one beside lift, is refused by name. A set of picks stored by
+-- `stride viz picks` (viz_ask, viz_picks) opens the picks by itself.
+INSERT INTO viz_directives (exercise) VALUES ('barbell-squat');
 -- mistake, form, muscle: the open lift's movement on the stage's body, a
 -- mistake by its catalogue label or id in the form wrong (the default)
 -- or right, or one muscle alone, judged by the window against the
@@ -2452,6 +2498,14 @@ Every directive reaches a terminal state, readable back by id:
 - `superseded` — a newer directive arrived before this one was applied; newest wins.
 - `stale` — older than 600 seconds when read. A directive written while no window was open must not seize the one that
   eventually launches.
+
+While a field takes the athlete's typing (a settings value, the map's list of places, the lifts find field) or a
+recording the athlete started with V runs, a directive that would move the page or the field typed in (a view other than
+the one on screen, a lift, an exercise, a mistake or a muscle, a place or a session on the map, a settings row, the
+keyboard's side; `Directive.steers`) is held whole: left `pending`, its `error` saying why
+(`held while the athlete types in a settings value; it applies when they stop`), and applied by the first poll after. A
+capture or a range goes through. One held past the freshness window goes `stale` with that note before
+`older than 600 seconds when read`, and `viz show --wait` answers a held request with that note at its timeout.
 
 The winning row stays `pending` until the frame that applied it reports back, so a window that crashes between reading
 and applying leaves the directive retryable rather than silently lost — within the same 10-minute freshness window; a
