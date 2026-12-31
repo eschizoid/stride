@@ -96,12 +96,11 @@ Say :: [].{
 	}
 
 	# The steps a terminal reads as their command alone: the analyze that
-	# scores sessions never scored, and a command that fixes a setting.
+	# scores sessions never scored.
 	terminal_steps : List({ terminal : Str, plain : Str })
 	terminal_steps = [
 		{ terminal: " not scored yet - `stride analyze` scores them", plain: " not scored yet - `stride analyze`" },
 		{ terminal: " not scored yet - `stride analyze` scores it", plain: " not scored yet - `stride analyze`" },
-		{ terminal: "` fixes it", plain: "`" },
 	]
 
 	expect step(Bool.False, "one 20-minute effort sets it, or a marked test: `stride mark <id> ftp20`") == "one 20-minute effort sets it, or a 20-minute test you mark - in a terminal: stride mark <id> ftp20"
@@ -173,7 +172,7 @@ Say :: [].{
 		and step(Bool.False, "89 of 90 sessions scored; 1 not scored yet - `stride analyze` scores it; 1 waits to be scored again") == "89 of 90 sessions scored; 1 not scored yet - in a terminal: stride analyze; 1 waits to be scored again"
 		and step(Bool.True, "69 of 90 sessions scored; 21 not scored yet - `stride analyze` scores them; 3 wait to be scored again") == "69 of 90 sessions scored; 21 not scored yet - ask the coach to score them; 3 wait to be scored again"
 		and step(Bool.True, "`stride config set hr_z1_max <value>` fixes it") == "ask the coach to fix it"
-		and step(Bool.False, "`stride config set hr_z1_max <value>` fixes it") == "in a terminal: stride config set hr_z1_max <value>"
+		and step(Bool.False, "`stride config set hr_z1_max <value>` fixes it") == "in a terminal: stride config set hr_z1_max <value> fixes it"
 
 	# The command clauses the engine writes into a reason or a next step,
 	# each with the coach's words for it, the longer before the shorter they
@@ -192,7 +191,7 @@ Say :: [].{
 			{ terminal: "a rating (${rate})", coach: "a rating on Strava or one told to the coach" },
 			{ terminal: "a run marked as a 5K or 3K test counts as all-out at every duration (${mark("5k")})", coach: "a run you tell the coach was a 5K or 3K test counts as all-out at every duration" },
 			{ terminal: "marked with `stride mark <id> tt30 --apply-zones`", coach: "you tell the coach was a test" },
-			{ terminal: "`stride setup` proposes them from your sessions' heart rates", coach: "the coach proposes them from your sessions' heart rates" },
+			{ terminal: "`stride setup` proposes them from your activities' heart rates", coach: "ask the coach, who proposes them from your activities' heart rates" },
 			{ terminal: "run `stride setup`, which proposes them from your activities' heart rates", coach: "ask the coach, who proposes them from your activities' heart rates" },
 			{ terminal: zones_remedy, coach: "tell the coach your maximum heart rate, or your average over an all-out 30 to 60 minute effort, and all four bounds follow" },
 			{ terminal: "; 1 not scored yet - `stride analyze` scores it", coach: "; 1 not scored yet - ask the coach to score it" },

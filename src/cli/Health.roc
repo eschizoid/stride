@@ -1381,7 +1381,7 @@ Health :: [].{
 	zone_next : ZoneCheck, Bool -> Str
 	zone_next = |z, by_setup|
 		match z.finding {
-			"no_zones" => if (by_setup) "`stride setup` proposes them from your sessions' heart rates" else Config.zones_remedy_export
+			"no_zones" => if (by_setup) "`stride setup` proposes them from your activities' heart rates" else Config.zones_remedy_export
 			"recorded_above_max" => "a 30-minute all-out effort marked with `stride mark <id> tt30 --apply-zones` sets zones from your own threshold"
 			_ => ""
 		}
@@ -1502,9 +1502,9 @@ Health :: [].{
 				else if (c.unanalyzed > 0 and c.conf_none <= c.unanalyzed) "${c.activities.to_str()} activities, each dated; ${c.unanalyzed.to_str()} not scored yet, named under SCORING"
 				else "${c.activities.to_str()} activities, each dated; ${c.conf_none.to_str()} unscored, named under SCORING"
 			} else if List.map(List.keep_if(found, |f| f.v != "sound"), |f| f.i.label) == ["config"] {
-				# a config analyze cannot read is the only fault: named, with
-				# its fix in its item
-				"${c.activities.to_str()} activities, each dated; a setting can't be read, named below"
+				# a config analyze cannot read is the only fault: its item names
+				# it with its fix, so the summary does not say it twice
+				"${c.activities.to_str()} activities, each dated"
 			} else {
 				"${c.activities.to_str()} activities, ${found_count(List.keep_if(found, |f| f.v != "sound"))} to check"
 			}
@@ -1800,7 +1800,7 @@ Health :: [].{
 				"zone4_never_reached" => "sound"
 				_ => "sound"
 			}
-		head = if (z.known) "${basis_text(z.basis, z.age)}; zone 4 starts at ${z.z4_start.to_str()} bpm" else "not set"
+		head = if (z.known) "${basis_text(z.basis, z.age)}; zone 4 starts at ${z.z4_start.to_str()} bpm" else if (Str.is_empty(zone_next(z, by_setup))) "your heart-rate zones are not set" else "your heart-rate zones are not set - ${zone_next(z, by_setup)}"
 		main = { label: "zone check", value: if (z.recorded_known) "${z.recorded_max.to_str()} bpm" else "-", evidence: zone_sentence(z), next: zone_next(z, by_setup), reason_code: if (z.finding == "recorded_above_max" or z.finding == "no_zones") z.finding else "" }
 		tanaka = tanaka_line(z)
 		extra = if (Str.is_empty(tanaka)) [] else [item("age formula", "${z.tanaka_max.to_str()} bpm", tanaka, "")]
@@ -2415,9 +2415,9 @@ expect {
 	s == "73 of 90 sessions scored; 17 not scored yet - the config under DATA needs fixing first"
 		and !(Str.contains(s, "stride analyze"))
 		and d.state == "problem"
-		and d.summary == "90 activities, each dated; a setting can't be read, named below"
+		and d.summary == "90 activities, each dated"
 		and item(broken) == [{ label: "config", evidence: "hr_z1_max is set to 'abc', which is not a number", next: "`stride config set hr_z1_max <value>` fixes it" }]
-		and List.map(item(broken), |i| Say.step(Bool.False, i.next)) == ["in a terminal: stride config set hr_z1_max <value>"]
+		and List.map(item(broken), |i| Say.step(Bool.False, i.next)) == ["in a terminal: stride config set hr_z1_max <value> fixes it"]
 		and List.map(item(broken), |i| Say.step(Bool.True, i.next)) == ["ask the coach to fix it"]
 		and item(unset) == [{ label: "config", evidence: "your heart-rate zones are not set", next: "run `stride setup`, which proposes them from your activities' heart rates" }]
 		and List.map(item(unset), |i| Say.step(Bool.True, i.next)) == ["ask the coach, who proposes them from your activities' heart rates"]
@@ -2555,7 +2555,7 @@ expect {
 expect {
 	z = { known: Bool.False, basis: "", z4_start: 0, implied_max: 0, recorded_max: 0, recorded_known: Bool.False, sessions_in_z4: 0, age: 0, age_known: Bool.False, tanaka_max: 0, finding: "no_zones" }
 	Health.zone_next(z, Bool.False) == "give one heart rate and all four bounds follow: `stride setup max_hr=<bpm>` (your maximum heart rate) or `stride setup threshold_hr=<bpm>` (your average over an all-out 30 to 60 minute effort)"
-		and Health.zone_next(z, Bool.True) == "`stride setup` proposes them from your sessions' heart rates"
+		and Health.zone_next(z, Bool.True) == "`stride setup` proposes them from your activities' heart rates"
 }
 
 expect {
@@ -2959,4 +2959,18 @@ expect {
 	List.is_empty(List.keep_if(said, broken))
 		and Str.contains(Say.step(Bool.True, row_none), "which session was a 20-minute test")
 		and !(Str.contains(Say.step(Bool.True, row_none), "which ride"))
+}
+
+# ZONES with no zones set says so with the step that sets them, since its
+# card shows the summary alone: what setup proposes, as the window says it
+# beside a coach and without one, or one heart rate on a home an export
+# alone filled
+expect {
+	z = { known: Bool.False, basis: "", z4_start: 0, implied_max: 0, recorded_max: 0, recorded_known: Bool.False, sessions_in_z4: 0, age: 0, age_known: Bool.False, tanaka_max: 0, finding: "no_zones" }
+	s = (Health.zones_area(z, Bool.True)).summary
+	s == "your heart-rate zones are not set - `stride setup` proposes them from your activities' heart rates"
+		and Say.step(Bool.True, s) == "your heart-rate zones are not set - ask the coach, who proposes them from your activities' heart rates"
+		and Say.step(Bool.False, s) == "your heart-rate zones are not set - in a terminal: stride setup proposes them from your activities' heart rates"
+		and Str.starts_with((Health.zones_area(z, Bool.False)).summary, "your heart-rate zones are not set - give one heart rate and all four bounds follow")
+		and (Health.zones_area(z, Bool.True)).state == "problem"
 }
