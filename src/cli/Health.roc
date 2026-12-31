@@ -1482,11 +1482,12 @@ Health :: [].{
 
 	data_area : Counts -> Area
 	data_area = |c| {
+		again = rescored(c)
 		checks = [
 			if (c.activities == 0) Ok({ v: "check", i: item("activities", "none", "no activity is stored yet", "`stride sync` fetches them from Strava") }) else Err({}),
 			if (c.undateable + c.unrankable > 0) Ok({ v: "problem", i: item("dates", "${(c.undateable + c.unrankable).to_str()} unreadable", "activities whose date or clock cannot be read are left out of every window", "`stride activities` lists them first; `stride sync --all` replaces each one Strava still lists") }) else Err({}),
 			if (!c.awaiting_known) Ok({ v: "problem", i: item("config", "unreadable", c.config_error, "") }) else Err({}),
-			if (c.awaiting_known and c.unanalyzed + c.awaiting > 0) Ok({ v: "check", i: item("scoring", "${(if (c.awaiting > c.unanalyzed) c.awaiting else c.unanalyzed).to_str()} waiting", "sessions not yet scored by the current rules", "`stride analyze` scores them") }) else Err({}),
+			if (again > 0) Ok({ v: "sound", i: item("scoring", "${again.to_str()} to score again", "${again.to_str()} ${plural(again, "session keeps its", "sessions keep their")} load from stride's earlier rules; nothing is lost, and an update scores ${plural(again, "it", "them")} again", "`stride analyze` scores ${plural(again, "it", "them")} again") }) else Err({}),
 			if (!c.time_ok) Ok({ v: "check", i: item("time", "unreadable", "the configured timezone or offset cannot be read, so today may be the wrong day", "`stride doctor` details below name the fix") }) else Err({}),
 			if (c.strength_without_sets > 0) Ok({ v: "check", i: item("lifting", "${c.strength_without_sets.to_str()} without sets", "recent strength sessions with no sets, so their tonnage is missing", "paste the share summary into the description, or `stride strength import` the log") }) else Err({}),
 			if (c.strength_unread_lines > 0) Ok({ v: "check", i: item("lifting", "${c.strength_unread_lines.to_str()} unread", "pieces of strength text stride could not read", "fix the line, then `stride sync`") }) else Err({}),
@@ -1496,17 +1497,25 @@ Health :: [].{
 		summary =
 			if c.activities == 0 {
 				"no activities yet"
-			} else if verdict == "sound" and c.conf_none == 0 {
-				"${c.activities.to_str()} activities, each dated and scored"
 			} else if verdict == "sound" {
-				"${c.activities.to_str()} activities, each dated; ${c.conf_none.to_str()} unscored, named under SCORING"
+				again_said = if (again > 0) "; ${again.to_str()} to be scored again under stride's updated rules" else ""
+				if (c.conf_none == 0) "${c.activities.to_str()} activities, each dated and scored${again_said}"
+				else if (c.unanalyzed > 0 and c.conf_none == c.unanalyzed) "${c.activities.to_str()} activities, each dated; ${c.unanalyzed.to_str()} not scored yet, named under SCORING${again_said}"
+				else "${c.activities.to_str()} activities, each dated; ${c.conf_none.to_str()} unscored, named under SCORING${again_said}"
 			} else {
-				"${c.activities.to_str()} activities, ${found_count(found)} to check"
+				"${c.activities.to_str()} activities, ${found_count(List.keep_if(found, |f| f.v != "sound"))} to check"
 			}
 		# today read in UTC is a fact of every day shown, said beside the count
 		said = if (c.in_utc) "${summary}; ${Say.utc_days}" else summary
 		{ area: "DATA", state: verdict, summary: said, items: List.map(found, |f| f.i) }
 	}
+
+	# The sessions that keep a load scored by stride's earlier rules and wait
+	# to be scored again by the current ones: those analyze would score
+	# (`awaiting`, which holds every session with no metrics row) beyond the
+	# ones never scored (`unanalyzed`), none while that count is unknown
+	rescored : Counts -> I64
+	rescored = |c| if (c.awaiting_known) I64.max(0, c.awaiting - c.unanalyzed) else 0
 
 	found_count : List({ v : Str, i : Item }) -> Str
 	found_count = |found| {
@@ -1532,7 +1541,7 @@ Health :: [].{
 
 	# One SCORING item per reason a session carries no load
 	# (Thresholds.unscored_reason_sql), with the sports it holds, why, and
-	# what scores one. A session analyze has not reached is DATA's.
+	# what scores one. A session analyze has not reached is the summary's.
 	unscored_items : List(Unscored) -> List(Item)
 	unscored_items = |rows| {
 		rate = "${rating_how} scores one from your rating"
@@ -1638,14 +1647,26 @@ Health :: [].{
 		]
 		found = List.concat(unscored, List.keep_oks(checks, |x| x))
 		# the sessions and hours scored, of every session the history holds:
-		# one not yet analyzed is unscored here, and DATA names it
+		# one never scored is unscored here, and the summary names it with the
+		# step that scores it; one scored by stride's earlier rules keeps its
+		# load, counts as scored, and the summary says how many wait for the
+		# current rules, as DATA does
 		cov = c.coverage
 		scored = cov.sessions - cov.unscored.sessions
+		again = rescored(c)
+		new = c.unanalyzed
+		new_said = if (new > 0) "; ${new.to_str()} not scored yet - `stride analyze`" else ""
+		again_said = if (again > 0) "; ${again.to_str()} from stride's earlier rules until the next update" else ""
 		summary =
-			if (scored <= 0) "nothing scored yet"
+			if (scored <= 0 and new > 0) "${scored.to_str()} of ${cov.sessions.to_str()} sessions scored${new_said}"
+			else if (scored <= 0) "nothing scored yet"
+			else if (cov.unscored.sessions == 0 and again > 0) "every session has its load; ${again.to_str()} of them from stride's earlier rules until the next update"
 			else if (cov.unscored.sessions == 0) "every session scored, ${mostly(c)}"
-			else "${scored.to_str()} of ${cov.sessions.to_str()} sessions scored (${Fmt.hours_tenths(cov.moving_time - cov.unscored.moving_time)} of ${Fmt.hours_tenths(cov.moving_time)} h), ${mostly(c)}"
-		{ area: "SCORING", state: verdict_of(List.map(found, |f| f.v)), summary, items: List.map(found, |f| f.i) }
+			else if (new > 0 and cov.unscored.sessions == new) "${scored.to_str()} of ${cov.sessions.to_str()} sessions scored${new_said}${again_said}"
+			else "${scored.to_str()} of ${cov.sessions.to_str()} sessions scored (${Fmt.hours_tenths(cov.moving_time - cov.unscored.moving_time)} of ${Fmt.hours_tenths(cov.moving_time)} h), ${mostly(c)}${new_said}${again_said}"
+		# a session never scored leaves a number missing until analyze reaches it
+		states = List.concat(List.map(found, |f| f.v), if (new > 0) ["check"] else [])
+		{ area: "SCORING", state: verdict_of(states), summary, items: List.map(found, |f| f.i) }
 	}
 
 	sync_area : Counts -> Area
@@ -2380,7 +2401,49 @@ counts0 : Health.Counts
 counts0 = { activities: 512, unanalyzed: 0, awaiting: 0, awaiting_known: Bool.True, config_error: "", undateable: 0, unrankable: 0, time_ok: Bool.True, in_utc: Bool.False, strength_without_sets: 0, strength_unread_lines: 0, strength_unrated: 0, strength_calibrated: 0, strength_hr_alone: 0, workouts_setless: 0, workouts_lifting: 0, rated: 40, conf_high: 10, conf_medium: 400, conf_low: 2, conf_none: 0, unscored: [], imputed: [], coverage: { ..Scoring.no_tally, sessions: 512, moving_time: 512 * 3600 }, hr_missing_streak: 0, pending_streams: 0, pending_routes: 0, pending_laps: 0, capped: 0, connected: Bool.True }
 
 expect (Health.data_area(counts0)).summary == "512 activities, each dated and scored" and (Health.data_area(counts0)).state == "sound"
-expect (Health.data_area({ ..counts0, unanalyzed: 3 })).state == "check" and (Health.data_area({ ..counts0, undateable: 1 })).state == "problem"
+expect (Health.data_area({ ..counts0, undateable: 1 })).state == "problem"
+
+# Sessions never scored (no metrics row) and sessions scored by stride's
+# earlier rules are counted apart. One never scored leaves a number
+# missing: DATA names it under SCORING, which counts it unscored, gives
+# the step that scores it and asks for attention. One scored by earlier
+# rules keeps its load: SCORING still counts it scored and says how many
+# wait for the current rules, and DATA says so with the step, a note
+# rather than a fault. `awaiting` holds both, so the earlier rules' count
+# is what it holds beyond the never scored, never below zero, and none
+# while it is unknown.
+expect {
+	tally = |total, unscored| { ..Scoring.no_tally, sessions: total, moving_time: total * 3600, unscored: { sessions: unscored, moving_time: unscored * 3600 } }
+	at = |unanalyzed, awaiting| { ..counts0, activities: 90, unanalyzed, awaiting, conf_none: unanalyzed, coverage: tally(90, unanalyzed) }
+	both = at(17, 20)
+	new_only = at(17, 17)
+	old_only = at(0, 17)
+	one_each = at(1, 2)
+	neither = at(0, 0)
+	data = |c| Health.data_area(c)
+	scoring = |c| Health.scoring_area(c)
+	items = |c| List.map((data(c)).items, |i| { value: i.value, evidence: i.evidence, next: i.next })
+	(data(new_only)).summary == "90 activities, each dated; 17 not scored yet, named under SCORING"
+		and (data(new_only)).state == "sound"
+		and items(new_only) == []
+		and (scoring(new_only)).summary == "73 of 90 sessions scored; 17 not scored yet - `stride analyze`"
+		and (scoring(new_only)).state == "check"
+		and (data(old_only)).summary == "90 activities, each dated and scored; 17 to be scored again under stride's updated rules"
+		and (data(old_only)).state == "sound"
+		and items(old_only) == [{ value: "17 to score again", evidence: "17 sessions keep their load from stride's earlier rules; nothing is lost, and an update scores them again", next: "`stride analyze` scores them again" }]
+		and (scoring(old_only)).summary == "every session has its load; 17 of them from stride's earlier rules until the next update"
+		and (scoring(old_only)).state == "sound"
+		and (data(both)).summary == "90 activities, each dated; 17 not scored yet, named under SCORING; 3 to be scored again under stride's updated rules"
+		and (scoring(both)).summary == "73 of 90 sessions scored; 17 not scored yet - `stride analyze`; 3 from stride's earlier rules until the next update"
+		and items(one_each) == [{ value: "1 to score again", evidence: "1 session keeps its load from stride's earlier rules; nothing is lost, and an update scores it again", next: "`stride analyze` scores it again" }]
+		and (scoring(one_each)).summary == "89 of 90 sessions scored; 1 not scored yet - `stride analyze`; 1 from stride's earlier rules until the next update"
+		and (data(neither)).summary == "90 activities, each dated and scored"
+		and items(neither) == []
+		and (scoring(neither)).state == "sound"
+		and (data({ ..both, awaiting: 5 })).summary == "90 activities, each dated; 17 not scored yet, named under SCORING"
+		and List.all(items({ ..old_only, awaiting_known: Bool.False }), |i| i.value != "17 to score again")
+		and (scoring({ ..at(5, 5), coverage: tally(5, 5) })).summary == "0 of 5 sessions scored; 5 not scored yet - `stride analyze`"
+}
 expect (Health.scoring_area(counts0)).summary == "every session scored, mostly on heart rate or your ratings"
 # an athlete who has rated nothing is not told her load came from ratings
 expect (Health.scoring_area({ ..counts0, rated: 0 })).summary == "every session scored, mostly on heart rate"

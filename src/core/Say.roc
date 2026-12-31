@@ -96,7 +96,9 @@ Say :: [].{
 	expect step(Bool.False, "one 20-minute effort sets it, or a marked test: `stride mark <id> ftp20`") == "one 20-minute effort sets it, or a 20-minute test you mark - in a terminal: stride mark <id> ftp20"
 
 	# A sync the engine names as `stride sync` is the window's U, with a
-	# coach or without one; the full resync (`--all`) stays a command.
+	# coach or without one; the full resync (`--all`) stays a command. So is
+	# the analyze that scores again the sessions stride's earlier rules
+	# scored, since U's sync settles analyze.
 	windowed : Str -> Str
 	windowed = |text| List.fold(syncs, text, |acc, c| Str.replace_each(acc, c.terminal, c.coach))
 
@@ -107,6 +109,8 @@ Say :: [].{
 		{ terminal: "`stride sync` fetches them from Strava", coach: "press U to sync, which fetches them from Strava" },
 		{ terminal: "`stride sync` fetches them", coach: "press U to sync, which fetches them" },
 		{ terminal: "then `stride sync`", coach: "then press U to sync" },
+		{ terminal: "`stride analyze` scores them again", coach: "press U to update" },
+		{ terminal: "`stride analyze` scores it again", coach: "press U to update" },
 	]
 
 	# an engine text with each command clause the engine writes (clauses)
@@ -138,6 +142,16 @@ Say :: [].{
 		and step(Bool.True, "`stride sync` fetches them, and `stride analyze` reads their bests") == "press U to sync, which fetches them and reads their bests"
 		and step(Bool.True, "`stride analyze` scores them") == "the coach scores them"
 
+	# a session scored by stride's earlier rules is scored again by the
+	# window's U, beside a coach or not; one never scored is the coach's to
+	# score, or a terminal's analyze without one, in the singular and plural
+	expect step(Bool.True, "`stride analyze` scores them again") == "press U to update, or ask the coach"
+		and step(Bool.False, "`stride analyze` scores it again") == "press U to update"
+		and step(Bool.True, "73 of 90 sessions scored; 17 not scored yet - `stride analyze`") == "73 of 90 sessions scored; 17 not scored yet - ask the coach to score them"
+		and step(Bool.False, "73 of 90 sessions scored; 17 not scored yet - `stride analyze`") == "73 of 90 sessions scored; 17 not scored yet - in a terminal: stride analyze"
+		and step(Bool.True, "89 of 90 sessions scored; 1 not scored yet - `stride analyze`") == "89 of 90 sessions scored; 1 not scored yet - ask the coach to score it"
+		and step(Bool.True, "69 of 90 sessions scored; 21 not scored yet - `stride analyze`") == "69 of 90 sessions scored; 21 not scored yet - ask the coach to score them"
+
 	# The command clauses the engine writes into a reason or a next step,
 	# each with the coach's words for it, the longer before the shorter they
 	# hold. The engine composes its texts from these forms (mark, told), so
@@ -158,6 +172,9 @@ Say :: [].{
 			{ terminal: "`stride setup` proposes them from your sessions' heart rates", coach: "the coach proposes them from your sessions' heart rates" },
 			{ terminal: "run `stride setup`, which proposes them from your activities' heart rates", coach: "ask the coach, who proposes them from your activities' heart rates" },
 			{ terminal: zones_remedy, coach: "tell the coach your maximum heart rate, or your average over an all-out 30 to 60 minute effort, and all four bounds follow" },
+			{ terminal: "; 1 not scored yet - `stride analyze`", coach: "; 1 not scored yet - ask the coach to score it" },
+			{ terminal: " not scored yet - `stride analyze`", coach: " not scored yet - ask the coach to score them" },
+			{ terminal: "press U to update", coach: "press U to update, or ask the coach" },
 			{ terminal: "`stride analyze` scores them", coach: "the coach scores them" },
 			{ terminal: "`stride analyze` scores it", coach: "the coach scores it" },
 			{ terminal: "or `stride strength import` the log", coach: "or give the coach the log" },
