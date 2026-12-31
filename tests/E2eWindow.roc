@@ -42,6 +42,8 @@ E2eWindow :: [].{
 		filled = List.concat(words, ["easy spin", "aerobic base"])
 		added = stride!(fctx.bin, fctx.home, filled)
 		check!("the window's plan line names a plan add that plans a session once its placeholders are filled (${Str.join_with(filled, " ")})", List.len(quoted) == 5 and List.len(filled) == 6 and Str.contains(added, "\"data\"") and !(Str.contains(added, "\"error\"")))?
+		# the day it planned is the empty one below
+		_ = sql!(fctx.db, "DELETE FROM planned_sessions WHERE target_date = '${d!(5)}';")
 		six = d!(6)
 		srcs = strjq!(fctx, ["project", six], "[.data.series[] | \"\\(.load_source):\\(.load * 100 | round / 100):\\(.load_known)\"] | join(\",\")")
 		check!("a prose plan's days carry loads from the athlete's history, each by its rule (got ${srcs})", srcs == "estimate:60:true,estimate:40:true,rest:0:true,estimate:56.25:true,habit:40:true,estimate:60:true")?
