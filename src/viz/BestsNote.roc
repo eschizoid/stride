@@ -3,6 +3,7 @@ import Labels
 import Marks
 import Scene
 import Theme
+import Wrap
 
 BestsNote :: [].{
 	# ── a note on a missing or uncertain number ─────────────────────────────
@@ -135,8 +136,9 @@ BestsNote :: [].{
 
 	# The words of a sentence, each in its face: a span between backticks
 	# whole in the data face, its backticks dropped; a clock, a number with
-	# the unit after it, and that unit, in the data face; every other word in
-	# the prose face.
+	# the unit after it, and that unit, in the data face; a number with any
+	# other unit Wrap keeps beside one ("5 km") one prose word; every other
+	# word in the prose face.
 	words : Str -> List(Word)
 	words = |s|
 		List.join(
@@ -156,6 +158,8 @@ BestsNote :: [].{
 									{ ..acc, skip: Bool.False }
 								} else if number(t) and !(clock(t)) and unit_at(k + 1) {
 									{ out: List.append(acc.out, { text: "${t} ${(List.get(toks, k + 1)) ?? ""}", face: Data }), skip: Bool.True }
+								} else if number(t) and !(clock(t)) and List.contains(Wrap.unit_words, bare((List.get(toks, k + 1)) ?? "")) {
+									{ out: List.append(acc.out, { text: "${t} ${(List.get(toks, k + 1)) ?? ""}", face: Prose }), skip: Bool.True }
 								} else if clock(t) and unit_at(k + 1) and Str.starts_with((List.get(toks, k + 1)) ?? "", "/") {
 									{ out: List.append(acc.out, { text: "${t} ${(List.get(toks, k + 1)) ?? ""}", face: Data }), skip: Bool.True }
 								} else if clock(t) {
@@ -233,16 +237,36 @@ BestsNote :: [].{
 			Err(_) => 0.0
 		}
 
-	# Words wrapped to `room`: each line takes the most words that fit, and a
-	# word wider than the room stands on a line alone. Nothing is cut: every
-	# word is on some line.
+	# Words wrapped to `room`: each line takes the most words that fit, a
+	# command wider than the room breaks between its own words (parts), and
+	# any other word wider than it stands on a line alone. Nothing is cut:
+	# every word is on some line.
 	lines_of : List(Sized), F32, F32 -> List(List(Run))
 	lines_of = |ws, gap, room| List.map(groups_of(ws, gap, room), |l| runs_of(l, gap))
+
+	# a command in pieces that fit `room`, each the most of its words that do:
+	# the data face draws every character one width, so a piece is as wide as
+	# its share of the characters
+	parts : Sized, F32 -> List(Sized)
+	parts = |w, room| {
+		each = w.w / U64.to_f32(U64.max(Str.count_utf8_bytes(w.text), 1))
+		wide = |t| U64.to_f32(Str.count_utf8_bytes(t)) * each
+		pieces = List.fold(
+			Str.split_on(w.text, " "),
+			[],
+			|acc, t|
+				match List.last(acc) {
+					Ok(l) if wide("${l} ${t}") <= room => List.append(List.drop_last(acc, 1), "${l} ${t}")
+					_ => List.append(acc, t)
+				},
+		)
+		List.map(pieces, |t| { ..w, text: t, w: wide(t) })
+	}
 
 	groups_of : List(Sized), F32, F32 -> List(List(Sized))
 	groups_of = |ws, gap, room| {
 		done = List.fold(
-			ws,
+			List.join(List.map(ws, |w| if (w.face == Data and w.w > room) parts(w, room) else [w])),
 			{ lines: [], cur: [], w: 0.0 },
 			|acc, w|
 				match List.last(acc.cur) {
@@ -382,6 +406,17 @@ expect {
 	List.all([60.0, 120.0, 240.0, 1000.0], whole)
 		and BestsNote.said(rs) == "No threshold pace yet ${s} one effort sets it: stride mark <id> 5k Read between samples."
 		and (List.first(rs)).map_ok(|r| List.map(r.dots, |d| d.color)) == Ok([Theme.gold_c])
+}
+
+# a command wider than the room breaks between its words, each piece inside
+# the room, and reads whole across its lines; one that fits stays whole
+expect {
+	m = |s, size, _face| U64.to_f32(Str.count_utf8_bytes(s)) * size * 0.5
+	s = "a best sets it: `stride tell swim 400m/8:10,200m/3:50`"
+	texts = |room| List.map(BestsNote.wrap(m, s, 13.0, room), |l| Str.join_with(List.map(l, |r| r.text), " "))
+	List.all(BestsNote.wrap(m, s, 13.0, 160.0), |l| BestsNote.width(l) <= 160.0)
+		and Str.join_with(texts(160.0), " ") == "a best sets it: stride tell swim 400m/8:10,200m/3:50"
+		and List.contains(texts(300.0), "stride tell swim 400m/8:10,200m/3:50")
 }
 
 # A bullet kept to at most two lines takes two where it would run longer,

@@ -62,28 +62,29 @@ days under the plot (every day on a board of a week or less), the same number of
 last day and the first within two days of its first. With no session planned ahead the plot draws no forecast and the
 key says "no sessions planned ahead, so the chart draws no forecast"; the event tile still states the event day's
 projection from recent training. When a plan exists but the window could not read its projection, the key says the
-forecast could not be worked out and points to `stride project` to see why. After the last measured day the fitness,
-fatigue and form lines continue dashed over the drawn days. Each line's dashes are spaced evenly along its whole
-projected length. A drawn day gets a hollow bar on the load rug's scale only when a planned session carries its load,
-from a target or an estimate; a day of recent training, a rest day and a day with no estimate get none. The range
-control still counts measured days, and the projected days follow them. The line-end values read the last drawn day, an
-event among the drawn days is marked where it falls, and a key in a band of its own over the plot (no line the plot
-draws crosses it) says the dashed part is projected and where the drawn days' loads came from, in the words
-`stride project` prints ("5 from targets, 2 from your recent training"). Under the key a line says how close the
-forecast has been, the line `stride project` and `stride doctor` print: the mean fitness error of forecasts made two
-weeks ahead, over the 8 weeks to the day it names, beside the error of assuming fitness stays put ("8 weeks to 11-08, 2
-weeks out: fitness forecast off by 2.1 on average, 2.1 if fitness stayed put"), or that there is too little history yet
-to check it. Its distance is the check's, the same on every range, and not how far the dashed lines reach. It speaks for
-fitness only, and a check that could not run draws no line. When the measured days the range draws hold sessions whose
-load the engine approximated (ADR 0003), a row under the forecast check counts them over every sport: sessions filled
-from the athlete's usual load for their sport (load model `imputed`, "includes 35 sessions scored from your usual load
-for the sport"), unrated lifts whose heart-rate load is scaled by the athlete's own ratings (`calibrated_hr`, "includes
-12 sessions scored from heart rate and your ratings"), or both, counted together as one number that names both sources
-("includes 47 sessions scored from your usual load for the sport, or from your ratings"); with none, the row is not
-there. The career page's fitness panel and the weeks tab's load mode carry the same note, counting the page's family
-over its whole arc and every sport from the first drawn week on; on a narrow window the load mode writes it on the row
-under its key. When the measured days the range draws hold sessions with no load yet, a line for each kind says how many
-of their sessions, by what gives them a load: those analyze scored with no load, which a rating scores
+forecast could not be worked out and names its step: asking the coach why beside a coach agent, and `stride project`,
+which shows why, in a terminal without one. After the last measured day the fitness, fatigue and form lines continue
+dashed over the drawn days. Each line's dashes are spaced evenly along its whole projected length. A drawn day gets a
+hollow bar on the load rug's scale only when a planned session carries its load, from a target or an estimate; a day of
+recent training, a rest day and a day with no estimate get none. The range control still counts measured days, and the
+projected days follow them. The line-end values read the last drawn day, an event among the drawn days is marked where
+it falls, and a key in a band of its own over the plot (no line the plot draws crosses it) says the dashed part is
+projected and where the drawn days' loads came from, in the words `stride project` prints ("5 from targets, 2 from your
+recent training"). Under the key a line says how close the forecast has been, the line `stride project` and
+`stride doctor` print: the mean fitness error of forecasts made two weeks ahead, over the 8 weeks to the day it names,
+beside the error of assuming fitness stays put ("8 weeks to 11-08, 2 weeks out: fitness forecast off by 2.1 on average,
+2.1 if fitness stayed put"), or that there is too little history yet to check it. Its distance is the check's, the same
+on every range, and not how far the dashed lines reach. It speaks for fitness only, and a check that could not run draws
+no line. When the measured days the range draws hold sessions whose load the engine approximated (ADR 0003), a row under
+the forecast check counts them over every sport: sessions filled from the athlete's usual load for their sport (load
+model `imputed`, "includes 35 sessions scored from your usual load for the sport"), unrated lifts whose heart-rate load
+is scaled by the athlete's own ratings (`calibrated_hr`, "includes 12 sessions scored from heart rate and your
+ratings"), or both, counted together as one number that names both sources ("includes 47 sessions scored from your usual
+load for the sport, or from your ratings"); with none, the row is not there. The career page's fitness panel and the
+weeks tab's load mode carry the same note, counting the page's family over its whole arc and every sport from the first
+drawn week on; on a narrow window the load mode writes it on the row under its key. When the measured days the range
+draws hold sessions with no load yet, a line for each kind says how many of their sessions, by what gives them a load:
+those analyze scored with no load, which a rating scores
 (`2 of your 3 sessions have no load yet - rate how hard they felt on Strava, or tell the coach`), then those not scored
 yet, which analyze scores (`1 of your 3 sessions is not scored yet - ask the coach to score it`), each with its command
 in its place when no coach agent can answer. Each of their days with no load at all takes a faint outline at the foot of

@@ -861,13 +861,23 @@ Chrome :: [].{
 
 	# The order hints leave a footer too wide for its room: the window's,
 	# resizing first and quitting last (win_drops), then the view's TAB
-	# hint, then the view's own from the end, then the coach panel's from
-	# the end.
+	# hint, then the view's own from the end down to its first own_kept,
+	# then the coach panel's from the end down to its first, then those
+	# first own_kept from the end, and the coach panel's first key last. A
+	# view's first hints are the ones it is read by, so they outlast the
+	# panel's other keys; its first key moves between the panel and the
+	# views, so it outlasts every hint.
 	drop_order : List(Str), List(Str), List(Str) -> List(Str)
 	drop_order = |own, coach, win| {
 		tab = List.keep_if(own, |g| Str.starts_with(g, "TAB "))
-		List.join([List.keep_oks(win_drops, |d| List.find_first(win, |g| g == d)), tab, backwards(List.drop_if(own, |g| Str.starts_with(g, "TAB "))), backwards(coach)])
+		rest = List.drop_if(own, |g| Str.starts_with(g, "TAB "))
+		List.join([List.keep_oks(win_drops, |d| List.find_first(win, |g| g == d)), tab, backwards(List.drop_first(rest, own_kept)), backwards(List.drop_first(coach, 1)), backwards(List.take_first(rest, own_kept)), List.take_first(coach, 1)])
 	}
+
+	# how many of a view's first hints outlast the coach panel's keys but
+	# its first
+	own_kept : U64
+	own_kept = 3
 
 	backwards : List(Str) -> List(Str)
 	backwards = |xs| List.fold(xs, [], |acc, x| List.prepend(acc, x))
@@ -893,6 +903,13 @@ Chrome :: [].{
 	}
 
 	# the footer's room: the content's width on the view's share
+	# Whether the views have at least the room of the default window with
+	# the coach panel open at the default split. There no chart hides and
+	# no card gives way whole: plots keep a smaller least height instead
+	# (hiding starts only on a smaller window).
+	keeps_charts : { w : F32, h : F32 } -> Bool
+	keeps_charts = |win| win.w >= 500.0 and win.h >= 566.0
+
 	foot_room : { w : F32, h : F32 } -> F32
 	foot_room = |win| Theme.right_edge(win.w) - Theme.edge_l
 
@@ -936,8 +953,9 @@ expect {
 # The footer: the panel's keys after the view's own and before the
 # window's; the coach's keyboard replaces the view's keys; a narrow room
 # drops the window's keys, reload before quit, then the TAB hint, then the
-# view's own from the end, then the panel's, so the hints drawn always fit;
-# a hint's runs of spaces close up.
+# panel's keys but its first, then the view's first hints, and the panel's
+# first key last, so the hints drawn always fit; a hint's runs of spaces
+# close up.
 expect {
 	m = |s, size, _face| U64.to_f32(Str.count_utf8_bytes(s)) * size * 0.5
 	text = "click a week   TAB career   R reload   ESC quit"
@@ -950,7 +968,7 @@ expect {
 		and at(Bool.True, open, 450.0) == ["click a week", "TAB career", "Ctrl+Tab coach", "Ctrl+` hide coach"]
 		and at(Bool.True, open, 380.0) == ["click a week", "Ctrl+Tab coach", "Ctrl+` hide coach"]
 		and at(Bool.True, open, 500.0) == ["click a week", "TAB career", "Ctrl+Tab coach", "Ctrl+` hide coach", "ESC quit"]
-		and at(Bool.True, open, 250.0) == ["Ctrl+Tab coach", "Ctrl+` hide coach"]
+		and at(Bool.True, open, 250.0) == ["click a week", "Ctrl+Tab coach"]
 		and at(Bool.True, open, 120.0) == ["Ctrl+Tab coach"]
 		and List.all([120.0, 250.0, 450.0, 1000.0], |r| fits(r, at(Bool.True, open, r)))
 		and at(Bool.True, { ..open, focus: Coach }, 1000.0) == ["Ctrl+Tab or a click for the views", "Ctrl+` hide coach"]

@@ -965,17 +965,27 @@ expect {
 # holds the shared look.
 expect {
 	w = Shapes.one_pass(GateKit.measure, Bool.True, |_| Bool.True, Shapes.fixtures)
-	w.labels == [] and w.shape == [] and w.look == []
+	fails = List.join([w.labels, w.shape, w.look])
+	if List.is_empty(fails) {
+		Bool.True
+	} else {
+		dbg List.take_first(fails, 40)
+		Bool.False
+	}
 }
 
 # One pass in the built-in face: the shape properties over every shape,
 # and the shared look over the narrow sizes of the views it holds, where
-# the built-in face's wider glyphs first run out of room. It gives up the
-# label gate in that face, which the views' own gates hold, and the shared
-# look at the wider sizes in that face.
+# the built-in face's wider glyphs first run out of room.
 expect {
 	w = Shapes.one_pass(GateKit.builtin_measure, Bool.False, |f| Theme.narrow(f.model.win.w), List.map(Shapes.fixtures, |f| { ..f, model: GateKit.builtin_model(f.model) }))
-	w.shape == [] and w.look == []
+	fails = List.concat(w.shape, w.look)
+	if List.is_empty(fails) {
+		Bool.True
+	} else {
+		dbg List.take_first(fails, 40)
+		Bool.False
+	}
 }
 
 # the new athlete's running week, whose one session scored no load, reads
@@ -1164,9 +1174,9 @@ expect {
 }
 
 # a view narrower than Full (Theme.width), as every share beside the coach
-# panel is, has one list: each area's tile as a row, then the thresholds'
-# card and the easy training's card, each under its heading, every box its
-# own; a Full view, every window of the views' own, stands the five tiles
+# panel is, has one list: the checks as rows of one card, then the
+# thresholds' card and the easy training's card, each under its heading;
+# a Full view, every window of the views' own, stands the areas' tiles
 # side by side over two cards
 expect {
 	rich = List.keep_if(Shapes.health_fixtures, |f| Str.starts_with(f.name, "rich health at"))
@@ -1180,7 +1190,7 @@ expect {
 	tops = |f| List.map(List.take_first(Health.boxes(f.model, GateKit.measure), 2), |b| b.key)
 	!(List.is_empty(narrow)) and !(List.is_empty(wide)) and List.all(narrow, |f| GateKit.beside(f.model.win)) and List.all(wide, |f| !(GateKit.beside(f.model.win)))
 		and List.all(narrow, |f| parts(f) == { cards: 0, lists: [5 + 2 + 4 + 4] })
-		and List.all(List.keep_if(narrow, |f| f.model.health.off.thr == 0), |f| tops(f) == ["the DATA tile", "the SCORING tile"])
+		and List.all(List.keep_if(narrow, |f| f.model.health.off.thr == 0), |f| List.take_first(tops(f), 1) == ["the checks card"])
 		and List.all(wide, |f| parts(f) == { cards: 5, lists: [4, 4] })
 }
 
@@ -1374,4 +1384,17 @@ expect {
 	Chrome.answers(on) and Chrome.answers(chosen("claude")) and !(Chrome.answers(none)) and !(Chrome.answers(chosen("shell"))) and !(Chrome.answers(chosen("codex")))
 		and !(Chrome.answers({ ..on, coach: { ..on.coach, on: Bool.False } }))
 		and Chrome.first_run_text(Chrome.answers(chosen("shell"))) == Chrome.first_run_text(Bool.False)
+}
+
+# At the default window with the coach panel open at the default split,
+# and on every larger window, no chart hides: form, power and the trace
+# draw their charts for every fixture athlete (Chrome.keeps_charts).
+expect {
+	big = List.keep_if(Shapes.fixtures, |f| Chrome.keeps_charts(f.model.win))
+	hides = |f|
+		if (f.model.view == 0) Board.plot_gone(f.model)
+		else if (f.model.view == 1) Curve.has_records(f.model) and (Curve.story(f.model, GateKit.measure)).hidden != Drawn
+		else if (f.model.view == 2) Trace.plot_gone(f.model, GateKit.measure)
+		else Bool.False
+	!(List.is_empty(big)) and List.any(big, |f| f.model.win.w == 500.0) and !(List.any(big, hides))
 }

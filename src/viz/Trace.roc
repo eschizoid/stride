@@ -517,7 +517,7 @@ Trace :: [].{
 	column_lines = |model| {
 		splits = shown_splits(model)
 		if (from_laps(model)) List.join([[lap_head(model.trace.laps.pool)], (shown_list(model)).lines, [per_text(model.trace.unit, model.units)]])
-		else if (List.is_empty(splits)) []
+		else if (List.is_empty(splits) and splits_more(model) == "") []
 		else List.keep_if(List.concat(List.prepend(List.map(splits, |r| split_row(model, r)), split_head(model.trace.unit, model.units)), [splits_more(model)]), |l| l != "")
 	}
 
@@ -1342,6 +1342,19 @@ Trace :: [].{
 	# the trace, so a panned or zoomed view stays labelled correctly; ticks
 	# the camera puts outside the plot are skipped rather than clamped, which
 	# would stack them on the edge.
+	# the time labels, each centred on its gridline but held inside the
+	# card's padding: a label at the plot's end ends on the card's inner
+	# edge instead
+	inside_x : Scene.Measure, List({ x : F32, label : Str }), Labels.Rect -> List({ x : F32, label : Str })
+	inside_x = |measure, xs, card|
+		List.map(
+			xs,
+			|t| {
+				half = measure(t.label, Theme.tick_size, Data) / 2.0
+				{ ..t, x: F32.max(card.x + Theme.card_pad + half, F32.min(t.x, card.x + card.w - Theme.card_pad - half)) }
+			},
+		)
+
 	x_grid : Ui.Model, Geom -> List({ x : F32, s : F32 })
 	x_grid = |model, g| {
 		xstep = x_step(model.trace.dur, model.trace.zoom)
@@ -1462,12 +1475,12 @@ Trace :: [].{
 					held,
 					[col(per_text(model.trace.unit, model.units), ink_muted, row_y(n + List.len(held)))],
 				])
-			} else if !(List.is_empty(shown_splits(model))) {
+			} else if !(List.is_empty(shown_splits(model))) or splits_more(model) != "" {
 				shown = shown_splits(model)
 				List.join([
 					[col(split_head(model.trace.unit, model.units), ink_muted, row1_y(model))],
 					List.map_with_index(shown, |r, i| col(split_row(model, r), ink_faint, row1_y(model) + 18.0 + U64.to_f32(i) * 16.0)),
-					more(List.len(model.trace.splits) - List.len(shown), row1_y(model) + 18.0 + U64.to_f32(U64.max(1, List.len(shown)) - 1) * split_pitch + column_size + Scroll.more_gap),
+					more(List.len(model.trace.splits) - List.len(shown), if (List.is_empty(shown)) row1_y(model) + 18.0 else row1_y(model) + 18.0 + U64.to_f32(List.len(shown) - 1) * split_pitch + column_size + Scroll.more_gap),
 				])
 			} else {
 				[]
@@ -1494,7 +1507,9 @@ Trace :: [].{
 		# picker says what fills it, wrapped to the panel's width: the first run
 		# while no activity exists, else a session synced with its stream.
 		plot =
-			if List.is_empty(model.trace.samples) {
+			if plot_gone(model, measure) {
+				[in_chart(Scene.prose(gone_text, 13.0, Theme.ink_faint), cin.x, (geom(model, measure)).top, Left)]
+			} else if List.is_empty(model.trace.samples) {
 				if model.trace.loading {
 					[in_chart(Scene.data("loading the trace", 13.0, ink_muted), chart.x + chart.w / 2.0, chart.y + chart.h / 2.0, Center)]
 				} else if !(List.is_empty(model.trace.ids)) {
@@ -1504,16 +1519,19 @@ Trace :: [].{
 				}
 			} else {
 				g = geom(model, measure)
+				# the zoom's note: at the comparison row's end where no comparison
+				# stands there, else in the plot's top-left corner, and left out
+				# where no spot is clear
 				zoom =
 					if model.trace.zoom > 1.01 {
-						[Scene.kept(measure, Scene.data(zoom_text(model.trace.zoom), 11.0, ink_muted), [{ x: cin_right, y: row2_at(model, measure), align: Right }, { x: g.left + 8.0, y: g.top + 4.0, align: Left }, { x: g.left + 8.0, y: g.top + 20.0, align: Left }], 2, chart)]
+						[Scene.free(measure, Scene.data(zoom_text(model.trace.zoom), 11.0, ink_muted), List.concat(if (compare_row(model, measure).is_ok()) [] else [{ x: cin_right, y: row2_at(model, measure), align: Right }], [{ x: g.left + 8.0, y: g.top + 4.0, align: Left }, { x: g.left + 8.0, y: g.top + 20.0, align: Left }]), 2, chart)]
 					} else {
 						[]
 					}
 				List.join([
 					Chart.tick_texts(measure, y_ticks(model, g), box(g), 0, chart),
 					Chart.side_texts(measure, side_ticks(model, g), box(g), 0, chart),
-					Chart.x_texts(measure, List.map(x_grid(model, g), |gx| { x: gx.x, label: fmt_clock(gx.s) }), box(g), chart),
+					Chart.x_texts(measure, inside_x(measure, List.map(x_grid(model, g), |gx| { x: gx.x, label: fmt_clock(gx.s) }), chart), box(g), chart),
 					zoom,
 					note_texts(model, measure, chart),
 					wbal_texts(model, measure, g, chart),
@@ -1558,9 +1576,21 @@ Trace :: [].{
 	shapes : Ui.Model, Scene.Measure -> List(Marks.Shape)
 	shapes = |model, measure| List.join([Marks.boxes(boxes(model, measure)), Chart.shapes(series(model, measure)), BestsNote.shapes(note_placed(model, measure), key_x0), BestsNote.shapes(work_note_placed(model, measure), key_x0)])
 
+	# A plot that cannot keep plot_least once the rows over it have taken
+	# their room gives way with its axes: one line takes its place
+	# (gone_text), as on every page too short for its parts.
+	plot_gone : Ui.Model, Scene.Measure -> Bool
+	plot_gone = |model, measure| !(List.is_empty(model.trace.samples)) and !(Chrome.keeps_charts(model.win)) and (geom(model, measure)).ph < plot_least
+
+	plot_least : F32
+	plot_least = 40
+
+	gone_text : Str
+	gone_text = "the curve is hidden - make the window taller"
+
 	series : Ui.Model, Scene.Measure -> List(Chart.Series)
 	series = |model, measure|
-		if List.is_empty(model.trace.samples) {
+		if List.is_empty(model.trace.samples) or plot_gone(model, measure) {
 			[]
 		} else {
 			g = geom(model, measure)
