@@ -366,7 +366,7 @@ GateLifts :: [].{
 # athlete who does not; all at every size, in both faces
 expect {
 	fails = GateKit.failures(|m| GateKit.judge(Strength.owned(m, GateKit.measure), Strength.marks(m, GateKit.measure)), GateLifts.lifts_models)
-	dbg List.take_first(fails, 12)
+	dbg fails
 	fails == []
 }
 expect {
@@ -377,7 +377,7 @@ expect {
 		GateKit.judge(Strength.owned(m, GateKit.builtin_measure), Strength.marks(m, GateKit.builtin_measure))
 	}
 	fails = GateKit.failures(in_face, GateLifts.lifts_models)
-	dbg List.take_first(fails, 12)
+	dbg fails
 	fails == []
 }
 
@@ -908,7 +908,7 @@ expect {
 			!(v.off + v.n_shown >= v.total or last_is_row)
 		},
 	)
-	dbg List.take_first(List.map(bad, |f| f.name), 8)
+	dbg List.map(bad, |f| f.name)
 	List.is_empty(bad)
 }
 

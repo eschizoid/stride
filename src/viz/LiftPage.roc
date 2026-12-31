@@ -65,10 +65,28 @@ LiftPage :: [].{
 	# Theme.lead_size, and the mode switch right-aligned on the content's
 	# right edge, on the lead's line where both fit and on the line under
 	# it where they do not; the cards stand under the row, lower by its drop.
-	# The row is laid out in the window's own fonts, as the cards under it
-	# are (LiftFacts.page), whatever face measures the text drawn in it.
+	# On the athlete's own lifts the switch gives way where it would lower
+	# the cards: the page stands where it stands without it, and the coach's
+	# picks open through the coach. On the picks it always shows, the way
+	# back. The row is laid out in the window's own fonts, as the cards
+	# under it are (LiftFacts.page), whatever face measures the text drawn
+	# in it.
 	title : Scene.Measure, Ui.Model -> Chrome.TitleRow
-	title = |_measure, model| Chrome.title_row(Scene.measure_of(model), model.win.w, lead_text(model), [Segmented.span(mode_labels)])
+	title = |_measure, model| {
+		m = Scene.measure_of(model)
+		lead = lead_text(model)
+		beside = Chrome.title_row(m, model.win.w, lead, [Segmented.span(mode_labels)])
+		if (suggested(model)) {
+			beside
+		} else {
+			alone = Chrome.title_row(m, model.win.w, lead, [])
+			if (beside.drop > alone.drop) alone else beside
+		}
+	}
+
+	# whether the title row stands the switch
+	switch_shown : Scene.Measure, Ui.Model -> Bool
+	switch_shown = |measure, model| !(List.is_empty((title(measure, model)).xs))
 
 	# the switch between the athlete's own lifts and the coach's picks, the
 	# mode on screen chosen, where the title row stands it
@@ -86,7 +104,7 @@ LiftPage :: [].{
 	# the mode a click at (x, y) picks, none off the switch
 	mode_at : Scene.Measure, Ui.Model, F32, F32 -> Try([Yours, Suggested], [Miss])
 	mode_at = |measure, model, x, y|
-		match Segmented.hit(mode_control(measure, model), x, y) {
+		match (if (switch_shown(measure, model)) Segmented.hit(mode_control(measure, model), x, y) else Err(Miss)) {
 			Ok(0) => Ok(Yours)
 			Ok(_) => Ok(Suggested)
 			Err(_) => Err(Miss)

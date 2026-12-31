@@ -613,7 +613,7 @@ Strength :: [].{
 		panel = Labels.panel(model.win)
 		at_in = |region| |str, sz, x, y, c| Scene.fixed(measure, Scene.data(str, sz, c), { x, y, align: Left }, region)
 		# the lead, every view's (Chrome.title_row)
-		lead = List.concat(Chrome.title_texts(measure, model.win.w, LiftPage.title(measure, model), panel), Segmented.texts(LiftPage.mode_control(measure, model), measure, []))
+		lead = List.concat(Chrome.title_texts(measure, model.win.w, LiftPage.title(measure, model), panel), if (LiftPage.switch_shown(measure, model)) Segmented.texts(LiftPage.mode_control(measure, model), measure, []) else [])
 		hint = hint_of(model)
 		footer = Chrome.foot(model, measure, hint)
 		if bare(model) {
@@ -718,7 +718,7 @@ Strength :: [].{
 	marks_with : Ui.Model, Scene.Measure, Frame -> List(Labels.Mark)
 	marks_with = |model, measure, f| {
 		p = f.page
-		switch = Segmented.marks(LiftPage.mode_control(measure, model))
+		switch = if (LiftPage.switch_shown(measure, model)) Segmented.marks(LiftPage.mode_control(measure, model)) else []
 		if bare(model) {
 			List.join([Chrome.marks(model), switch, boxes_of(model, p)])
 		} else {
@@ -780,7 +780,7 @@ Strength :: [].{
 	# the view's marks with `stage` for the stage's
 	shapes_of : Ui.Model, Scene.Measure, Frame, List(Marks.Shape) -> List(Marks.Shape)
 	shapes_of = |model, measure, f, stage| {
-		switch = Segmented.shapes(LiftPage.mode_control(measure, model), model.mouse_x, model.mouse_y)
+		switch = if (LiftPage.switch_shown(measure, model)) Segmented.shapes(LiftPage.mode_control(measure, model), model.mouse_x, model.mouse_y) else []
 		if bare(model) {
 			List.concat(Marks.boxes(boxes_of(model, f.page)), switch)
 		} else if lone(model) {
