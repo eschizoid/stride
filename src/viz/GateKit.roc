@@ -319,7 +319,7 @@ GateKit :: [].{
 				est_power: [],
 				owed: [],
 				unbested: 0,
-				info: { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.False }, test: { value: 0.0, kind: "none", date: "none" }, thr: 0.0, thr_known: Bool.False, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0, told: Bool.False, told_words: [], tell: Bool.False, unjudged: Bool.False },
+				info: { fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 0.0, ok: Bool.False }, test: { value: 0.0, kind: "none", date: "none" }, thr: 0.0, thr_known: Bool.False, from_test: Bool.False, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0, told: Bool.False, told_words: [], tell: Bool.False, unjudged: Bool.False, due: Db.no_due },
 				prs: [],
 			},
 			plan: {
@@ -345,6 +345,7 @@ GateKit :: [].{
 			data: [],
 			days: [],
 			day_notes: [],
+			day_counts: [],
 			stride_dir: "",
 			cwd: "",
 			tick: 0,

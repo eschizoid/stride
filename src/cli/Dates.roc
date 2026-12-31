@@ -370,6 +370,30 @@ Dates :: [].{
 		s = tod % 60
 		"${I64.to_str(c.y)}-${pad2(c.m)}-${pad2(c.d)}T${pad2(h)}:${pad2(m)}:${pad2(s)}Z"
 	}
+
+	# a YYYY-MM-DD date's month in words
+	month_name : Str -> Str
+	month_name = |d|
+		match Str.split_on(d, "-") {
+			[_, m, ..] =>
+				match m {
+					"01" => "January"
+					"02" => "February"
+					"03" => "March"
+					"04" => "April"
+					"05" => "May"
+					"06" => "June"
+					"07" => "July"
+					"08" => "August"
+					"09" => "September"
+					"10" => "October"
+					"11" => "November"
+					"12" => "December"
+					_ => d
+				}
+
+			_ => d
+		}
 }
 
 # ── tests ───────────────────────────────────────────────────────────
@@ -498,3 +522,5 @@ expect Dates.arg_u64("10") == Ok(10)
 expect Dates.arg_u64("1e1") == Err(NotAnInt)
 # the stdlib accepts `1e1` but not `3.3e1`; both are refused here
 expect Dates.arg_i64("1e1") == Err(NotAnInt) and Dates.arg_i64("3.3e1") == Err(NotAnInt)
+
+expect Dates.month_name("2026-10-03") == "October" and Dates.month_name("2026-13-01") == "2026-13-01" and Dates.month_name("bad") == "bad"

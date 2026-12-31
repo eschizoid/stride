@@ -126,15 +126,20 @@ Health :: [].{
 
 	# ── the tiles ──────────────────────────────────────────────────────────
 	# What a card writes under its verdict: the area's summary, and for the
-	# data areas each thing found as its label and value, the unrated
-	# sessions with the step that rates them, and a run of sessions with no
-	# heart rate as its evidence and what fills it. THRESHOLDS and ZONES name
-	# theirs in the lists under the cards.
+	# data areas each thing found as its label and value; the unrated
+	# sessions, a config that cannot be read and the sessions waiting to be
+	# scored again with the step that settles each (stepped), and a run of
+	# sessions with no heart rate as its evidence and what fills it.
+	# THRESHOLDS and ZONES name theirs in the lists under the cards.
 	card_texts : Db.HealthArea -> List(Str)
 	card_texts = |a| {
-		found = if (a.area == "THRESHOLDS" or a.area == "ZONES") [] else List.map(a.items, |i| if (i.label == "ratings" and i.next != "") "${i.label}: ${i.value} - ${i.next}" else if (i.label == "heart rate" and i.evidence != "") "${i.evidence} - ${i.next}" else "${i.label}: ${i.value}")
+		found = if (a.area == "THRESHOLDS" or a.area == "ZONES") [] else List.map(a.items, |i| if (List.contains(stepped, i.label) and i.next != "") "${i.label}: ${i.value} - ${i.next}" else if (i.label == "heart rate" and i.evidence != "") "${i.evidence} - ${i.next}" else "${i.label}: ${i.value}")
 		List.concat([a.summary], found)
 	}
+
+	# the labels of the items a card writes with their step
+	stepped : List(Str)
+	stepped = ["ratings", "config", "scoring"]
 
 	# a card's block `w` wide: the dot and the area's name, the verdict in
 	# words, then its texts wrapped
@@ -205,9 +210,10 @@ Health :: [].{
 	# a threshold's block: the sport's name in a column at the left, then
 	# the threshold or that none is set, by a dot in the colour of whether
 	# it stands: set and sound with no reason code, gold with one, which an
-	# absent threshold carries and so does one heart rate judged none of the
-	# bests behind (`unjudged`); the evidence or the reason under it, and
-	# what sets or settles it
+	# absent threshold carries, and so do one heart rate judged none of the
+	# bests behind (`unjudged`) and one a new test is due for (`test_due`,
+	# doctor's answer, the power tab's); the evidence or the reason under it,
+	# and what sets or settles it
 	thr_block : Scene.Measure, Db.HealthItem, F32 -> Block
 	thr_block = |measure, i, w| {
 		tx = name_w + 12.0
@@ -347,7 +353,7 @@ Health :: [].{
 		check = (item_of(zones, "zone check")) ?? { label: "zone check", value: "", evidence: "", next: "", reason_code: "" }
 		zone = {
 			label: "ZONE CHECK",
-			value: if (z.known) "zone 4 starts at ${z.z4_start.to_str()} bpm" else "no heart-rate zones set",
+			value: if (z.known) "zone 4 starts at ${z.z4_start.to_str()} bpm" else if (check.reason_code == "zones_unreadable") "zones can't be read" else "no heart-rate zones set",
 			color: if (zones.state == "sound") Theme.ink else verdict_c(zones.state),
 			sub: check.evidence,
 			next: check.next,
@@ -789,4 +795,24 @@ expect {
 		and measure("208 - 0.7 x your age of 40 = 180 bpm", 11.0, Data) > card
 		and List.all(lines(card), |l| measure(l, 11.0, Data) <= card)
 		and Str.join_with(lines(card), " ") == said
+}
+
+# a card writes the step beside an unrated session, a config that cannot be
+# read and the sessions waiting to be scored again, and only the value
+# beside any other item, as the window says each step
+expect {
+	it = |label, value, next| { label, value, evidence: "", next, reason_code: "" }
+	data = { area: "DATA", state: "problem", summary: "79 activities, each dated; a setting can't be read, named below", items: [it("config", "unreadable", "ask the coach to fix it"), it("scoring", "9 to score again", "press U to update"), it("lifting", "2 without sets", "paste the share summary")] }
+	Health.card_texts(data) == ["79 activities, each dated; a setting can't be read, named below", "config: unreadable - ask the coach to fix it", "scoring: 9 to score again - press U to update", "lifting: 2 without sets"]
+		and Health.card_texts({ ..data, items: [it("config", "unreadable", "")] }) == ["79 activities, each dated; a setting can't be read, named below", "config: unreadable"]
+		and Health.card_texts({ ..data, area: "ZONES" }) == ["79 activities, each dated; a setting can't be read, named below"]
+}
+
+# the zone check under the cards says zones the config holds and analyze
+# cannot read as unreadable, never as zones not set
+expect {
+	zone = |code| { area: "ZONES", state: "problem", summary: "", items: [{ label: "zone check", value: "-", evidence: "", next: "", reason_code: code }] }
+	d = |code| { verdict: "", areas: [zone(code)], markers: { efficiency: { known: Bool.False, name: "", lens: "", delta_pct: 0.0, reason: "" }, durability: { known: Bool.False, drift_pct: 0.0, held: Bool.False, reason: "" }, zone_check: { known: Bool.False, z4_start: 0 }, work_share: Db.no_work_share }, told: [] }
+	value = |code| ((List.get(Health.markers(d(code)), 2)) ?? { label: "", value: "", color: Theme.ink, sub: "", next: "" }).value
+	value("zones_unreadable") == "zones can't be read" and value("no_zones") == "no heart-rate zones set"
 }

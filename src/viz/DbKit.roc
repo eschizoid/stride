@@ -171,22 +171,55 @@ DbKit :: [].{
 	# reads as empty. Joined against the series by DAY STRING, so a day with
 	# no activity is simply absent and reads as rest.
 	load_day_notes! : Sqlite.Database => List({ day : Str, note : Str })
-	load_day_notes! = |db|
-		match db.query!("SELECT CAST(substr(start_local, 1, 10) AS TEXT) AS day, CAST(COALESCE(name, '') AS TEXT) AS name, CAST(COALESCE(sport_type, '') AS TEXT) AS sport FROM activities WHERE start_local >= (SELECT date(today, '-400 days') FROM series_clock) ORDER BY start_local, id", []) {
-			Err(_) => []
-			Ok(rows) =>
-				day_notes(
-					List.keep_oks(
-						rows,
-						|r| {
-							dy = r.str("day") ? |_| "bad day"
-							nm = r.str("name") ? |_| "bad name"
-							sp = r.str("sport") ? |_| "bad sport"
-							Ok({ day: dy, name: nm, sport: sp })
-						},
-					),
+	load_day_notes! = |db| (load_day_sessions!(db)).notes
+
+	# The same read as two answers: each day's line (day_notes) and each
+	# day's sessions with how many of them have no load yet (day_counts),
+	# apart by what gives them one: `unscored` those analyze scored with no
+	# load, their `load_model` empty or `none`, which a rating scores, and
+	# `waiting` those with no metrics row yet, which analyze scores. The pages
+	# that ask whether a session stood on a day, and whether it has a load,
+	# read one query.
+	DaySessions : { day : Str, sessions : I64, unscored : I64, waiting : I64 }
+
+	load_day_sessions! : Sqlite.Database => { notes : List({ day : Str, note : Str }), counts : List(DaySessions) }
+	load_day_sessions! = |db|
+		match db.query!("SELECT CAST(substr(a.start_local, 1, 10) AS TEXT) AS day, CAST(COALESCE(a.name, '') AS TEXT) AS name, CAST(COALESCE(a.sport_type, '') AS TEXT) AS sport, CASE WHEN m.activity_id IS NULL THEN 2 WHEN COALESCE(m.load_model, '') IN ('', 'none') THEN 1 ELSE 0 END AS u FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id WHERE a.start_local >= (SELECT date(today, '-400 days') FROM series_clock) ORDER BY a.start_local, a.id", []) {
+			Err(_) => { notes: [], counts: [] }
+			Ok(rows) => {
+				sessions = List.keep_oks(
+					rows,
+					|r| {
+						dy = r.str("day") ? |_| "bad day"
+						nm = r.str("name") ? |_| "bad name"
+						sp = r.str("sport") ? |_| "bad sport"
+						u = r.i64("u") ? |_| "bad flag"
+						Ok({ day: dy, name: nm, sport: sp, unscored: u == 1, waiting: u == 2 })
+					},
 				)
+				{ notes: day_notes(List.map(sessions, |s| { day: s.day, name: s.name, sport: s.sport })), counts: day_counts(sessions) }
+			}
 		}
+
+	# sessions in day order folded into a count a day, with those scored
+	# with no load and those not scored yet
+	day_counts : List({ day : Str, name : Str, sport : Str, unscored : Bool, waiting : Bool }) -> List(DaySessions)
+	day_counts = |sessions|
+		List.fold(
+			sessions,
+			[],
+			|acc, s| {
+				u = if (s.unscored) 1 else 0
+				w = if (s.waiting) 1 else 0
+				match List.last(acc) {
+					Ok(d) if d.day == s.day => (List.set(acc, List.len(acc) - 1, { ..d, sessions: d.sessions + 1, unscored: d.unscored + u, waiting: d.waiting + w })) ?? acc
+					_ => List.append(acc, { day: s.day, sessions: 1, unscored: u, waiting: w })
+				}
+			},
+		)
+
+	expect day_counts([{ day: "2026-12-01", name: "a", sport: "Run", unscored: Bool.False, waiting: Bool.False }, { day: "2026-12-01", name: "b", sport: "Yoga", unscored: Bool.True, waiting: Bool.False }, { day: "2026-12-03", name: "c", sport: "Yoga", unscored: Bool.True, waiting: Bool.False }, { day: "2026-12-03", name: "d", sport: "Ride", unscored: Bool.False, waiting: Bool.True }])
+		== [{ day: "2026-12-01", sessions: 2, unscored: 1, waiting: 0 }, { day: "2026-12-03", sessions: 2, unscored: 1, waiting: 1 }]
 
 	# sessions in day order folded into one line a day, their drawn names
 	# joined by " + ", a name that draws as nothing left out
@@ -326,16 +359,13 @@ DbKit :: [].{
 				)
 		}
 
-	# The days a session the engine could not score fell on, each once,
-	# oldest first: a session with no metrics row or a load model of none,
-	# as the engine's unscored rule reads it. A database that cannot answer
-	# reads as none.
-	load_unloaded! : Sqlite.Database => List(Str)
-	load_unloaded! = |db|
-		match db.query!("SELECT DISTINCT CAST(substr(a.start_local, 1, 10) AS TEXT) AS d FROM activities a LEFT JOIN activity_metrics m ON m.activity_id = a.id WHERE COALESCE(m.load_model, '') IN ('', 'none') ORDER BY d", []) {
-			Err(_) => []
-			Ok(rows) => List.keep_oks(rows, |r| r.str("d"))
-		}
+	# The days a session with no load yet fell on, scored with none or not
+	# scored yet, each once, oldest first (day_counts' days holding one), so
+	# the form board's mark and its note read the query day_notes comes from.
+	unloaded_days : List(DaySessions) -> List(Str)
+	unloaded_days = |counts| List.keep_oks(counts, |d| if (d.unscored + d.waiting > 0) Ok(d.day) else Err(Scored))
+
+	expect unloaded_days([{ day: "2026-12-01", sessions: 2, unscored: 1, waiting: 0 }, { day: "2026-12-02", sessions: 1, unscored: 0, waiting: 0 }, { day: "2026-12-03", sessions: 1, unscored: 0, waiting: 1 }]) == ["2026-12-01", "2026-12-03"]
 
 	# How much of each session was work, as the engine stored it (core
 	# WorkShare), for every session of a family the reader reads that holds
@@ -493,6 +523,36 @@ DbKit :: [].{
 
 			_ => ""
 		}
+
+	# The objects of a JSON array, each as its own text, from the text that
+	# follows the array's `[` to the `]` that closes it. Braces and brackets
+	# inside a string, as a planned session's target can hold, close nothing.
+	json_rows : Str -> List(Str)
+	json_rows = |rest| {
+		read = List.fold(
+			Str.to_utf8(rest),
+			{ rows: [], cur: [], depth: 0.U64, text: Bool.False, esc: Bool.False, done: Bool.False },
+			|a, b|
+				if a.done {
+					a
+				} else if a.text {
+					{ ..a, cur: List.append(a.cur, b), esc: b == 92 and !(a.esc), text: a.esc or b != 34 }
+				} else if b == 93 and a.depth == 0 {
+					{ ..a, done: Bool.True }
+				} else if b == 123 {
+					{ ..a, cur: List.append(a.cur, b), depth: a.depth + 1 }
+				} else if b == 125 and a.depth <= 1 {
+					{ ..a, rows: List.append(a.rows, Str.from_utf8_lossy(List.append(a.cur, b))), cur: [], depth: 0 }
+				} else if b == 125 {
+					{ ..a, cur: List.append(a.cur, b), depth: a.depth - 1 }
+				} else if a.depth == 0 {
+					a
+				} else {
+					{ ..a, cur: List.append(a.cur, b), text: b == 34 }
+				},
+		)
+		if (read.done) read.rows else []
+	}
 
 	json_number : Str, Str -> Str
 	json_number = |doc, key|

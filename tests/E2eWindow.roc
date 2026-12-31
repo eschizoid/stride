@@ -60,8 +60,8 @@ E2eWindow :: [].{
 		# 28 recorded days are too few to check the forecast at any distance:
 		# every distance says so with no number, and both screens print the line
 		check!("too short a record checks no distance of the forecast and states no error", strjq!(fctx, ["project", six], ".data.forecast_check | [.weeks, (.horizons | map(\"\\(.days_out):\\(.known):\\(.fitness_mae):\\(.fitness_max)\") | join(\";\"))] | map(tostring) | join(\",\")") == "8,7:false:0:0;14:false:0:0;28:false:0:0")?
-		check!("...and project says there is too little history to check it", Str.contains(human!(["project", six]), "\n  too little history yet to check the forecast at 2 weeks out"))?
-		check!("...and doctor prints the same line", Str.contains(human!(["doctor"]), "\n  forecast check: too little history yet to check the forecast at 2 weeks out\n"))?
+		check!("...and project says there is too little history to check it", Str.contains(human!(["project", six]), "\n  too little history yet to check forecasts 2 weeks ahead"))?
+		check!("...and doctor prints the same line", Str.contains(human!(["doctor"]), "\n  forecast check: too little history yet to check forecasts 2 weeks ahead\n"))?
 		check!("...and carries the same check", strjq!(fctx, ["doctor"], ".data.forecast_check.horizons | map(.known) | any | tostring") == "false")?
 		check!("the doctor payload conforms to its schema with the forecast check in it", validate_schema!(fctx, "doctor", "doctor") == "")?
 		# a well-targeted plan: every session priced by its target, the rest
@@ -117,9 +117,9 @@ E2eWindow :: [].{
 		check!("a steady record checks every distance over all 8 weeks with no error", strjq!(cctx, ["project", ahead], rows) == "7:true:8:0;14:true:8:0;28:true:8:0")?
 		ph = stride_human!(cctx.bin, cctx.home, ["project", ahead])
 		through = Str.trim(strjq!(cctx, ["project", ahead], ".data.forecast_check.horizons[1].last_base | .[5:]"))
-		line = "8 weeks to ${through}, 2 weeks out: fitness forecast off by 0.0 on average, 0.0 if fitness stayed put"
+		line = "past forecasts 2 weeks ahead were off by 0.0 fitness on average over the 8 weeks to ${through}; guessing no change was off by 0.0"
 		check!("...the newest checked fortnight ends on a Sunday (got ${through})", Str.trim(strjq!(cctx, ["project", ahead], ".data.forecast_check.horizons[1].last_base | strptime(\"%Y-%m-%d\") | mktime | strftime(\"%a\")")) == "Sun")?
-		check!("...and project prints the check, its line, one row per distance with no change beside it, and the days checked", Str.contains(ph, "\n  ${line}\n    1 week out, forecast minus recorded: fitness off by 0.0 on average (0.0 if it stayed put), 0.0 at most, mean +0.0; form off by 0.0 on average (0.0 if it stayed put), 0.0 at most, mean +0.0\n") and Str.contains(ph, "\n    days checked 2 weeks out: 112 from your recent training"))?
+		check!("...and project prints the check, its line, one row per distance with no change beside it, and the days checked", Str.contains(ph, "\n  ${line}\n    1 week ahead, forecast minus recorded: fitness off by 0.0 on average (0.0 if it stayed put), 0.0 at most, mean +0.0; form off by 0.0 on average (0.0 if it stayed put), 0.0 at most, mean +0.0\n") and Str.contains(ph, "\n    days checked 2 weeks ahead: 112 from your recent training"))?
 		check!("...and doctor prints its line", Str.contains(stride_human!(cctx.bin, cctx.home, ["doctor"]), "\n  forecast check: ${line}\n"))?
 		_ = sql!(cctx.db, "INSERT INTO planned_sessions (created_at,target_date,session_type,detail,rationale,status) VALUES ('2000-01-01T00:00:00Z', date('${today}', '-20 day'), 'rest', 'Off', 'recover', 'done');")
 		early = strjq!(cctx, ["project", ahead], ".data.forecast_check.horizons[1] | [.known, .fitness_max > 0.5, .fitness_bias < 0, .fitness_bias == -.fitness_mae] | map(tostring) | join(\",\")")

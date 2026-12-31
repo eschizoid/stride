@@ -150,7 +150,7 @@ E2eImport :: [].{
 		_ = stride!(ctx.bin, home2, ["init"])
 		_ = stride!(ctx.bin, home2, ["import", expdir])
 		unset = strjq!(ex, ["summary"], "[.error.code, .error.message] | join(\"|\")")
-		check!("an export-only home without zones is offered the one heart rate, the maximum first, and never bare setup", Str.starts_with(unset, "missing_config|hr zone bounds are not set — give one heart rate and all four bounds follow: `stride setup max_hr=<bpm>`"))?
+		check!("an export-only home without zones is offered the one heart rate, the maximum first, and never bare setup", Str.starts_with(unset, "missing_config|your heart-rate zones are not set — give one heart rate and all four bounds follow: `stride setup max_hr=<bpm>`"))?
 		unset_screen = stride_human!(ctx.bin, home2, ["summary"])
 		check!("...and its screen does the same", Str.contains(unset_screen, "Give one heart rate") and !(Str.contains(unset_screen, "Run `stride setup`")))?
 		check!("...as doctor's zone check does", strjq!(ex, ["doctor"], ".data.areas[] | select(.area == \"ZONES\") | .items[0].next") == "give one heart rate and all four bounds follow: `stride setup max_hr=<bpm>` (your maximum heart rate) or `stride setup threshold_hr=<bpm>` (your average over an all-out 30 to 60 minute effort)")?

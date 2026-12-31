@@ -638,8 +638,8 @@ Settings :: [].{
 	# set apart under `next:` with a gap above it, as the health tab writes
 	# it, so doctor's reason and its next step never read as one sentence. The
 	# value reads in the ink when it is set, in gold when it is set from bests
-	# heart rate judged none of (`unjudged`), as the health tab gives it, and
-	# muted when there is none
+	# heart rate judged none of (`unjudged`) or a new test is due for it
+	# (`test_due`), as the health tab gives it, and muted when there is none
 	derived : Scene.Measure, Db.HealthItem, Bool, F32 -> Block
 	derived = |measure, i, first, w| {
 		tx = 96.0
@@ -651,7 +651,7 @@ Settings :: [].{
 		gap = if (List.is_empty(nx)) 0.0 else next_gap
 		lines = List.join([
 			stacked(names, 0.0, 12.0, label_size, Prose, Theme.ink_muted),
-			[line(i.value, value_size + 2.0, Data, if (set) Theme.ink else if (i.reason_code == "unjudged") Theme.gold_c else Theme.ink_muted, tx, 10.0)],
+			[line(i.value, value_size + 2.0, Data, if (set) Theme.ink else if (i.reason_code == "unjudged" or i.reason_code == "test_due") Theme.gold_c else Theme.ink_muted, tx, 10.0)],
 			stacked(ev, tx, 32.0, note_size, Prose, Theme.ink_muted),
 			stacked(nx, tx, 32.0 + gap + U64.to_f32(List.len(ev)) * pitch, note_size, Prose, Theme.ink_faint),
 		])

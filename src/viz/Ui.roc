@@ -56,6 +56,9 @@ Ui :: [].{
 		data : List(Db.Point),
 		days : List(Str),
 		day_notes : List({ day : Str, note : Str }),
+		# each day's sessions and those with no load yet (Db.DaySessions),
+		# from the read day_notes comes from
+		day_counts : List(Db.DaySessions),
 		# the athlete's own directory, as the launcher declared it; "" when
 		# the window was started without one and has no database to read
 		stride_dir : Str,
@@ -158,8 +161,8 @@ Ui :: [].{
 		# note beside it
 		filled : List(Db.Filled),
 		# the days a session the engine could not score fell on, with no load
-		# (Db.load_unloaded!), which the form board marks so the day never
-		# reads as a rest day
+		# (Db.unloaded_days of day_counts), which the form board marks so the
+		# day never reads as a rest day
 		unloaded : List(Str),
 		# where the engine seeded fitness and fatigue (Db.load_seed!), which
 		# the form board labels while the seed still moves its numbers

@@ -932,8 +932,11 @@ Report :: [].{
 		}
 
 	# the whole-athlete report: form, 7d/28d zone split + polarization, derived FTP, per-sport 28d
-	summary! : {} => Try({}, _)
-	summary! = |{}| {
+	# `due!` answers whether a new test is due for a threshold row
+	# (ReportHealth.test_due!, which main hands in, since its fits sit above
+	# this module)
+	summary! : (Str, I64, Health.Row => Try(Health.TestDue, _)) => Try({}, _)
+	summary! = |due!| {
 		path = Db.open_db!({})?
 		# Resolved beside the payload, not inside the renderer: the JSON half of this
 		# command must stay SI whatever `units` says, so the setting is applied only to
@@ -943,7 +946,7 @@ Report :: [].{
 			Err(MissingConfig) => Output.missing_config!(!(Db.export_only!(path)?))
 			Err(other) => Err(other)
 			Ok(zb) =>
-				match summary_payload!(path, Db.resolve_time_mode!(path), zb) {
+				match summary_payload!(path, Db.resolve_time_mode!(path), zb, due!) {
 					Err(NoDataYet) => Output.err_out!("no_data", no_series_msg!(path)?)
 					Err(e) => Err(e)
 					Ok(payload) => Output.out!(payload, |p| RenderFitness.summary_screen(units, p))
@@ -1046,7 +1049,7 @@ Report :: [].{
 		Ok({ last_hard, d14: hard_d14, d28: (List.len(hard_day_nums)).to_i64_wrap(), spacing, days_since: days_since_hard, spacing_known: spacing_known_b, days_since_known: days_since_known_b, unjudged_d14: unjudged.n14, unjudged_d28: unjudged.n28 })
 	}
 
-	summary_payload! = |path, mode, zb| {
+	summary_payload! = |path, mode, zb, due!| {
 		# empty daily_load (nothing analyzed yet) is a clean "no data" state, not an
 		# error to blow up on — map NoRowsReturned to a tag the callers turn into a
 		# friendly message instead of leaking a raw SQLite error to the user.
@@ -1370,6 +1373,8 @@ Report :: [].{
 		# absent one is absent, and what easy training shows (Health)
 		today = Db.today_days!(mode)
 		thr_inputs = threshold_inputs!(path, today)?
+		thr_rows = threshold_rows(Metric, thr_inputs)
+		due_rows = List.map_try!(thr_rows, |r| Ok(Health.with_test_due(r, due!(path, today, r)?)))?
 		marks = (markers!(path, today)?).emitted
 		asks = ask_effort!(path, today)?
 		planned = Sql.query_many!({
@@ -1560,7 +1565,7 @@ Report :: [].{
 			verdict: week_verdict,
 			next_planned,
 			ask_effort: asks,
-			thresholds: threshold_rows(Metric, thr_inputs),
+			thresholds: due_rows,
 			markers: marks,
 			# no hard session in 28 days and no threshold set (Health.easy_only):
 			# no time in zone 5 is how she trains, not a gap
@@ -1779,6 +1784,28 @@ Report :: [].{
 			match signal {
 				Power => "(${Thresholds.all_out_sql("${rung}_w_z5_s", rung_s.to_str())} OR ${test})"
 				Speed => "(${Thresholds.all_out_sql("${rung}_speed_z5_s", "${rung}_speed_wall_s")} OR ${test})"
+				Swim => "(${twenty} OR ${test})"
+			}
+		}
+	}
+
+	# Whether heart rate judged a session's best at one rung of a critical
+	# power or speed fit, over the columns fit_hard_at_sql reads: the heart
+	# rate of the best's own window for the 5- and 10-minute rungs, the
+	# session's best 20 minutes for the 20-minute rung and a swim's, each
+	# recorded (NULL where the session carries too little heart rate to
+	# judge); a marked test is judged by being one.
+	fit_judged_at_sql : U64, [Power, Speed, Swim] -> Str
+	fit_judged_at_sql = |rung_s, signal| {
+		test = "t.activity_id IS NOT NULL"
+		twenty = "m.best_20min_z4_s IS NOT NULL"
+		rung = "m.best_${rung_s.to_str()}s"
+		if rung_s >= 1200 {
+			"(${twenty} OR ${test})"
+		} else {
+			match signal {
+				Power => "(${rung}_w_z5_s IS NOT NULL OR ${test})"
+				Speed => "(${rung}_speed_z5_s IS NOT NULL OR ${test})"
 				Swim => "(${twenty} OR ${test})"
 			}
 		}

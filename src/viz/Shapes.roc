@@ -246,7 +246,10 @@ Shapes :: [].{
 		n = List.len(ms)
 		fam_k = |fam| List.find_first_index(s.sports, |sp| sp.sport == fam) ?? 0
 		row = |fam, v, i| { month: (List.get(ms, i)) ?? "", load: if (List.contains(s.rest, i)) 0 else 600 + U64.to_i64_wrap((i * 37) % 400), spine_v: v, fit: fit_at(s, fam_k(fam), i), partial: i + 1 == n }
-		spines = List.map(s.spines, |sp| { fam: sp.fam, kind: sp.kind, rows: List.map_with_index(sp.vals, |v, i| row(sp.fam, v, i)) })
+		# a pace spine's fixture values are whole millimetres per second, held
+		# at the spine's own resolution (Db.spine_value)
+		at_scale = |kind, v| if (kind == "pace" and v > 0) Db.spine_value("pace", I64.to_f64(v) / 1000.0) else v
+		spines = List.map(s.spines, |sp| { fam: sp.fam, kind: sp.kind, rows: List.map_with_index(sp.vals, |v, i| row(sp.fam, at_scale(sp.kind, v), i)) })
 		base = GateKit.athlete_model(athlete_of(s), sz)
 		works = career_works(s)
 		races = career_races(s)
@@ -331,7 +334,7 @@ Shapes :: [].{
 	board_fixtures : List(Fixture)
 	board_fixtures = {
 		a = GateKit.first_athlete
-		List.join(
+		series = List.join(
 			List.map(
 				board_series,
 				|s| List.join(
@@ -348,7 +351,26 @@ Shapes :: [].{
 				),
 			),
 		)
+		List.concat(series, failed_projection_fixtures)
 	}
+
+	# a plan lies ahead and its projection could not be read, so the key
+	# says the forecast failed and names its step; on a Full view and on the
+	# narrowest share beside the coach panel
+	failed_projection_fixtures : List(Fixture)
+	failed_projection_fixtures = {
+		a = GateKit.first_athlete
+		List.map(
+			List.keep_if(GateKit.sizes, |sz| Theme.full(sz.w) or GateKit.size_name(sz) == failed_projection_beside),
+			|sz| {
+				m = GateBoard.board_model(GateKit.athlete_model(a, sz), a, 0, 30, 2)
+				{ name: "form with a failed projection at ${GateKit.size_name(sz)}", model: { ..m, board: { ..m.board, proj: [], proj_check: [], ev_tile_proj: [], proj_keys: List.map([30.U64, 60, 90], |r| { r, t: GateBoard.txt(Board.key_text("2026-11-19", []), 11.0) }) } }, empty: "" }
+			},
+		)
+	}
+
+	failed_projection_beside : Str
+	failed_projection_beside = "500x566"
 
 	# ── the lifts tab ───────────────────────────────────────────────────────
 	# a lift whose daily estimates stand in the same ratio to its heaviest
@@ -509,7 +531,7 @@ Shapes :: [].{
 			{ name: "swimmer", a: { name: "swimmer", units: Metric, sports: [{ sport: "Swim", sessions: 90 }] }, key: "pace:Swim", days: 90, edit: keep },
 			{ name: "easy swimmer", a: { name: "easy swimmer", units: Metric, sports: [{ sport: "Swim", sessions: 47 }] }, key: "pace:Swim", days: 90, edit: |m| { ..m, curve: { ..m.curve, prs: List.map(m.curve.prs, |pr| { ..pr, w: 0 }), pts: [], prev: [], unbested: 47 } } },
 			{ name: "gym only", a: { name: "gym only", units: Metric, sports: [{ sport: "WeightTraining", sessions: 65 }] }, key: Db.no_curve, days: 90, edit: |m| { ..m, curve: { ..m.curve, keys: { power: [], pace: [], settings: [] }, prs: List.map(m.curve.prs, |pr| { ..pr, w: 0 }), pts: [], prev: [] } } },
-			{ name: "flat", a: ride("flat"), key: "Ride", days: 90, edit: |m| { ..m, curve: { ..m.curve, pts: List.map(m.curve.prs, |pr| { dur_s: pr.secs, watts: I64.to_f32(pr.w) }), prev: List.map(m.curve.prs, |pr| { dur_s: pr.secs, watts: I64.to_f32(pr.w) }) } } },
+			{ name: "flat", a: ride("flat"), key: "Ride", days: 90, edit: |m| { ..m, curve: { ..m.curve, pts: List.map(m.curve.prs, |pr| { dur_s: pr.secs, watts: I64.to_f64(pr.w) }), prev: List.map(m.curve.prs, |pr| { dur_s: pr.secs, watts: I64.to_f64(pr.w) }) } } },
 			{ name: "long break", a: ride("long break"), key: "Ride", days: 30, edit: |m| { ..m, curve: { ..m.curve, pts: [] } } },
 			{ name: "long history", a: { name: "long history", units: Metric, sports: [{ sport: "Ride", sessions: 420 }, { sport: "Run", sessions: 300 }, { sport: "Rowing", sessions: 120 }] }, key: "Ride", days: 60, edit: keep },
 			{ name: "beginner", a: ride("beginner"), key: "Ride", days: 90, edit: |m| { ..m, curve: { ..m.curve, info: { ..m.curve.info, thr: 0.0, test: none, from_test: Bool.False, eff: { known: Bool.True, delta_pct: 6.2, name: "indoor cycling", lens: "power", reason: "" }, bests: "easy" } } } },
@@ -924,6 +946,19 @@ expect {
 # Beside a coach agent no text the window draws names a stride command,
 # over every shape: each step reads in the coach's words (core Say).
 expect Shapes.failures(|f| List.keep_oks(Shapes.owned_of({ ..f.model, coach: { ..f.model.coach, on: Bool.True, found: Bool.True, agents: { claude: Bool.True, codex: Bool.False, agy: Bool.False } } }, GateKit.measure), |o| if (Say.names_command(o.key)) Ok("${o.key} names a stride command beside a coach") else Err(Clean)), Shapes.fixtures) == []
+
+# A failed projection is among the shapes on a Full view and beside the
+# coach panel, and its key draws the coach's words beside a coach agent and
+# the terminal step without one: always on a Full view, and beside the
+# panel unless it gives way with the notes past the first.
+expect {
+	failed = Shapes.failed_projection_fixtures
+	coached = |m| { ..m, coach: { ..m.coach, on: Bool.True, found: Bool.True, agents: { claude: Bool.True, codex: Bool.False, agy: Bool.False } } }
+	draws = |m, t| List.any(Shapes.owned_of(m, GateKit.measure), |o| GateKit.opens(o.key, t)) or (!(Theme.full(m.win.w)) and GateBoard.dropped_note(m, Key))
+	List.any(failed, |f| Theme.full(f.model.win.w))
+		and List.any(failed, |f| GateKit.size_name({ w: f.model.win.w, h: f.model.win.h }) == Shapes.failed_projection_beside)
+		and List.all(failed, |f| draws(coached(f.model), "the forecast could not be worked out - ask the coach why") and draws(f.model, "the forecast could not be worked out - in a terminal: stride project shows why"))
+}
 
 # One pass over every shape in the window's face: the label gate (no two
 # texts overlap, none leaves its region or covers a shape but its own, the

@@ -57,6 +57,8 @@ Db :: [].{
 	table_names! = DbKit.table_names!
 	unwritten = DbKit.unwritten
 	load_day_notes! = DbKit.load_day_notes!
+	load_day_sessions! = DbKit.load_day_sessions!
+	DaySessions : DbKit.DaySessions
 	today_mod! = DbKit.today_mod!
 	config_read! = DbKit.config_read!
 	last_sync! = DbKit.last_sync!
@@ -64,7 +66,7 @@ Db :: [].{
 	Filled : DbKit.Filled
 	Seed : DbKit.Seed
 	load_filled! = DbKit.load_filled!
-	load_unloaded! = DbKit.load_unloaded!
+	unloaded_days = DbKit.unloaded_days
 	load_seed! = DbKit.load_seed!
 	Work : DbKit.Work
 	load_works! = DbKit.load_works!
@@ -104,6 +106,8 @@ Db :: [].{
 	CurvePt : DbCurve.CurvePt
 	Fit : DbCurve.Fit
 	CurveInfo : DbCurve.CurveInfo
+	no_due = DbCurve.no_due
+	Due : DbCurve.Due
 	load_curve! = DbCurve.load_curve!
 	load_curve_prev! = DbCurve.load_curve_prev!
 	CurveKeys : DbCurve.CurveKeys

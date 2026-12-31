@@ -35,7 +35,11 @@
     "race_bests",
     "race_predictions",
     "race_reason_code",
-    "race_reason"
+    "race_reason",
+    "test_due",
+    "test_due_code",
+    "test_due_reason",
+    "test_due_next"
   ],
   "additionalKeys": false,
   "properties": {
@@ -537,6 +541,35 @@
     "race_reason": {
       "type": "string",
       "description": "race_reason_code in a sentence, with what would set a prediction; empty beside any prediction."
+    },
+    "test_due": {
+      "type": "boolean",
+      "description": "Whether a new test is due for the named sport's threshold, read over the last 90 days whatever `window_days` this curve reads, the answer doctor's `thresholds[].test_due` gives (ADR 0020's update of 2026-12-30). False when no sport is named."
+    },
+    "test_due_code": {
+      "type": "string",
+      "enum": [
+        "",
+        "unjudged",
+        "too_few_bests",
+        "no_hard_effort",
+        "inconsistent",
+        "implausible",
+        "contradicted",
+        "css_too_few",
+        "css_not_hard",
+        "css_not_all_out",
+        "css_implausible"
+      ],
+      "description": "What makes a test due: `unjudged`, the 90-day fit's `fit_status`, or for critical swim speed what the 90 days' 400 m and 200 m efforts lack (`css_too_few`, `css_not_hard`, `css_not_all_out`, `css_implausible`); empty when none is due."
+    },
+    "test_due_reason": {
+      "type": "string",
+      "description": "Why a test is due, in a sentence; empty when none is due."
+    },
+    "test_due_next": {
+      "type": "string",
+      "description": "What sets a new threshold when a test is due (`a 20-minute ride as hard as you can hold sets a new FTP`); empty when none is due."
     }
   }
 }

@@ -117,9 +117,9 @@ GateBoard :: [].{
 		event = "${(List.first(GateKit.athlete_heads(a))) ?? "Ride"} championship, the long course with every hill"
 		name = Board.ev_name(face, event)
 		p = Text.Prepared.stub
-		projection = { ok: Bool.True, ctl: 54.2, tsb: -9.8, considered: 20, projected: 14, days: proj, check: NoCheck }
+		projection = { ok: Bool.True, ctl: 54.2, tsb: -9.8, considered: 20, projected: 14, days: proj, unpriced: [], check: NoCheck }
 		long_day = (List.get(long_proj_days, long_event_at - 1)) ?? ""
-		to_event = { ok: Bool.True, ctl: 61.4, tsb: 3.6, considered: 60, projected: 40, days: List.take_first(walk, long_event_at), check: NoCheck }
+		to_event = { ok: Bool.True, ctl: 61.4, tsb: 3.6, considered: 60, projected: 40, days: List.take_first(walk, long_event_at), unpriced: [], check: NoCheck }
 		{
 			..base,
 			view: 0,
@@ -131,7 +131,7 @@ GateBoard :: [].{
 				..base.board,
 				kpis: List.map([0.U8, 1, 2], |sel| { v: p, cap: p, sel }),
 				ev_tile_name: List.map(name.lines, |l| txt(l, name.size)),
-				ev_tile_sub: txt(if (ev == 0) "in 100d, ${long_day}" else if (ev == 2) "in 7d, 2026-11-19" else "today, 2026-11-12", 11.0),
+				ev_tile_sub: txt(if (ev == 0) Board.ev_when(100, long_day) else if (ev == 2) Board.ev_when(7, "2026-11-19") else Board.ev_when(0, "2026-11-12"), 11.0),
 				ev_short: Board.ev_short_of(if (ev == 0) long_day else if (ev == 2) "2026-11-19" else "2026-11-12", event, if (ev == 0) 100 else if (ev == 2) 7 else 0, event, 3),
 				ev_tile_proj: if (ev == 0) List.map(Board.tile_lines(long_day, "2027-03-12", projection, to_event), |l| txt(l, 10.0)) else if (ev == 2) List.map(Board.tile_lines("2026-11-19", "2026-11-19", projection, projection), |l| txt(l, 10.0)) else [],
 				proj: proj,
@@ -220,7 +220,7 @@ GateBoard :: [].{
 				|f| {
 					g = Board.geom(f.model)
 					plot = Board.plot_box(g)
-					key_heads = List.concat(List.keep_oks(f.model.board.proj_keys, |k| if (k.r == f.model.range) Ok(k.t.s) else Err(Other)), List.map(f.model.board.proj_check, |t| t.s))
+					key_heads = List.concat(List.keep_oks(f.model.board.proj_keys, |k| if (k.r == f.model.range) Ok(Board.key_said(Chrome.answers(f.model), k.t.s)) else Err(Other)), List.map(f.model.board.proj_check, |t| t.s))
 					key = List.keep_if(Board.owned(f.model, face_measure), |o| List.any(key_heads, |h| GateKit.opens(o.key, h)))
 					cursors = List.concat(
 						List.map_with_index(List.repeat({}, g.meas), |_u, b| { back: U64.to_i64_wrap(b), ahead: 0, at: "day -${U64.to_str(b)}" }),
@@ -301,8 +301,8 @@ expect {
 				owned = Board.owned(f.model, measure)
 				# a line a narrow room wraps reads whole across its lines
 				drawn = |s| GateKit.writes(owned, s)
-				measured = drawn("8 weeks to 11-08, 2 weeks out: fitness forecast off by 2.1 on average, 2.1 if fitness stayed put")
-				short = drawn("too little history yet to check the forecast at 2 weeks out")
+				measured = drawn("past forecasts 2 weeks ahead were off by 2.1 fitness on average over the 8 weeks to 11-08; guessing no change was off by 2.1")
+				short = drawn("too little history yet to check forecasts 2 weeks ahead")
 				if (GateBoard.dropped_note(f.model, Check)) !measured and !short
 				else if (Str.contains(f.name, "event=0")) measured and !short
 				else if (Str.contains(f.name, "event=2")) short and !measured
@@ -437,7 +437,7 @@ expect {
 			|f| {
 				texts = List.map(Board.owned(f.model, measure), |o| o.key)
 				List.is_empty(Board.shown_proj(f.model))
-					and (List.any(texts, |t| GateKit.opens(t, Board.no_forecast_text)) or GateBoard.dropped_note(f.model, Key))
+					and (List.any(texts, |t| GateKit.opens(t, Board.key_said(Chrome.answers(f.model), Board.no_forecast_text))) or GateBoard.dropped_note(f.model, Key))
 					and !(List.any(texts, |t| GateKit.opens(t, Board.no_plan_text)))
 			},
 		)
@@ -830,6 +830,49 @@ expect {
 	marked = Board.unloaded_bars({ ..bare, unloaded: [day] }, g)
 	List.len(marked) == 1 and List.all(marked, |b| b.h == Board.unloaded_h and (b.y + b.h - (g.top + g.ph)).abs() < 0.01)
 		and Board.unloaded_bars({ ..bare, unloaded: [] }, g) == []
+}
+
+# The board's key band says how many of the plotted sessions have no load
+# yet, one line for each kind by what gives them a load, the ones a rating
+# scores first, from the same per-day read the outlines come from; a day
+# outside the range counts for nothing. A history with nothing scored
+# draws no plot, so it writes no such line (its empty state says the
+# analyze still owed, GateEmpty).
+expect {
+	f = (List.first(List.keep_if(GateBoard.board_models, |x| Board.plotted(x.model)))) ?? { name: "", model: GateKit.empty_model(GateKit.default_size) }
+	days = List.take_last(f.model.days, U64.min(f.model.range, List.len(f.model.data)))
+	first = (List.first(days)) ?? ""
+	last = (List.last(days)) ?? ""
+	counts = [{ day: "1999-01-01", sessions: 4, unscored: 4, waiting: 0 }, { day: first, sessions: 2, unscored: 1, waiting: 0 }, { day: last, sessions: 2, unscored: 1, waiting: 1 }]
+	m = { ..f.model, day_counts: counts }
+	on = Chrome.answers(m)
+	rate = if (on) "rate how hard they felt on Strava, or tell the coach" else "rate how hard they felt on Strava, or in a terminal: stride rate <id> <1-10>"
+	score = if (on) "ask the coach to score it" else "in a terminal: stride analyze"
+	said = ["2 of your 4 sessions have no load yet - ${rate}", "1 of your 4 sessions is not scored yet - ${score}"]
+	bare = { ..m, data: [], days: [] }
+	Board.unloaded_lines(m) == said
+		and Str.join_with(Board.key_lines(m, Unloaded), " ") == Str.join_with(said, " ")
+		and List.first(List.drop_if(Board.key_notes, |n| n == Warn)) == Ok(Unloaded)
+		and Board.unloaded_lines({ ..m, day_counts: [] }) == []
+		and Board.unloaded_lines({ ..bare, day_counts: [{ day: first, sessions: 5, unscored: 0, waiting: 5 }] }) == []
+}
+
+# The legend names the outline exactly while the plot draws one. Its
+# test reads the model alone (Board.bar_kinds), since the plot's geometry
+# stands under the legend's height, and it agrees with the outlines the
+# geometry places; a legend read through the geometry would recurse, so
+# measuring the legend's height here is the guard on that
+expect {
+	f = (List.first(List.keep_if(GateBoard.board_models, |x| Board.plotted(x.model)))) ?? { name: "", model: GateKit.empty_model(GateKit.default_size) }
+	bare = { ..f.model, data: List.map(f.model.data, |p| { ..p, tss: 0.0 }) }
+	day = (List.first(List.take_last(bare.days, U64.min(bare.range, List.len(bare.data))))) ?? ""
+	named = |m| (Board.bar_kinds(m)).none_yet and List.any(Board.legend_keys(m), |e| e.k.name == "no load yet" or e.k.name == "none yet")
+	outlined = |m| !(List.is_empty(Board.unloaded_bars(m, Board.geom(m))))
+	marked_m = { ..bare, unloaded: [day] }
+	clear_m = { ..bare, unloaded: [] }
+	named(marked_m) and outlined(marked_m)
+		and !(named(clear_m)) and !(outlined(clear_m))
+		and Board.legend_h(marked_m) > 0.0
 }
 
 # A plot too short for plot_least once the notes and tiles have given way
