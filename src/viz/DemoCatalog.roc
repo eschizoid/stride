@@ -143,7 +143,7 @@ expect {
 				(Ok(e), Ok(c)) =>
 					e.id == "underhand-barbell-row" and List.is_empty(e.mistakes) and List.map(e.muscles, |m| m.share) == [1.0, 1.0]
 						and DemoCatalog.closest_lines("Supinated Row", c) == ["no exact 3D movement for Supinated Row", "closest in the library: Underhand Barbell Row", "not the same: shown with a barbell"]
-						and DemoCatalog.closest_for(entries, "High Pull") == Err(NoClosest)
+						and DemoCatalog.closest_for(entries, "Lateral Curl") == Err(NoClosest)
 						and DemoCatalog.closest_of("Supinated Row", "underhand-barbell-row") == Err(Exact)
 						and DemoCatalog.closest_of("Goblet Squat", "") == Err(Exact)
 				_ => Bool.False
