@@ -890,7 +890,7 @@ E2eWindow :: [].{
 	b_viz_picks! : Ctx => Try({}, _)
 	b_viz_picks! = |ctx| {
 		file = "${ctx.home}/e2e-picks.json"
-		_ = sh!("printf '%s' '{\"ask\": \"some exercise for pulls $(touch e2e_ran) `touch e2e_ran`\", \"left_out\": \"left out: pull-ups, because you said they are out of reach yet\", \"picks\": [{\"id\": \"lat-pulldown\", \"reason\": \"a machine guides the pull\"}, {\"id\": \"band-row\", \"reason\": \"a band you said you own\"}, {\"id\": \"inverted-row\", \"reason\": \"a bar at hip height you have\"}]}' > '${file}'")
+		_ = sh!("printf '%s' '{\"asked\": \"some exercise for pulls $(touch e2e_ran) `touch e2e_ran`\", \"left_out\": \"left out: pull-ups, because you said they are out of reach yet\", \"picks\": [{\"id\": \"lat-pulldown\", \"reason\": \"a machine guides the pull\"}, {\"id\": \"band-row\", \"reason\": \"a band you said you own\"}, {\"id\": \"inverted-row\", \"reason\": \"a bar at hip height you have\"}]}' > '${file}'")
 		# a window that has published its tables and no focus yet: the check
 		# before this one drops them, and the picks check leaves them dropped
 		_ = sql!(ctx.db, "DROP TABLE IF EXISTS viz_capabilities; DROP TABLE IF EXISTS viz_views; DROP TABLE IF EXISTS viz_fields; DROP TABLE IF EXISTS viz_focus; DROP TABLE IF EXISTS viz_picks; DROP TABLE IF EXISTS viz_ask; CREATE TABLE viz_capabilities (key TEXT PRIMARY KEY, value TEXT NOT NULL); CREATE TABLE viz_views (id INTEGER PRIMARY KEY, name TEXT NOT NULL); CREATE TABLE viz_fields (field TEXT PRIMARY KEY, kind TEXT NOT NULL, accepts TEXT NOT NULL); CREATE TABLE viz_focus (id INTEGER PRIMARY KEY CHECK (id = 1), updated_at TEXT NOT NULL, view INTEGER NOT NULL, range INTEGER NOT NULL, cursor_day TEXT, trace_day TEXT, ghost_day TEXT, trace_id INTEGER, ghost_id INTEGER); INSERT INTO viz_capabilities (key, value) VALUES ('protocol','1'),('staleness_seconds','600'),('focus_staleness_seconds','90'),('published_at',datetime('now')); INSERT INTO viz_views (id, name) VALUES (0,'form-board'),(9,'lifts');")
@@ -898,10 +898,12 @@ E2eWindow :: [].{
 		check!("the viz picks payload conforms to its schema", validate_schema!(ctx, "viz picks", "viz_picks") == "")?
 		stored = strjq!(ctx, ["viz", "picks", file], ".data | [.shown_code, .directive_id, (.picks | map(.name) | join(\",\"))] | map(tostring) | join(\"/\")")
 		check!("viz picks stores a set from a file, with no window running, steering nothing (${stored})", stored == "no_window/-1/Lat Pulldown,Band Row,Inverted Row")?
+		raw = stride!(ctx.bin, ctx.home, ["viz", "picks"])
+		check!("viz picks read back writes directive_id as a whole number", Str.contains(raw, "\"directive_id\":-1") and !(Str.contains(raw, "\"directive_id\":-1.")))?
 		check!("viz picks of a stored set conforms to its schema", validate_schema!(ctx, "viz picks '${file}'", "viz_picks") == "")?
 		back = strjq!(ctx, ["viz", "picks"], ".data | [.asked, .left_out, (.picks | map(.id) | join(\",\"))] | join(\"|\")")
 		check!("...and reads it back as stored, the ask as text and left_out without its label (${back})", back == "some exercise for pulls $(touch e2e_ran) `touch e2e_ran`|pull-ups, because you said they are out of reach yet|lat-pulldown,band-row,inverted-row")?
-		wrong = Str.trim(sh!("printf '%s' '{\"ask\": \"pulls\", \"left_out\": \"\", \"picks\": [{\"id\": \"lat-pulldown\", \"reason\": \"a\"}, {\"id\": \"Lat Pulldown\", \"reason\": \"b\"}, {\"id\": \"band-row\", \"reason\": \"c\"}]}' | HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' viz picks - | jq -r '.error.code + \"|\" + .error.message'; HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' viz picks | jq -r '.data.picks[0].id'"))
+		wrong = Str.trim(sh!("printf '%s' '{\"asked\": \"pulls\", \"left_out\": \"\", \"picks\": [{\"id\": \"lat-pulldown\", \"reason\": \"a\"}, {\"id\": \"Lat Pulldown\", \"reason\": \"b\"}, {\"id\": \"band-row\", \"reason\": \"c\"}]}' | HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' viz picks - | jq -r '.error.code + \"|\" + .error.message'; HOME='${ctx.home}' STRIDE_FORMAT=json '${ctx.bin}' viz picks | jq -r '.data.picks[0].id'"))
 		check!("viz picks refuses an id the library lacks, naming the pick, and keeps the last set (${wrong})", wrong == "bad_picks|pick 2: \"Lat Pulldown\" is no exercise of the library; `stride exercises` gives each one's id; nothing was stored\nlat-pulldown")?
 		_ = sql!(ctx.db, "INSERT INTO viz_fields (field, kind, accepts) VALUES ('view', 'integer', 'x'), ('exercise', 'text', 'x'); INSERT OR REPLACE INTO viz_focus (id, updated_at, view, range) VALUES (1, datetime('now'), 0, 30);")
 		steered = strjq!(ctx, ["viz", "picks", file], ".data | [.shown_code, .window_live] | map(tostring) | join(\"/\")")
@@ -1077,9 +1079,13 @@ E2eWindow :: [].{
 		check!("...and refuses a name no logged lift has, naming the logged names that hold it (${unknown})", unknown == "bad_directive|lift goblet is not a lift on record; names that hold it: Goblet Squat; nothing was written")?
 		# a field the running window did not publish is refused, naming it, so
 		# a window from before it never answers applied to what it cannot show
-		_ = sql!(ctx.db, "INSERT INTO viz_fields (field, kind, accepts) VALUES ('view', 'integer', 'x'), ('range', 'integer', 'x');")
+		_ = sql!(ctx.db, "INSERT INTO viz_fields (field, kind, accepts) VALUES ('view', 'integer', 'x'), ('range', 'integer', 'x'); DELETE FROM viz_focus; INSERT INTO viz_focus (id, updated_at, view, range) VALUES (1, datetime('now'), 0, 30);")
 		outdated = strjq!(ctx, ["viz", "show", "view=1", "mistake=knees"], ".error.code + \"|\" + .error.message")
-		_ = sql!(ctx.db, "DELETE FROM viz_fields;")
+		# the list a closed window left says nothing of the next one
+		_ = sql!(ctx.db, "UPDATE viz_focus SET updated_at = datetime('now', '-1 hour');")
+		closed = strjq!(ctx, ["viz", "show", "view=1", "exercise=band-row"], "(.error.code // .data.status)")
+		_ = sql!(ctx.db, "DELETE FROM viz_fields; DELETE FROM viz_focus; DELETE FROM viz_directives WHERE id = (SELECT MAX(id) FROM viz_directives);")
+		check!("...and writes the request when no window runs, whatever fields an older one published (${closed})", closed == "pending")?
 		check!("viz show refuses a field the running window did not publish and says to reopen Stride (${outdated})", outdated == "bad_directive|the running Stride window is older than mistake: quit Stride and open it again, then ask again; nothing was written")?
 		# refusals: each is bad_directive, exit 1, and no row
 		before = rows!({})

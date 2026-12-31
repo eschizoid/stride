@@ -8,7 +8,7 @@ import core.ExerciseCatalog
 Picks :: [].{
 	Pick : { id : Str, reason : Str }
 
-	Given : { ask : Str, left_out : Str, picks : List(Pick) }
+	Given : { asked : Str, left_out : Str, picks : List(Pick) }
 
 	# the fewest and the most picks a set holds, and the most characters a
 	# reason or the left-out sentence holds: the lifts tab shows every pick
@@ -28,7 +28,7 @@ Picks :: [].{
 	left_out_at_most = 110
 
 	shape : Str
-	shape = "{\"ask\": \"<the athlete's words>\", \"left_out\": \"<what you left out and why, or empty>\", \"picks\": [{\"id\": \"<exercise id>\", \"reason\": \"<why>\"}]}"
+	shape = "{\"asked\": \"<the athlete's words>\", \"left_out\": \"<what you left out and why, or empty>\", \"picks\": [{\"id\": \"<exercise id>\", \"reason\": \"<why>\"}]}"
 
 	# characters as a reader counts them: every byte that starts one
 	chars : Str -> U64
@@ -43,7 +43,7 @@ Picks :: [].{
 		match parsed {
 			Err(_) => Err("the picks are not JSON of the shape ${shape}")
 			Ok(g0) => {
-				g = { ask: Str.trim(g0.ask), left_out: Str.trim(unlabelled(Str.trim(g0.left_out))), picks: List.map(g0.picks, |p| { id: Str.trim(p.id), reason: Str.trim(p.reason) }) }
+				g = { asked: Str.trim(g0.asked), left_out: Str.trim(unlabelled(Str.trim(g0.left_out))), picks: List.map(g0.picks, |p| { id: Str.trim(p.id), reason: Str.trim(p.reason) }) }
 				n = List.len(g.picks)
 				# each pick is judged only once the count is one a set holds, so a
 				# file of thousands is refused at its count
@@ -54,8 +54,8 @@ Picks :: [].{
 						why => Ok(why)
 					},
 				)
-				if g.ask == "" {
-					Err("ask is empty: give the athlete's words as they asked")
+				if g.asked == "" {
+					Err("asked is empty: give the athlete's words as they asked")
 				} else if n == 0 and g.left_out == "" {
 					Err("no picks and no left_out: a set with no pick says in left_out why, e.g. \"left out: everything for your legs, until you tell the coach what makes your knee hurt\"")
 				} else if n > 0 and (n < fewest or n > most) {
@@ -92,10 +92,10 @@ Picks :: [].{
 }
 
 good : Str
-good = "{\"ask\": \"some exercise for pulls\", \"left_out\": \"\", \"picks\": [{\"id\": \"lat-pulldown\", \"reason\": \"a machine guides the pull\"}, {\"id\": \"chest-supported-dumbbell-row\", \"reason\": \"you have dumbbells and a bench\"}, {\"id\": \"band-row\", \"reason\": \"a band you said you own\"}]}"
+good = "{\"asked\": \"some exercise for pulls\", \"left_out\": \"\", \"picks\": [{\"id\": \"lat-pulldown\", \"reason\": \"a machine guides the pull\"}, {\"id\": \"chest-supported-dumbbell-row\", \"reason\": \"you have dumbbells and a bench\"}, {\"id\": \"band-row\", \"reason\": \"a band you said you own\"}]}"
 
 expect match Picks.read(good) {
-	Ok(g) => g.ask == "some exercise for pulls" and List.map(g.picks, |p| p.id) == ["lat-pulldown", "chest-supported-dumbbell-row", "band-row"]
+	Ok(g) => g.asked == "some exercise for pulls" and List.map(g.picks, |p| p.id) == ["lat-pulldown", "chest-supported-dumbbell-row", "band-row"]
 	Err(_) => Bool.False
 }
 
@@ -106,10 +106,10 @@ expect {
 		Ok(_) => ""
 	}
 	pick = |id, reason| "{\"id\": \"${id}\", \"reason\": \"${reason}\"}"
-	set = |ask, out, ps| "{\"ask\": \"${ask}\", \"left_out\": \"${out}\", \"picks\": [${Str.join_with(ps, ", ")}]}"
+	set = |ask, out, ps| "{\"asked\": \"${ask}\", \"left_out\": \"${out}\", \"picks\": [${Str.join_with(ps, ", ")}]}"
 	three = [pick("lat-pulldown", "a"), pick("band-row", "b"), pick("inverted-row", "c")]
 	why("pulls") == "the picks are not JSON of the shape ${Picks.shape}"
-		and why(set(" ", "", three)) == "ask is empty: give the athlete's words as they asked"
+		and why(set(" ", "", three)) == "asked is empty: give the athlete's words as they asked"
 		and why(set("pulls", "", List.take_first(three, 2))) == "give 3 to 5 picks, or none with left_out saying why, not 2"
 		and why(set("pulls", "", List.concat(three, [pick("seal-row", "d"), pick("pendlay-row", "e"), pick("yates-row", "f")]))) == "give 3 to 5 picks, or none with left_out saying why, not 6"
 		and why(set("pulls", "", [pick("lat-pulldown", "a"), pick("Lat Pulldown", "b"), pick("band-row", "c")])) == "pick 2: \"Lat Pulldown\" is no exercise of the library; `stride exercises` gives each one's id"
@@ -123,7 +123,7 @@ expect {
 }
 
 # a left-out sentence is stored without a "left out:" of its own
-expect match Picks.read("{\"ask\": \"legs\", \"left_out\": \"Left out: squats, because your knee hurts\", \"picks\": []}") {
+expect match Picks.read("{\"asked\": \"legs\", \"left_out\": \"Left out: squats, because your knee hurts\", \"picks\": []}") {
 	Ok(g) => g.left_out == "squats, because your knee hurts"
 	Err(_) => Bool.False
 }
@@ -132,5 +132,5 @@ expect match Picks.read("{\"ask\": \"legs\", \"left_out\": \"Left out: squats, b
 # judged against the library
 expect {
 	many = Str.join_with(List.repeat("{\"id\": \"push-up\", \"reason\": \"r\"}", 20000), ", ")
-	Picks.read("{\"ask\": \"pulls\", \"left_out\": \"\", \"picks\": [${many}]}") == Err("give 3 to 5 picks, or none with left_out saying why, not 20000")
+	Picks.read("{\"asked\": \"pulls\", \"left_out\": \"\", \"picks\": [${many}]}") == Err("give 3 to 5 picks, or none with left_out saying why, not 20000")
 }

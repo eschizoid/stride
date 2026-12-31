@@ -3,7 +3,16 @@
   "description": "Result of `stride viz picks <file|->`, the coach's picks for an ask stored in place of the last set, and of `stride viz picks` alone, the last set read back. The picks are the coach's choice (ADR 0012): the engine checks only that each names an exercise of the library and that the words fit the lifts tab, and stores them as written.",
   "type": "object",
   "additionalKeys": false,
-  "required": ["known", "asked", "asked_on", "left_out", "picks", "shown_code", "directive_id", "window_live"],
+  "required": [
+    "known",
+    "asked",
+    "asked_on",
+    "left_out",
+    "picks",
+    "shown_code",
+    "directive_id",
+    "window_live"
+  ],
   "properties": {
     "known": {
       "type": "boolean",
@@ -27,26 +36,41 @@
       "items": {
         "type": "object",
         "additionalKeys": false,
-        "required": ["ord", "id", "name", "reason"],
+        "required": [
+          "ord",
+          "id",
+          "name",
+          "reason"
+        ],
         "properties": {
           "ord": {
-            "type": "integer"
+            "type": "integer",
+            "description": "The pick's place in the coach's order, from 1."
           },
           "id": {
-            "type": "string"
+            "type": "string",
+            "description": "The exercise's id in the library, as `stride exercises` names it."
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "description": "The library's name for it."
           },
           "reason": {
-            "type": "string"
+            "type": "string",
+            "description": "Why it fits the ask, in the coach's words."
           }
         }
       }
     },
     "shown_code": {
       "type": "string",
-      "enum": ["", "steered", "no_window", "window_too_old", "no_picks"],
+      "enum": [
+        "",
+        "steered",
+        "no_window",
+        "window_too_old",
+        "no_picks"
+      ],
       "description": "What the store did for the window: steered = a directive opens the lifts tab on the first pick (directive_id); no_window = no window is running, and the tab shows the set when it opens; window_too_old = the running window cannot show picks; no_picks = the set holds none. Empty on a read."
     },
     "directive_id": {
@@ -54,7 +78,8 @@
       "description": "The directive steering the window, -1 for none."
     },
     "window_live": {
-      "type": "boolean"
+      "type": "boolean",
+      "description": "Whether a Stride window is running on this database."
     }
   }
 }

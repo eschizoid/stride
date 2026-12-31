@@ -77,9 +77,13 @@ E2eSurfaces :: [].{
 		check!("doctor rated 1", strjq!(ctx, ["doctor"], ".data.rated") == "1")?
 		check!("doctor strength_unrated 0", strjq!(ctx, ["doctor"], ".data.strength_unrated") == "0")?
 		check!("doctor scored_by session_rpe 1", strjq!(ctx, ["doctor"], "[.data.scored_by[] | select(.model==\"session_rpe\") | .n] | add // 0") == "1")?
-		check!("doctor counts a high-confidence session", sfloat(strjq!(ctx, ["doctor"], ".data.coverage.total.high.sessions")) >= 1.0)?
-		check!("doctor counts a medium-confidence session", sfloat(strjq!(ctx, ["doctor"], ".data.coverage.total.medium.sessions")) >= 1.0)?
+		# every rung mapped to high reads high against a judged threshold, so the
+		# fixture's unjudged ones are read as judged for this count and put back
+		_ = sql!(ctx.db, "UPDATE activity_metrics SET ftp_source_used = 'e2e_judged' WHERE ftp_source_used = 'unjudged'; UPDATE activity_metrics SET pace_source_used = 'e2e_judged' WHERE pace_source_used = 'unjudged';")
 		ch = strjq!(ctx, ["doctor"], ".data.coverage.total.high.sessions")
+		_ = sql!(ctx.db, "UPDATE activity_metrics SET ftp_source_used = 'unjudged' WHERE ftp_source_used = 'e2e_judged'; UPDATE activity_metrics SET pace_source_used = 'unjudged' WHERE pace_source_used = 'e2e_judged';")
+		check!("doctor counts a high-confidence session", sfloat(ch) >= 1.0)?
+		check!("doctor counts a medium-confidence session", sfloat(strjq!(ctx, ["doctor"], ".data.coverage.total.medium.sessions")) >= 1.0)?
 		# This must enumerate EVERY rung the code maps to `high`, including rtss and
 		# erg_pace: a rung missing from this list leaves the mapping free to drop it.
 		powr = strjq!(ctx, ["doctor"], "[.data.scored_by[] | select(.model==\"power_stream\" or .model==\"weighted_watts\" or .model==\"avg_watts\" or .model==\"rtss\" or .model==\"erg_pace\") | .n] | add // 0")

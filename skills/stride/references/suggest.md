@@ -107,7 +107,7 @@ shell's words, to a file under `~/.stride`, for example `~/.stride/coach/picks.j
 
 ```json
 {
-  "ask": "some exercise for pulls",
+  "asked": "some exercise for pulls",
   "left_out": "pull-ups because you said they are out of reach yet",
   "picks": [
     { "id": "lat-pulldown", "reason": "a machine guides the pull" },

@@ -418,13 +418,10 @@ Scoring :: [].{
 	unjudged_source : Str
 	unjudged_source = "unjudged"
 
-	# Whether a row's load was scored against a told threshold: a power rung
-	# or an erg's pace (whose threshold is its FTP) against a told FTP, or the
-	# pace rung against a told threshold speed.
-	told_scored : Str, Str, Str -> Bool
-	told_scored = |model, ftp_source, pace_source|
-		((List.contains(power_load_models, model) or model == erg_load_model) and ftp_source == self_reported_source)
-			or (model == "rtss" and pace_source == self_reported_source)
+	# The sources whose threshold no hard effort of the athlete's stands
+	# behind for certain: a load scored against one is told as less sure.
+	soft_sources : List(Str)
+	soft_sources = [self_reported_source, unjudged_source]
 
 	# The source of the threshold a row's load was scored against: its FTP's
 	# for a power rung or an erg's pace, its threshold speed's for the pace
@@ -435,13 +432,14 @@ Scoring :: [].{
 		else if (model == "rtss") pace_source
 		else ""
 
-	# A row's confidence with the source of its threshold: a load a told
-	# threshold scored is Medium where its rung alone would read High, since
-	# the number it is measured against is the athlete's memory (ADR 0032).
+	# A row's confidence with the source of its threshold: a load is Medium
+	# where its rung alone would read High when the number it is measured
+	# against is the athlete's memory, a told threshold (ADR 0032), or may be
+	# their easy output, an unjudged one (ADR 0024).
 	sourced_confidence : Str, Str, Str, Str -> Confidence
 	sourced_confidence = |model, sport, ftp_source, pace_source|
 		match confidence(model, sport) {
-			High => if (told_scored(model, ftp_source, pace_source)) Medium else High
+			High => if (List.contains(soft_sources, threshold_source_of(model, ftp_source, pace_source))) Medium else High
 			other => other
 		}
 
@@ -451,8 +449,8 @@ Scoring :: [].{
 	# are our own literals, so the splice is safe.
 	confidence_sql : Str, Str -> Str
 	confidence_sql = |m, a| {
-		told = |col| "COALESCE(${m}.${col}, '') = '${self_reported_source}'"
-		"CASE WHEN ${m}.load_model IN (${Metrics.sql_names(power_load_models)}) THEN (CASE WHEN ${told("ftp_source_used")} THEN 'medium' ELSE 'high' END) WHEN ${m}.load_model IN (${Metrics.sql_names(pace_load_models)}) THEN (CASE WHEN NOT ${Sports.speed_scores_sql("${a}.sport_type")} THEN 'low' WHEN (${m}.load_model = 'rtss' AND ${told("pace_source_used")}) OR (${m}.load_model = '${erg_load_model}' AND ${told("ftp_source_used")}) THEN 'medium' ELSE 'high' END) WHEN ${m}.load_model IN (${Metrics.sql_names(medium_load_models)}) THEN 'medium' WHEN ${m}.load_model IN (${Metrics.sql_names(low_load_models)}) THEN 'low' ELSE 'none' END"
+		soft = |col| "COALESCE(${m}.${col}, '') IN (${Metrics.sql_names(soft_sources)})"
+		"CASE WHEN ${m}.load_model IN (${Metrics.sql_names(power_load_models)}) THEN (CASE WHEN ${soft("ftp_source_used")} THEN 'medium' ELSE 'high' END) WHEN ${m}.load_model IN (${Metrics.sql_names(pace_load_models)}) THEN (CASE WHEN NOT ${Sports.speed_scores_sql("${a}.sport_type")} THEN 'low' WHEN (${m}.load_model = 'rtss' AND ${soft("pace_source_used")}) OR (${m}.load_model = '${erg_load_model}' AND ${soft("ftp_source_used")}) THEN 'medium' ELSE 'high' END) WHEN ${m}.load_model IN (${Metrics.sql_names(medium_load_models)}) THEN 'medium' WHEN ${m}.load_model IN (${Metrics.sql_names(low_load_models)}) THEN 'low' ELSE 'none' END"
 	}
 
 	# the tier `confidence_sql` writes for a tier
@@ -1647,16 +1645,16 @@ expect {
 
 # the SQL twin names the same tiers in the order `sourced_confidence` reads
 # them: a power rung, or a pace rung on a sport whose pace is its effort, is
-# medium against a told threshold and high otherwise
+# medium against a told or an unjudged threshold and high otherwise
 expect {
 	sql = Scoring.confidence_sql("m", "a")
-	Str.starts_with(sql, "CASE WHEN m.load_model IN ('power_stream','weighted_watts','avg_watts') THEN (CASE WHEN COALESCE(m.ftp_source_used, '') = 'self_reported' THEN 'medium' ELSE 'high' END) WHEN m.load_model IN ('rtss','erg_pace') THEN (CASE WHEN NOT a.sport_type IN ('Run', 'VirtualRun', 'TrailRun', 'Rowing', 'VirtualRow', 'Swim', 'OpenWaterSwim') THEN 'low' WHEN (m.load_model = 'rtss' AND COALESCE(m.pace_source_used, '') = 'self_reported') OR (m.load_model = 'erg_pace' AND COALESCE(m.ftp_source_used, '') = 'self_reported') THEN 'medium' ELSE 'high' END)")
+	Str.starts_with(sql, "CASE WHEN m.load_model IN ('power_stream','weighted_watts','avg_watts') THEN (CASE WHEN COALESCE(m.ftp_source_used, '') IN ('self_reported','unjudged') THEN 'medium' ELSE 'high' END) WHEN m.load_model IN ('rtss','erg_pace') THEN (CASE WHEN NOT a.sport_type IN ('Run', 'VirtualRun', 'TrailRun', 'Rowing', 'VirtualRow', 'Swim', 'OpenWaterSwim') THEN 'low' WHEN (m.load_model = 'rtss' AND COALESCE(m.pace_source_used, '') IN ('self_reported','unjudged')) OR (m.load_model = 'erg_pace' AND COALESCE(m.ftp_source_used, '') IN ('self_reported','unjudged')) THEN 'medium' ELSE 'high' END)")
 		and Str.ends_with(sql, "THEN 'low' ELSE 'none' END")
 		and List.all([High, Medium, Low, Unscored], |t| Str.contains(sql, "'${Scoring.confidence_word(t)}'"))
 }
 
-# a load scored against a told threshold is medium where its rung alone is
-# high: a power rung against a told FTP, an erg's pace against a told FTP, a
+# a load scored against a told or an unjudged threshold is medium where its
+# rung alone is high: a power rung against a told FTP, an erg's pace against a told FTP, a
 # run's pace against a told threshold speed; a told threshold on the other
 # signal, or a rung below high, keeps its tier
 expect {
@@ -1666,6 +1664,7 @@ expect {
 		and c("erg_pace", "Rowing", told, "") == Medium and c("rtss", "Run", "", told) == Medium and c("rtss", "Run", told, "derived") == High
 		and c("rtss", "Walk", "", told) == Low and c("hr_zones", "Run", told, told) == Medium and c("imputed", "Run", told, told) == Low
 		and c("avg_watts", "Ride", "test", "") == High
+		and c("rtss", "Run", "", Scoring.unjudged_source) == Medium and c("power_stream", "Ride", Scoring.unjudged_source, "") == Medium and c("rtss", "Walk", "", Scoring.unjudged_source) == Low
 }
 
 # coverage counts every session and its moving time, the unscored ones

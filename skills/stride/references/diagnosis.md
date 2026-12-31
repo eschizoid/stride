@@ -11,17 +11,17 @@ list and stop at the first step that explains what the reason means.
      history, so a threshold lost recently still counts; `ftp_setting` describes the ride family's FTP only.
    - scoring: `scored_by` counts sessions per `load_model`, and `coverage` counts every session of the history and its
      `moving_time` (seconds) by confidence tier, in `total` and per sport family in `families`, the unscored ones
-     included. High is measured power, or pace on a run, a row or a swim (`erg_pace` included), against a threshold the
-     athlete did not tell; medium is heart rate, a rating, or power or pace against a told threshold; low is relative
-     effort, the athlete's own median (`imputed`), a strength session's heart rate alone (`hr_strength`) or scaled by
-     the athlete's ratings (`calibrated_hr`), an erg's watts read on another scale (`erg_unverified`), pace against the
-     other setting's threshold (`rtss_cross_setting`) or pace on any other sport; none is unscored. Read
-     `unscored.moving_time` against `moving_time` before trusting fitness built from a history of long sessions with no
-     load, since a load share cannot see a session that carries none. `estimated` is the part of `low` the fill scored
-     at the athlete's median; those sessions are scored, not unscored. `runs_without_threshold` and `swims_without_css`
-     count the unscored runs and swims that have pace and lack a threshold pace, anything else to score on and the 5
-     measured sessions of their sport in 90 days the fill reads; a rating scores each on session-RPE
-     (`stride rate <id> <1-10>`), and an effort is told truly on its own day, so ask about the sessions
+     included. High is measured power, or pace on a run, a row or a swim (`erg_pace` included), against a threshold
+     neither told nor unjudged; medium is heart rate, a rating, or power or pace against a told or an unjudged
+     threshold; low is relative effort, the athlete's own median (`imputed`), a strength session's heart rate alone
+     (`hr_strength`) or scaled by the athlete's ratings (`calibrated_hr`), an erg's watts read on another scale
+     (`erg_unverified`), pace against the other setting's threshold (`rtss_cross_setting`) or pace on any other sport;
+     none is unscored. Read `unscored.moving_time` against `moving_time` before trusting fitness built from a history of
+     long sessions with no load, since a load share cannot see a session that carries none. `estimated` is the part of
+     `low` the fill scored at the athlete's median; those sessions are scored, not unscored. `runs_without_threshold`
+     and `swims_without_css` count the unscored runs and swims that have pace and lack a threshold pace, anything else
+     to score on and the 5 measured sessions of their sport in 90 days the fill reads; a rating scores each on
+     session-RPE (`stride rate <id> <1-10>`), and an effort is told truly on its own day, so ask about the sessions
      `summary.ask_effort` lists and leave older ones unscored rather than read their pace against a guessed threshold.
      The SCORING area names each group of unscored sessions as an item whose `reason_code` is the reason `activity`
      gives (`too_few_measured`, `no_css`, `no_threshold_pace`, `no_signal`), with the sports it holds and what scores
