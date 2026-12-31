@@ -1603,6 +1603,12 @@ Board :: [].{
 		if (plot_drawn(model)) List.concat(shapes, List.map(bars(geom(model)), |b| { key: if (b.planned) "the planned load bar on ${b.day}" else "the load bar on ${b.day}", box: b.box })) else shapes
 	}
 
+	# The zero rule's caption stands on a pill in the card's colour, 2
+	# points round its text, drawn over the series and under the text, so
+	# a line that crosses the caption never breaks its words.
+	backings : List(Labels.Placed(Scene.Item)) -> List(Labels.Rect)
+	backings = |placed| List.map(List.keep_if(placed, |p| p.item.text == zero_text), |p| { x: p.box.x - 2.0, y: p.box.y - 2.0, w: p.box.w + 4.0, h: p.box.h + 4.0 })
+
 	# The band and the tiles' row laid out once for a frame: the model with
 	# them held (StateBoard's laid), which every helper reads in place of
 	# laying them out again. A model the window keeps never holds them, so
@@ -1620,7 +1626,7 @@ Board :: [].{
 		model = laid(model0)
 		measure = Scene.measure_of(model)
 		placed = scene(model, measure)
-		Marks.draw!(frame, board_shapes(model))
+		Marks.draw!(frame, List.concat(board_shapes(model), List.join(List.map(backings(placed), |b| Marks.round(b, Theme.chip_r, Theme.card)))))
 		Scene.draw!(frame, model, placed)
 		# hover OR arrow-cursor: the selected day gets a crosshair and dots,
 		# and its values print in a card over everything
@@ -1911,3 +1917,10 @@ expect Board.ev_short_of("2026-12-31", "Spring ride", 1, "", -1) == { lead: "1 d
 expect Board.ev_short_of("2026-11-12", "Spring ride", 0, "", -1) == { lead: "today", name: "Spring ride" }
 expect Board.ev_short_of("", "", 0, "Gravel day", 3) == { lead: "3 days ago", name: "Gravel day" }
 expect (Board.ev_short_of("", "", 0, "Gravel day", 9)).lead == "no event"
+
+# the zero rule's caption, and only it, stands on a pill 2 points round
+# its box
+expect {
+	at = |t, x| { box: { x, y: 100.0, w: 50.0, h: 11.0 }, region: { x: 0.0, y: 0.0, w: 999.0, h: 999.0 }, item: Scene.prose(t, 11.0, Theme.ink_faint) }
+	Board.backings([at("fresh above", 70.0), at("0", 40.0)]) == [{ x: 68.0, y: 98.0, w: 54.0, h: 15.0 }]
+}
