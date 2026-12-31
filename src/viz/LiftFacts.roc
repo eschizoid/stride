@@ -501,10 +501,11 @@ LiftFacts :: [].{
 	more_lines : Scene.Measure, U64, F32 -> List(Str)
 	more_lines = |measure, n, w| Wrap.to_room(measure, "${U64.to_str(n)} more below - make the window taller", small_size, Data, w)
 
-	# the room the count takes at the card's foot: its lines, and the gap
-	# above them
+	# the room the card keeps for the count at its foot: the gap above it
+	# and one line, the count's shortest form ("N more below"), so a whole
+	# block is never given up for the count's longer words
 	more_h : Scene.Measure, F32 -> F32
-	more_h = |measure, w| DemoStage.gap_between + U64.to_f32(List.len(more_lines(measure, 99, w))) * small_pitch
+	more_h = |_measure, _w| DemoStage.gap_between + small_pitch
 
 	# ── the card ───────────────────────────────────────────────────────────
 	Card : { region : Labels.Rect, lines : List(Line), strip : Try(Strip, [NoStrip]), bars : List(DemoStage.Bar), mx : F32, my : F32, left : U64, left_facts : U64 }
@@ -703,10 +704,10 @@ LiftFacts :: [].{
 				kept = kept_left.kept
 				left = kept_left.left
 				# The count stands a block gap under the last block kept, as each
-				# block stands a gap under the one before it (more_h reserves the
-				# gap and the lines), its words wrapped; where the card's first
-				# block, always kept, leaves no room for them, the count alone, on
-				# the room's last line.
+				# block stands a gap under the one before it: its words wrapped
+				# where the room holds them, else the count alone on the line
+				# more_h keeps, or on the room's last line where the card's first
+				# block, always kept, leaves none.
 				kept_h = List.fold(kept_left.kept, 0.0, |acc, b| acc + b.h) + DemoStage.gap_between
 				wrapped = more_lines(measure, left, room.w)
 				said = if (kept_h + U64.to_f32(List.len(wrapped)) * small_pitch <= room.h + 0.01) wrapped else ["${U64.to_str(left)} more below"]
