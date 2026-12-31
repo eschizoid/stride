@@ -1510,9 +1510,12 @@ Trace :: [].{
 				}
 			} else {
 				g = geom(model, measure)
+				# the zoom's note: at the comparison row's end where no comparison
+				# stands there, else in the plot's top-left corner, and left out
+				# where no spot is clear
 				zoom =
 					if model.trace.zoom > 1.01 {
-						[Scene.kept(measure, Scene.data(zoom_text(model.trace.zoom), 11.0, ink_muted), List.concat(if (compare_row(model, measure).is_ok()) [] else [{ x: cin_right, y: row2_at(model, measure), align: Right }], [{ x: g.left + 8.0, y: g.top + 4.0, align: Left }, { x: g.left + 8.0, y: g.top + 20.0, align: Left }]), 2, chart)]
+						[Scene.free(measure, Scene.data(zoom_text(model.trace.zoom), 11.0, ink_muted), List.concat(if (compare_row(model, measure).is_ok()) [] else [{ x: cin_right, y: row2_at(model, measure), align: Right }], [{ x: g.left + 8.0, y: g.top + 4.0, align: Left }, { x: g.left + 8.0, y: g.top + 20.0, align: Left }]), 2, chart)]
 					} else {
 						[]
 					}

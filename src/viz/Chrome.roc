@@ -935,8 +935,9 @@ expect {
 # The footer: the panel's keys after the view's own and before the
 # window's; the coach's keyboard replaces the view's keys; a narrow room
 # drops the window's keys, reload before quit, then the TAB hint, then the
-# view's own from the end, then the panel's, so the hints drawn always fit;
-# a hint's runs of spaces close up.
+# panel's keys but its first, then the view's first hints, and the panel's
+# first key last, so the hints drawn always fit; a hint's runs of spaces
+# close up.
 expect {
 	m = |s, size, _face| U64.to_f32(Str.count_utf8_bytes(s)) * size * 0.5
 	text = "click a week   TAB career   R reload   ESC quit"
@@ -949,7 +950,7 @@ expect {
 		and at(Bool.True, open, 450.0) == ["click a week", "TAB career", "Ctrl+Tab coach", "Ctrl+` hide coach"]
 		and at(Bool.True, open, 380.0) == ["click a week", "Ctrl+Tab coach", "Ctrl+` hide coach"]
 		and at(Bool.True, open, 500.0) == ["click a week", "TAB career", "Ctrl+Tab coach", "Ctrl+` hide coach", "ESC quit"]
-		and at(Bool.True, open, 250.0) == ["Ctrl+Tab coach", "Ctrl+` hide coach"]
+		and at(Bool.True, open, 250.0) == ["click a week", "Ctrl+Tab coach"]
 		and at(Bool.True, open, 120.0) == ["Ctrl+Tab coach"]
 		and List.all([120.0, 250.0, 450.0, 1000.0], |r| fits(r, at(Bool.True, open, r)))
 		and at(Bool.True, { ..open, focus: Coach }, 1000.0) == ["Ctrl+Tab or a click for the views", "Ctrl+` hide coach"]

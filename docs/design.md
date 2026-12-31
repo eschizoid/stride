@@ -358,14 +358,24 @@ The parts every page has are drawn by one helper each, so the pages line up:
   takes the first line the same way while the list is scrolled.
 - **A chart's key** (`Marks.key_row`, `Chrome.key_texts`). Prose 13, muted, each item its mark from Marks then its name;
   every mark a chart draws has an item.
+- **When a page does not fit** (a short narrow window, as 432 x 566 and 500 x 566 beside the coach panel). These go
+  first, in this order. Notes after the first drop whole, from the end of their order, into "N more notes - make the
+  window taller"; the first note, the no-load note where there is one, never drops, it wraps. Secondary tiles drop: the
+  form board's event tile, and its tiles go to one row of three. A chart gives way once its plot cannot keep its least
+  height (140 points on form, 40 elsewhere); key and plot go together, and one line takes the chart's place: "the curve
+  is hidden - make the window taller", or "the chart is hidden - make the window taller" for bars. A card's rows go into
+  its count, whole rows only. A card that cannot show one row and its count is not drawn, and a line names what it
+  holds: "your bests, N durations - make the window taller". Never dropped: the title row with its controls, the lead,
+  the first note, a count line, a threshold's status with its next step, and on lifts in suggested mode the "left out:"
+  line, which wraps.
 - **The right edge.** Every card, the map and every right-aligned title item ends at width − 40, and cards side by side
   share a bottom edge.
 
 **Enforced by** the shared-look gate in `src/viz/GateLook.roc`, run by `just viz-test`: over every fixture athlete of
 the views it holds, at every gate size and in both faces, no text stands past the content's edges, none ends in three
 dots, no line opens with a unit its number left behind, every count of hidden rows stands inside a card, the title row's
-controls end on the right edge and its lead starts on the left, and cards side by side share a bottom edge unless a card
-under the shorter one goes on beside the other. Its own expects prove each check by a scene that breaks it.
+controls end on the right edge and its lead starts on the left, and cards side by side share a bottom edge where both
+end their columns or both go on. Its own expects prove each check by a scene that breaks it.
 
 ## Reference designs
 
