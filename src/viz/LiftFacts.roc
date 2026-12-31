@@ -5,6 +5,7 @@ import rr.Color
 import Chart
 import Chrome
 import Db
+import DemoCatalog
 import DemoStage
 import Labels
 import LiftList
@@ -455,12 +456,18 @@ LiftFacts :: [].{
 	# left, in the muted ink while lit and the faint ink while not, and a
 	# bar from the column's edge as long as its share beside the muscle
 	# that works most, at most bar_most (DemoStage.ranked, lit by
-	# DemoStage.lit).
+	# DemoStage.lit). A lift's closest movement lists its muscles by name in
+	# the order of their names, with no bar, since that movement's shares
+	# are not the lift's.
 	muscles_block : Scene.Measure, StateLifts.Shown, StateLifts.Ask, Labels.Rect, F32, U64 -> Block
 	muscles_block = |measure, s, ask, room, y, k| {
-		ms = List.take_first(DemoStage.ranked(s.muscles), k)
+		# a closest movement names its muscles and never how much each works:
+		# by name, with no bar
+		closest = DemoCatalog.closest_of(s.lift, s.exercise).is_ok()
+		ranked = DemoStage.ranked(s.muscles)
+		ms = List.take_first(if (closest) List.sort_with(ranked, |a, b| by_name(a.name, b.name)) else ranked, k)
 		top = y + DemoStage.gap_between
-		head = small(measure, [muscles_text], room, top, caption_pitch)
+		head = small(measure, [if (closest) closest_muscles_text else muscles_text], room, top, caption_pitch)
 		most = List.fold(ms, 0.0, |a, m| F32.max(a, m.share))
 		cols = columns_in(room.w, List.len(ms))
 		rows = muscle_rows_of(List.len(ms), cols)
@@ -471,7 +478,7 @@ LiftFacts :: [].{
 				ry = top + head.h + U64.to_f32(i % rows) * muscle_pitch
 				cx = room.x + U64.to_f32(col) * muscle_col
 				share = if (most > 0.0) m.share / most else 0.0
-				{ name: m.name, index: m.index, row: { x: cx - 4.0, y: ry - 1.0, w: (if (cols > 1) muscle_col else room.w + 4.0), h: muscle_pitch }, bar: { x: cx + column, y: ry + 3.0, w: F32.max(2.0, bar_most * share), h: bar_h }, on: DemoStage.lit(ask, m.index) }
+				{ name: m.name, index: m.index, row: { x: cx - 4.0, y: ry - 1.0, w: (if (cols > 1) muscle_col else room.w + 4.0), h: muscle_pitch }, bar: { x: cx + column, y: ry + 3.0, w: if (closest) 0.0 else F32.max(2.0, bar_most * share), h: bar_h }, on: DemoStage.lit(ask, m.index) }
 			},
 		)
 		{ lines: head.lines, h: DemoStage.gap_between + head.h + U64.to_f32(rows) * muscle_pitch, strip: Err(NoStrip), bars, facts: 0 }
@@ -495,6 +502,21 @@ LiftFacts :: [].{
 
 	muscles_text : Str
 	muscles_text = "muscles it works, most first"
+
+	closest_muscles_text : Str
+	closest_muscles_text = "muscles the closest movement works"
+
+	# two names in the order of their bytes, so a closest movement's muscles
+	# stand in an order that says nothing of how much each works
+	by_name : Str, Str -> [Before, Same, After]
+	by_name = |a, b| {
+		xs = Str.to_utf8(a)
+		ys = Str.to_utf8(b)
+		match List.find_first(List.map2(xs, ys, |x, y| { x, y }), |p| p.x != p.y) {
+			Ok(p) => if (p.x < p.y) Before else After
+			Err(_) => if (List.len(xs) < List.len(ys)) Before else if (List.len(xs) > List.len(ys)) After else Same
+		}
+	}
 
 	# The last lines of a card that cannot hold all of it: how many blocks it
 	# left out and what shows them, wrapped to the room, never cut.
@@ -543,7 +565,7 @@ LiftFacts :: [].{
 	lift_card = |model, measure, l, room, ph, k| {
 		shown = shown_for(model)
 		drawn = match shown {
-			Ok(s) if !(Theme.narrow(model.win.w)) => s.name
+			Ok(s) if !(Theme.narrow(model.win.w)) and DemoCatalog.closest_of(s.lift, s.exercise).is_err() => s.name
 			_ => ""
 		}
 		t = title_block(measure, l.exercise, drawn, room, room.y, name_size(model.win.w))
@@ -755,7 +777,7 @@ LiftFacts :: [].{
 		drop = LiftPage.title_drop(measure, model)
 		least =
 			match shown_for(model) {
-				Ok(s) => LiftPage.picture_least + DemoStage.band_h(measure, LiftPage.right_w(model.win) - 2.0 * Theme.card_pad, s) + Theme.card_pad
+				Ok(s) => LiftPage.picture_least + DemoStage.band_h(measure, LiftPage.right_w(model.win) - 2.0 * Theme.card_pad, s) + Theme.card_pad + LiftPage.head_h(LiftPage.closest_head(measure, s, LiftPage.right_w(model.win) - 2.0 * Theme.card_pad))
 				Err(_) => LiftPage.stage_least
 			}
 		LiftPage.layout_with(model.win, drop, |w| need(model, measure, w), least)
@@ -800,7 +822,7 @@ LiftFacts :: [].{
 			]
 			Err(_) => []
 		}
-		bars = if (List.is_empty(c.bars)) [] else [Columns({ cols: List.map(c.bars, |b| { box: b.bar, role: if (b.on) Muscle else Rug, stress: Plain, dir: Right }) })]
+		bars = if (List.is_empty(c.bars)) [] else [Columns({ cols: List.map(List.keep_if(c.bars, |b| b.bar.w > 0.0), |b| { box: b.bar, role: if (b.on) Muscle else Rug, stress: Plain, dir: Right }) })]
 		List.concat(strip, bars)
 	}
 

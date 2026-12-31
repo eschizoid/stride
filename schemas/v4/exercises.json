@@ -299,7 +299,11 @@
         "required": [
           "name",
           "last_logged",
-          "sessions"
+          "sessions",
+          "closest_known",
+          "closest_id",
+          "closest_name",
+          "closest_differs"
         ],
         "properties": {
           "name": {
@@ -310,6 +314,22 @@
           },
           "sessions": {
             "type": "integer"
+          },
+          "closest_known": {
+            "type": "boolean",
+            "description": "The library holds a closest movement a coach checked by hand for this name. It is NOT the same lift: say so whenever you name it. False when the hand list holds none; then the other closest fields are empty."
+          },
+          "closest_id": {
+            "type": "string",
+            "description": "The closest exercise's catalogue id; empty when closest_known is false."
+          },
+          "closest_name": {
+            "type": "string",
+            "description": "The closest exercise's own name in the catalogue; empty when closest_known is false."
+          },
+          "closest_differs": {
+            "type": "string",
+            "description": "What the athlete's lift does that the closest exercise does not, in words that follow \"not the same: \"; empty when closest_known is false."
           }
         }
       }

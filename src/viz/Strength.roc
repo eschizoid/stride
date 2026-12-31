@@ -4,6 +4,7 @@ import rr.Draw
 import Chart
 import Chrome
 import Db
+import DemoCatalog
 import Labels
 import LiftFacts
 import LiftList
@@ -458,6 +459,11 @@ Strength :: [].{
 	demo_hint_text : Str
 	demo_hint_text = "drag turn   SPACE pause   , slower   1 2 3 watch for   W wrong/right   B body   up/down a lift   R reload   S screenshot   ESC quit"
 
+	# the hint while a lift's closest movement shows, which has no mistake
+	# to watch for
+	closest_hint_text : Str
+	closest_hint_text = "drag turn   SPACE pause   , slower   B body   up/down a lift   R reload   S screenshot   ESC quit"
+
 	# the hint while the find field is open, which takes every key it names
 	find_hint_text : Str
 	find_hint_text = "type to find   up/down choose   ENTER keep   ESC back"
@@ -482,7 +488,8 @@ Strength :: [].{
 		} else if LiftPage.suggested(model) {
 			if (LiftPage.shows_body(model)) picks_hint_text else if (lone(model)) no_picks_hint_text else picks_list_hint_text
 		} else if LiftPage.shows_body(model) {
-			demo_hint_text
+			sub = LiftPage.subject(model)
+			if (DemoCatalog.closest_of(sub.lift, sub.exercise).is_ok()) closest_hint_text else demo_hint_text
 		} else {
 			hint_text
 		}

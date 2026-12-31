@@ -918,8 +918,12 @@ when stride's table of names maps it there, when its name is the exercise's own 
 it says no weight and one exercise alone is that name with a barbell, a dumbbell or a kettlebell added, and `logged_as`
 names the spellings that differ. A logged name that fits several exercises ("Dumbbell Row", "Squat") is never counted as
 one of them: each exercise whose name holds all its words names it in `maybe_logged_as`, and the screen says so under
-the table. A logged name no exercise's name holds is named once in `not_in_library`, whatever the ask. The screen lists
-the first 40 matches; the JSON lists every one.
+the table. A logged name no exercise's name holds is named once in `not_in_library`, whatever the ask, with the closest
+movement of the library where a hand-checked list holds one for that name: `closest_known` true, the exercise in
+`closest_id` and `closest_name`, and what the athlete's lift does that it does not in `closest_differs`. It is never the
+same lift and is never counted as logged; no rule and no likeness of words adds a name to that list, and a name it does
+not hold has `closest_known` false and the three fields empty. The screen lists the first 40 matches; the JSON lists
+every one.
 
 The coach's `suggest` turns what the athlete says into these words and picks a few with a reason each
 (`skills/stride/references/suggest.md`); the athlete asks it in plain words, or names the skill:

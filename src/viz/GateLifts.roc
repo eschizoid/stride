@@ -197,6 +197,7 @@ GateLifts :: [].{
 									{ name: "${a.name} lifts as a beginner with the bridge open at ${GateKit.size_name(sz)}", model: at(beginner_of(Metric), |s| { ..s, open: "Glute Bridge" }) },
 									{ name: "${a.name} lifts with its movement at ${GateKit.size_name(sz)}", model: moving(at(strength_of(Metric), |s| s), None) },
 									{ name: "${a.name} lifts with a mistake shown at ${GateKit.size_name(sz)}", model: moving(at(strength_of(Metric), |s| s), Wrong("heels")) },
+									{ name: "${a.name} lifts shown by the closest at ${GateKit.size_name(sz)}", model: closest_moving(at(strength_of(Metric), |s| s)) },
 								]
 							} else {
 								[{ name: "${a.name} lifts with no lifting at ${GateKit.size_name(sz)}", model: base }]
@@ -237,6 +238,26 @@ GateLifts :: [].{
 			}
 			Err(_) => m
 		}
+
+	# A model whose open lift is one the library holds no exact movement
+	# for, the longest such name, opening its closest movement as the stage
+	# opens one (DemoCatalog.closest_for): no mistakes, every muscle at one
+	# share.
+	closest_lift : Str
+	closest_lift = "Forearm Side Plank Rotation"
+
+	closest_moving : Ui.Model -> Ui.Model
+	closest_moving = |m| {
+		sv = m.lifts.strength
+		match List.first(sv.lifts) {
+			Ok(first) => {
+				l = { ..first, exercise: closest_lift }
+				shown = { lift: closest_lift, exercise: "", clip: "elbow-side-plank-female.bin", name: "Elbow Side Plank", mistakes: [], muscles: [{ name: "Obliques", share: 1.0 }, { name: "Core", share: 1.0 }, { name: "Glutes", share: 1.0 }] }
+				{ ..m, lifts: { ..m.lifts, strength: { ..sv, lifts: List.prepend(sv.lifts, l) }, open: closest_lift, demo: { ..StateLifts.no_demo, catalog: Read([]), shown: Opening(shown) } } }
+			}
+			Err(_) => m
+		}
+	}
 
 	# ── the coach's picks' fixtures ────────────────────────────────────────
 	# An ask the coach answered with four picks in its order, two of them
@@ -1069,3 +1090,35 @@ expect {
 	dbg List.map(bad, |f| f.name)
 	List.is_empty(bad)
 }
+
+# A lift shown by its closest movement, at every size the gate checks, the
+# coach panel's shares included: the stage writes its three lines whole,
+# each line inside the room and every one above the body's room; no text
+# of the page enters the body's room; the stage names no mistake to watch
+# for; and the numbers card's title is the lift's own name, with no line
+# naming the movement or its muscles as the lift's.
+expect List.all(
+	List.keep_if(GateLifts.lifts_models, |f| Str.contains(f.name, " shown by the closest at ")),
+	|f| {
+		m = f.model
+		st = LiftStage.stage(m, GateKit.measure)
+		meets = |a, b| a.x < b.x + b.w - 0.01 and b.x < a.x + a.w - 0.01 and a.y < b.y + b.h - 0.01 and b.y < a.y + a.h - 0.01
+		lines = match DemoCatalog.closest_of(GateLifts.closest_lift, "") {
+			Ok(c) => DemoCatalog.closest_lines(GateLifts.closest_lift, c)
+			Err(_) => []
+		}
+		said = (LiftFacts.card(m, GateKit.measure, LiftFacts.page(m))).lines
+		head_bottom = st.room.y + ((List.last(st.head)).map_ok(|h| h.y + LiftStage.said_pitch) ?? 0.0)
+		match st.lay {
+			Ok(l) =>
+				List.len(lines) == 3 and Str.join_with(List.map(st.head, |h| h.text), " ") == Str.join_with(lines, " ")
+					and List.all(st.head, |h| GateKit.measure(h.text, LiftStage.said_size, Prose) <= st.room.w + 0.01)
+					and head_bottom <= l.picture.y + 0.01 and l.fit.h >= 40
+					and List.all(Strength.scene(m, GateKit.measure), |p| !(meets(p.box, l.picture)))
+					and List.all(l.lines, |ln| ln.text != DemoStage.watch_text)
+					and (List.first(said)).map_ok(|ln| Str.starts_with(GateLifts.closest_lift, ln.text)) == Ok(Bool.True)
+					and List.all(said, |ln| !(Str.starts_with(ln.text, "shown:"))) and List.all(said, |ln| ln.text != LiftFacts.muscles_text)
+			Err(_) => Bool.False
+		}
+	},
+)

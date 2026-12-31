@@ -4,6 +4,7 @@ import core.Units
 import Chrome
 import Db
 import DbKit
+import DemoCatalog
 import Labels
 import Scene
 import Segmented
@@ -245,6 +246,57 @@ LiftPage :: [].{
 		}
 	}
 
+	# ── a lift shown by its closest movement ───────────────────────────────
+	# The lines over a lift's closest movement at the stage's top: that the
+	# lift has no exact movement, the movement shown by its own name, and
+	# what differs (DemoCatalog.closest_lines). Each statement is wrapped to
+	# the room `w` wide and never cut, its rows head_pitch apart and the
+	# statements head_between further apart, so a wrapped name never reads
+	# as a statement of its own; each row with its top below the room's.
+	# None for a movement that is the lift's own.
+	HeadLine : { text : Str, y : F32 }
+
+	closest_head : Scene.Measure, StateLifts.Shown, F32 -> List(HeadLine)
+	closest_head = |measure, s, w|
+		match DemoCatalog.closest_of(s.lift, s.exercise) {
+			Ok(c) => {
+				groups = List.map(DemoCatalog.closest_lines(shown(s.lift), c), |t| Wrap.to_room(measure, t, head_size, Prose, w))
+				laid = List.fold(
+					groups,
+					{ y: 0.0, out: [] },
+					|st, rows| {
+						out: List.concat(st.out, List.map_with_index(rows, |t, i| { text: t, y: st.y + U64.to_f32(i) * head_pitch })),
+						y: st.y + U64.to_f32(List.len(rows)) * head_pitch + head_between,
+					},
+				)
+				laid.out
+			}
+			Err(_) => []
+		}
+
+	# the lines' size and pitch, the stage's own words', and the gap between
+	# two statements
+	head_size : F32
+	head_size = 13
+
+	head_pitch : F32
+	head_pitch = 17
+
+	head_between : F32
+	head_between = 6
+
+	# How far the lines move the body's room down from the stage card's
+	# top: the card's padding, the lines, and a gap under them; nothing
+	# without lines. The page keeps it over the stage's least below Full.
+	head_h : List(HeadLine) -> F32
+	head_h = |head|
+		match List.last(head) {
+			Ok(l) => Theme.card_pad + l.y + head_pitch + head_gap
+			Err(_) => 0.0
+		}
+
+	head_gap : F32
+	head_gap = 8
 	# ── what the page has open ─────────────────────────────────────────────
 	# What the stage and the numbers are for: on the athlete's own lifts the
 	# open lift by its name as logged, on the coach's picks the open exercise
