@@ -511,3 +511,10 @@ expect {
 		},
 	)
 }
+
+# At the default split and on every larger window, the chart keeps a plot
+# of at least 100 points under its key.
+expect {
+	keep = List.keep_if(List.join([GateCurve.curve_models, GateCurve.story_models]), |f| Curve.has_records(f.model) and Chrome.keeps_charts(f.model.win))
+	!(List.is_empty(keep)) and GateKit.all_named(keep, |f| (Curve.story(f.model, GateKit.measure)).plot.h >= 100.0 - 0.5)
+}

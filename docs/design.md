@@ -367,15 +367,16 @@ The parts every page has are drawn by one helper each, so the pages line up:
   first, in this order. Notes after the first drop whole, from the end of their order, into "N more notes - make the
   window taller"; the first note, the no-load note where there is one, never drops, it wraps. The form board's tiles
   stand in one compact row of four, the event card reading the days to the event over "to" and its name ("59 days", "to
-  Spring ride"), the name wrapping at a word, never cut; the event's date and projection stay on the Full card. A chart
-  gives way once its plot cannot keep its least height (140 points on form, 40 elsewhere); key and plot go together, and
-  one line takes the chart's place: "the curve is hidden - make the window taller", or "the chart is hidden - make the
-  window taller" for bars. A card's rows go into its count, whole rows only. A card that cannot show one row and its
-  count is not drawn, and a line names what it holds: "your bests, N durations - make the window taller". Never dropped:
-  the title row with its controls, the lead, the first note, a count line, a threshold's status with its next step, and
-  on lifts in suggested mode the "left out:" line, which wraps. At the default window with the coach open at the default
-  split (views 500 x 566) and on anything larger, no chart hides and no card gives way whole: the plot keeps 100 points
-  there, 140 staying the goal at Full, and hiding starts only below that size.
+  Spring ride"), the name wrapping at a word to three lines at most, never cut, and past them reading "to your event";
+  the event's date and projection stay on the Full card. A chart gives way once its plot cannot keep its least height
+  (140 points on form, 40 elsewhere); key and plot go together, and one line takes the chart's place: "the curve is
+  hidden - make the window taller", or "the chart is hidden - make the window taller" for bars. A card's rows go into
+  its count, whole rows only. A card that cannot show one row and its count is not drawn, and a line names what it
+  holds: "your bests, N durations - make the window taller". Never dropped: the title row with its controls, the lead,
+  the first note, a count line, a threshold's status with its next step, and on lifts in suggested mode the "left out:"
+  line, which wraps. At the default window with the coach open at the default split (views 500 x 566) and on anything
+  larger, no chart hides and no card gives way whole: the plot keeps 100 points there, 140 staying the goal at Full, and
+  hiding starts only below that size.
 - **The right edge.** Every card, the map and every right-aligned title item ends at width − 40, and cards side by side
   share a bottom edge.
 
