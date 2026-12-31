@@ -835,3 +835,18 @@ expect {
 		and !(Say.names_command(Plan.strip_said(coached))) and Say.names_command(Plan.strip_said(alone))
 		and card(linked) and card(coached) and card(alone)
 }
+
+# The coach's words are never cut: no text the plan places ends in three
+# dots, in both faces at every size. The list keeps a row whole under
+# today's card, and where the list opens by itself today's prescription
+# reads whole on screen, in the card or on today's row under it.
+expect List.all(
+	GateDays.plan_models,
+	|e| {
+		m = e.model
+		uncut = |face| List.all(Plan.scene(m, face), |p| !(Str.ends_with(Str.trim(p.item.text), "...")) and !(Str.ends_with(Str.trim(p.item.text), "…")))
+		card = Plan.today_card(m)
+		read = m.plan.week_off >= 0.0 or !(List.is_empty(card.dlines)) or List.any(Plan.whole_rows(m), |r| r.p.today and r.p.detail == card.today.detail)
+		uncut(GateKit.measure) and uncut(GateKit.builtin_measure) and !(List.is_empty(Plan.whole_rows(m))) and read
+	},
+)

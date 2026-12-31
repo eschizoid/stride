@@ -203,15 +203,32 @@ Plan :: [].{
 	}
 
 	# today's card: the prescription in full until the day has an outcome, then
-	# the outcome. It is bounded even though coach-written details are not:
-	# past these caps the last line ends in an ellipsis, so a long
-	# prescription cannot crowd the ladder off the screen; a narrow window,
-	# which wraps it to more lines, caps it at fewer. With no session
+	# the outcome. The coach's words wrap whole and the card grows by their
+	# lines: a cut instruction can read as another one. With no session
 	# today the card says so, and with no activity on record at all it names
 	# the first run instead. An unlinked activity is never today's card: it
-	# lists in the ladder, as `week` lists it.
+	# lists in the ladder, as `week` lists it. Where the whole card would
+	# leave the list no whole row (card_yields), the card keeps its head and
+	# its other words and gives today's prescription to today's row, which
+	# the list opens on directly under the card, lit, so it reads once.
 	today_card : Ui.Model -> { today : Db.PlanRow, head : Str, dlines : List(Str), rlines : List(Str), alines : List(Str), h : F32 }
-	today_card = |model| {
+	today_card = |model| card_words(model, card_yields(model))
+
+	# Whether the whole card leaves the list no whole row: the room under it
+	# is short of the row the list opens on, while today's row is in the list
+	# to read the prescription from.
+	card_yields : Ui.Model -> Bool
+	card_yields = |model| {
+		card = card_words(model, Bool.False)
+		at = whole_anchor(model)
+		above = if (at > 0) Scroll.more_room else 0.0
+		room = model.win.h - list_foot - strip_more(model) - (100.0 + head_drop(model) + card.h + Theme.card_gap + Theme.card_pad) - above
+		first = (List.get(row_heights(model), at)) ?? 0.0
+		card.today.today and card.today.detail != "" and room < first
+	}
+
+	card_words : Ui.Model, Bool -> { today : Db.PlanRow, head : Str, dlines : List(Str), rlines : List(Str), alines : List(Str), h : F32 }
+	card_words = |model, yields| {
 		plan = model.plan.rows
 		win_w = model.win.w
 		none = if (Chrome.first_run(model)) Chrome.first_run_text(Chrome.answers(model)) else no_plan_said(Chrome.answers(model))
@@ -223,8 +240,9 @@ Plan :: [].{
 		note = if (outcome == "") today.rationale else today.detail
 		# the card's words stop short of its weather block when it shows one
 		cols = if (card_cell(model) == Blank or !(wx_shown(model))) Wrap.cols_for(win_w - 160.0, 7.8) else Wrap.cols_for(wx_x(model) - 16.0 - 76.0, 7.8)
-		dlines = Wrap.fit(body, cols, if (narrow(win_w)) 3 else 6)
-		rlines = Wrap.fit(note, cols + 8, if (narrow(win_w)) 1 else 3)
+		# the prescription is the body until the day has an outcome, then the note
+		dlines = if (yields and outcome == "") [] else Wrap.wrap(body, cols)
+		rlines = if (yields and outcome != "") [] else Wrap.wrap(note, cols + 8)
 		# a forecast's absence says why on the head line where it fits beside
 		# the head at a generous advance per character, else on lines of its
 		# own under the card's words, whole
@@ -244,23 +262,23 @@ Plan :: [].{
 	row_lines = |p, cols| Wrap.wrap(p.detail, cols)
 
 	# A row's height: the drop its prescription starts at, its prescription
-	# and outcome lines and a gap, at least one pitch (row_pitch), and room
-	# for a second line where its weather block has one (`wx2`), so every row
-	# of one line stands one pitch from the next, written or done.
-	row_height : Db.PlanRow, U64, F32, Bool -> F32
-	row_height = |p, cols, drop, wx2| (drop + U64.to_f32(List.len(row_lines(p, cols))) * 18.0 + U64.to_f32(List.len(result_lines(p, cols))) * 16.0 + 12.0).max(if (wx2) wx_row_h else row_pitch)
+	# and outcome lines and a gap, at least one pitch (row_pitch) and the drop
+	# its weather block's lines take past the first (`wx_drop`, block_drop),
+	# so every row of one line stands one pitch from the next, written or done.
+	row_height : Db.PlanRow, U64, F32, F32 -> F32
+	row_height = |p, cols, drop, wx_drop| (drop + U64.to_f32(List.len(row_lines(p, cols))) * 18.0 + U64.to_f32(List.len(result_lines(p, cols))) * 16.0 + 12.0).max(row_pitch + wx_drop)
 
 	# one row's pitch, a line and its gap
 	row_pitch : F32
 	row_pitch = 30.0
 
-	# For each of the plan's rows, whether it carries a weather block of two
-	# lines: the first row of each day from today on, while the tab shows
-	# weather, whose block (wx_rows) holds two.
-	wx_twos : Ui.Model -> List(Bool)
-	wx_twos = |model|
+	# For each of the plan's rows, the drop its weather block's lines take
+	# past the first: the first row of each day from today on carries a block
+	# (wx_rows) while the tab shows weather, every other row none.
+	wx_drops : Ui.Model -> List(F32)
+	wx_drops = |model|
 		if Chrome.first_run(model) or !(wx_shown(model)) {
-			List.map(model.plan.rows, |_| Bool.False)
+			List.map(model.plan.rows, |_| 0.0)
 		} else {
 			(
 				List.fold(
@@ -268,9 +286,9 @@ Plan :: [].{
 					{ seen: [], out: [] },
 					|acc, p|
 						if p.past or List.contains(acc.seen, p.day) {
-							{ ..acc, out: List.append(acc.out, Bool.False) }
+							{ ..acc, out: List.append(acc.out, 0.0) }
 						} else {
-							{ seen: List.append(acc.seen, p.day), out: List.append(acc.out, List.len(block_lines(row_cell(model.plan.wx, model.units, p.day))) >= 2) }
+							{ seen: List.append(acc.seen, p.day), out: List.append(acc.out, block_drop(block_lines(row_cell(model.plan.wx, model.units, p.day)))) }
 						},
 				)
 			).out
@@ -454,7 +472,7 @@ Plan :: [].{
 
 	# every row's height, at the window's width
 	row_heights : Ui.Model -> List(F32)
-	row_heights = |model| List.map2(model.plan.rows, wx_twos(model), |p, two| row_height(p, row_cols(model, p.past), text_drop(model.win.w), two))
+	row_heights = |model| List.map2(model.plan.rows, wx_drops(model), |p, d| row_height(p, row_cols(model, p.past), text_drop(model.win.w), d))
 
 	# The list opens on the day the plan is read for: its first day gone by
 	# whose session is still open (a rest day that passed without load is
@@ -465,7 +483,11 @@ Plan :: [].{
 	at_today = -1.0
 
 	anchor_row : Ui.Model -> U64
-	anchor_row = |model| {
+	anchor_row = |model| if (card_yields(model)) ((List.find_last_index(model.plan.rows, |p| p.today and kind_of(p) != Unlinked)) ?? 0) else whole_anchor(model)
+
+	# the row the list opens on beside a whole card
+	whole_anchor : Ui.Model -> U64
+	whole_anchor = |model| {
 		rows = model.plan.rows
 		open_past = List.find_first_index(rows, |p| p.past and kind_of(p) == Open)
 		today = List.find_first_index(rows, |p| p.today)
@@ -587,14 +609,14 @@ Plan :: [].{
 		lad = ladder(model)
 		pos = Scroll.px_clamp(resolved_off(model), Scroll.px_last(lad.heights, lad.room))
 		w = Scroll.window(lad.heights, pos, lad.room)
-		twos = List.take_first(List.drop_first(wx_twos(model), w.first), w.n)
+		drops = List.take_first(List.drop_first(wx_drops(model), w.first), w.n)
 		walk = List.fold(
-			List.map2(List.take_first(List.drop_first(model.plan.rows, w.first), w.n), twos, |p, two| { p, two }),
+			List.map2(List.take_first(List.drop_first(model.plan.rows, w.first), w.n), drops, |p, d| { p, d }),
 			{ out: [], y: w.shift },
 			|acc, e| {
 				p = e.p
 				cols = cols_of(lad.cols, lad.wide, p)
-				h = row_height(p, cols, text_drop(model.win.w), e.two)
+				h = row_height(p, cols, text_drop(model.win.w), e.d)
 				{ out: List.append(acc.out, { p, top: lad.top + acc.y, h, cols, whole: Scroll.is_whole(acc.y, h, lad.room) }), y: acc.y + h }
 			},
 		)
@@ -897,10 +919,11 @@ Plan :: [].{
 	wx_line3 : F32
 	wx_line3 = 32.0
 
-	# a row whose weather block holds two lines is at least this tall: one
-	# pitch and the second line's
-	wx_row_h : F32
-	wx_row_h = row_pitch + wx_line2
+	# The drop a block's lines take past its first: a block of two or more
+	# lines takes at least the second line's, and its last line's where that
+	# is lower, so words wrapped to a third line keep their row.
+	block_drop : List(Line) -> F32
+	block_drop = |lines| if (List.len(lines) < 2) 0.0 else List.fold(lines, wx_line2, |a, l| a.max(l.dy))
 
 	# Today's card's head line, its first line's top; the card's weather
 	# block top-aligns to it as a row's block does to the row's first line.
@@ -916,7 +939,7 @@ Plan :: [].{
 	sky_box : F32, F32 -> Labels.Rect
 	sky_box = |x, y| { x, y: y - 3.0, w: sky_size, h: sky_size }
 
-	# the absence words wrap to the block's width, two lines at most
+	# the absence words wrap whole to the block's width
 	words_cols : U64
 	words_cols = Wrap.cols_for(wx_w, 6.8)
 
@@ -932,7 +955,7 @@ Plan :: [].{
 	block_lines = |c|
 		match c {
 			Blank => []
-			Absent(words) => List.map_with_index(Wrap.fit(words, words_cols, 2), |ln, i| { text: ln, dx: 0.0, dy: U64.to_f32(i) * 15.0, size: 11.0, color: Theme.ink_faint })
+			Absent(words) => List.map_with_index(Wrap.wrap(words, words_cols), |ln, i| { text: ln, dx: 0.0, dy: U64.to_f32(i) * 15.0, size: 11.0, color: Theme.ink_faint })
 			Shown(s) => {
 				second = Str.join_with(List.keep_if([s.rain, s.wind], |t| t != ""), " · ")
 				List.join([
@@ -1337,7 +1360,7 @@ Plan :: [].{
 	expect strip_text({ ..Db.no_week_load, last: 55 }, Bool.True) == "0 load this week so far (last week 55)"
 	# a written row and a done row of one line each stand one pitch apart; a
 	# row grows by its second line only, its weather block's included
-	expect row_height({ ..blank_row, past: Bool.False, detail: "2 x 15 at threshold" }, 60, 0.0, Bool.False) == row_pitch and row_height({ ..blank_row, status: "done", act_name: "Ride", act_secs: 3600, act_load: 62 }, 60, 0.0, Bool.False) == row_pitch and row_height({ ..blank_row, past: Bool.False, detail: "easy" }, 60, 0.0, Bool.True) == row_pitch + wx_line2
+	expect row_height({ ..blank_row, past: Bool.False, detail: "2 x 15 at threshold" }, 60, 0.0, 0.0) == row_pitch and row_height({ ..blank_row, status: "done", act_name: "Ride", act_secs: 3600, act_load: 62 }, 60, 0.0, 0.0) == row_pitch and row_height({ ..blank_row, past: Bool.False, detail: "easy" }, 60, 0.0, wx_line2) == row_pitch + wx_line2
 	# no plan for today asks the coach where an agent is at hand, and names
 	# the step in a terminal where none is
 	expect no_plan_said(Bool.True) == "no plan for today - ask the coach" and no_plan_said(Bool.False) == "no plan for today - in a terminal: stride plan add <date> <type> \"<what you'll do>\" \"<why>\""
