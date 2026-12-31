@@ -1685,7 +1685,7 @@ Health :: [].{
 		scored = cov.sessions - cov.unscored.sessions
 		again = rescored(c)
 		new = c.unanalyzed
-		new_step = if (c.awaiting_known) "`stride analyze` scores ${plural(new, "it", "them")}" else if (c.zones_unset) "the zones under ZONES need setting first" else "the config under DATA needs fixing first"
+		new_step = if (c.awaiting_known) "`stride analyze` scores ${plural(new, "it", "them")}" else if (c.zones_unset) "your heart-rate zones need setting first, under ZONES" else "the config under DATA needs fixing first"
 		new_said = if (new > 0) "; ${new.to_str()} not scored yet - ${new_step}" else ""
 		again_said = if (again > 0) "; ${again.to_str()} ${plural(again, "waits", "wait")} to be scored again" else ""
 		summary =
@@ -2420,7 +2420,7 @@ expect {
 		and List.map(item(broken), |i| Say.step(Bool.False, i.next)) == ["in a terminal: stride config set hr_z1_max <value> fixes it"]
 		and List.map(item(broken), |i| Say.step(Bool.True, i.next)) == ["ask the coach to fix it"]
 		and item(unset) == [] and (Health.data_area(unset)).state == "sound"
-		and (Health.scoring_area(unset)).summary == "73 of 90 sessions scored; 17 not scored yet - the zones under ZONES need setting first"
+		and (Health.scoring_area(unset)).summary == "73 of 90 sessions scored; 17 not scored yet - your heart-rate zones need setting first, under ZONES"
 		and item({ ..broken, config_error: "the zone config could not be read" }) == [{ label: "config", evidence: "the zone config could not be read", next: "" }]
 		and (Health.scoring_area({ ..broken, unanalyzed: 1, coverage: { ..tally, unscored: { sessions: 1, moving_time: 3600 } } })).summary == "89 of 90 sessions scored; 1 not scored yet - the config under DATA needs fixing first"
 }
