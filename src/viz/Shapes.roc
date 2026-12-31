@@ -1236,7 +1236,6 @@ expect {
 	words = |f| Str.join_with(List.map(Settings.scene(f.model, GateKit.measure), |p| p.item.text), " ")
 	edited = List.keep_if(Shapes.settings_fixtures, |f| Str.starts_with(f.name, "edited settings"))
 	bare = List.keep_if(Shapes.settings_fixtures, |f| Str.starts_with(f.name, "nothing stored settings"))
-	dbg { at: 1235, words: List.map(List.take_first(List.keep_if(edited, |f| Theme.full(f.model.win.w)), 1), |f| words(f)), head: List.map(List.take_first(edited, 1), |f| Settings.headline(f.model)), focus: List.map(List.take_first(edited, 1), |f| Settings.focus_text(f.model)) }
 	!(List.is_empty(edited))
 		and List.all(List.keep_if(edited, |f| Theme.full(f.model.win.w)), |f| Str.contains(words(f), "age takes whole years") and Str.contains(words(f), "nothing saved; stride still has 41"))
 		and List.all(edited, |f| Str.contains(Settings.headline(f.model), "One entry was refused: age, below."))
@@ -1340,6 +1339,5 @@ expect {
 		else if (f.model.view == 1) Curve.has_records(f.model) and (Curve.story(f.model, GateKit.measure)).hidden != Drawn
 		else if (f.model.view == 2) Trace.plot_gone(f.model, GateKit.measure)
 		else Bool.False
-	dbg { at: "keeps", hides: List.map(List.take_first(List.keep_if(big, hides), 12), |f| f.name), board: List.map(List.take_first(List.keep_if(big, |f| f.model.view == 0 and f.model.win.w == 500.0 and Board.plotted(f.model)), 3), |f| { name: f.name, ph: (Board.geom(f.model)).ph, tiles_top: Board.tiles_top(f.model), tile_h: Board.tile_h(f.model), legend_h: Board.legend_h(f.model), rows: Board.key_rows(f.model), compact: Board.compact(f.model) }) }
 	!(List.is_empty(big)) and List.any(big, |f| f.model.win.w == 500.0) and !(List.any(big, hides))
 }

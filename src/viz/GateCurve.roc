@@ -186,16 +186,8 @@ GateCurve :: [].{
 # size, in the brand faces and in the built-in face, each model in the
 # face it is measured in; no text over a chip, a card it does not belong
 # to, a labelled dot or a key's sample
-expect {
-	fails = GateKit.failures(|m| GateKit.judge(Curve.owned(m, GateKit.measure), Curve.marks(m, GateKit.measure)), List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models]))
-	dbg { at: 1257, fails: List.take_first(fails, 12) }
-	fails == []
-}
-expect {
-	fails = GateKit.failures(|m| GateKit.judge(Curve.owned(m, GateKit.builtin_measure), Curve.marks(m, GateKit.builtin_measure)), List.map(List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models]), |f| { ..f, model: GateKit.builtin_model(f.model) }))
-	dbg { at: 1258, fails: List.take_first(fails, 12) }
-	fails == []
-}
+expect GateKit.failures(|m| GateKit.judge(Curve.owned(m, GateKit.measure), Curve.marks(m, GateKit.measure)), List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models])) == []
+expect GateKit.failures(|m| GateKit.judge(Curve.owned(m, GateKit.builtin_measure), Curve.marks(m, GateKit.builtin_measure)), List.map(List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models]), |f| { ..f, model: GateKit.builtin_model(f.model) })) == []
 
 # the gate above judges the strings it claims to: a run's two ways to a
 # threshold, both test-due lines (bests not flat out, too few to fit), a
@@ -240,7 +232,7 @@ expect {
 expect {
 	models = List.keep_if(List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models]), |f| Curve.has_records(f.model))
 	ok = |measure, fs|
-		GateKit.all_named(
+		List.all(
 			fs,
 			|f| {
 				s = Curve.story(f.model, measure)
@@ -312,7 +304,7 @@ expect {
 expect {
 	models = List.keep_if(List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models]), |f| Curve.has_records(f.model))
 	ok = |measure, fs|
-		GateKit.all_named(
+		List.all(
 			fs,
 			|f| {
 				m = f.model
@@ -344,13 +336,7 @@ expect {
 				plain = List.all(placed, |p| !(in_card(p.box)) or p.item.color != Theme.gold_c)
 				dot = List.all(List.take_first(s.note, 1), |n| List.all(n.row.dots, |d| d.color == BestsNote.tone_c(s.said.tone) or d.r < 2.0))
 				under = List.all(s.rules, |y| List.all(s.note, |n| n.y > y))
-				all_ok = whole and lead and arranged and (s.stacked == (s.side.x == s.chart.x)) and reach and plain and dot and under and List.len(s.said.bullets) <= 2
-				if all_ok {
-					Bool.True
-				} else {
-					dbg { name: f.name, whole, lead, arranged, reach, plain, dot, under, shown: s.scroll.shown, total: s.scroll.total, off: s.scroll.off, drawn: s.hidden == Drawn, side_h: s.side.h }
-					Bool.False
-				}
+				whole and lead and arranged and (s.stacked == (s.side.x == s.chart.x)) and reach and plain and dot and under and List.len(s.said.bullets) <= 2
 			},
 		)
 	ok(GateKit.measure, models) and ok(GateKit.builtin_measure, List.map(models, |f| { ..f, model: GateKit.builtin_model(f.model) }))
@@ -380,13 +366,7 @@ expect {
 			ms,
 			|m| {
 				s = Curve.story(m, measure)
-				good = !(s.stacked) and (!(shows) or status(s))
-				if good {
-					Bool.True
-				} else {
-					dbg { w: m.win.w, h: m.win.h, key: m.curve.shown.fam, stacked: s.stacked, shows, off: s.scroll.off, shown: s.scroll.shown, total: s.scroll.total, notes: List.len(s.note), side_h: s.side.h }
-					Bool.False
-				}
+				!(s.stacked) and (!(shows) or status(s))
 			},
 		)
 	!(List.is_empty(models)) and ok(GateKit.measure, Bool.True, models) and ok(GateKit.builtin_measure, Bool.False, List.map(models, GateKit.builtin_model))

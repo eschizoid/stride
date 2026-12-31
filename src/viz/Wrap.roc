@@ -268,11 +268,7 @@ Wrap :: [].{
 	unit_words = List.concat([Units.dist_unit(Metric), Units.dist_unit(Imperial)], ["kg", "lb", "m", "s", "min", "h", "W", "bpm", "rpm", "spm", "%", "t", "kJ", "kcal", "load"])
 }
 
-expect {
-	fails = Wrap.wrap("", 10)
-	dbg { at: 269, fails: List.take_first(fails, 12) }
-	fails == []
-}
+expect Wrap.wrap("", 10) == []
 # a line that fits stays whole; one that does not breaks between words at
 # the width the measure gives, a word wider than it alone on its line
 expect {

@@ -403,16 +403,8 @@ GateTrace :: [].{
 # zoomed with a ghost, and the three blank plots, at every size, in the
 # brand faces and in the built-in face, which runs wider; each model in
 # the face it is measured in, as the window lays out what it measures
-expect {
-	fails = GateKit.failures(|m| GateKit.judge(Trace.owned(m, GateKit.measure), Trace.marks(m, GateKit.measure)), GateTrace.trace_models)
-	dbg { at: 406, fails: List.take_first(fails, 12) }
-	fails == []
-}
-expect {
-	fails = GateKit.failures(|m| GateKit.judge(Trace.owned(m, GateKit.builtin_measure), Trace.marks(m, GateKit.builtin_measure)), List.map(GateTrace.trace_models, |f| { ..f, model: GateKit.builtin_model(f.model) }))
-	dbg { at: 407, fails: List.take_first(fails, 12) }
-	fails == []
-}
+expect GateKit.failures(|m| GateKit.judge(Trace.owned(m, GateKit.measure), Trace.marks(m, GateKit.measure)), GateTrace.trace_models) == []
+expect GateKit.failures(|m| GateKit.judge(Trace.owned(m, GateKit.builtin_measure), Trace.marks(m, GateKit.builtin_measure)), List.map(GateTrace.trace_models, |f| { ..f, model: GateKit.builtin_model(f.model) })) == []
 
 # The trace's unit sits on its value axis's top tick: in both faces,
 # wherever a trace draws its plot with value ticks, the top tick names the
@@ -422,7 +414,7 @@ expect {
 # trace.
 expect {
 	ok = |measure, models|
-		GateKit.all_named(
+		List.all(
 			List.keep_if(models, |f| !(List.is_empty(f.model.trace.samples)) and !(Trace.plot_gone(f.model, measure))),
 			|f| {
 				g = Trace.geom(f.model, measure)
