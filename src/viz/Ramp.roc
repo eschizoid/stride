@@ -315,6 +315,11 @@ Ramp :: [].{
 	bars : Ui.Model -> List(Bar)
 	bars = |model| bars_of(Weeks.ramp_shown(model), plot(model))
 
+	# the weeks the chart draws a bar for, read without its geometry, so the
+	# note that sizes the plot (plot) can name them
+	drawn_weeks : Ui.Model -> List(Db.RampWeek)
+	drawn_weeks = |model| List.keep_if(Weeks.ramp_shown(model), |w| !(before_history(w)))
+
 	drawn_bars : Ui.Model -> List(Bar)
 	drawn_bars = |model| List.keep_if(bars(model), |b| b.drawn)
 
@@ -398,8 +403,8 @@ Ramp :: [].{
 	# (Chrome.filled_note). A chart with no week drawn writes none.
 	filled_text : Ui.Model -> Str
 	filled_text = |model|
-		match List.first(drawn_bars(model)) {
-			Ok(b) => Chrome.filled_note(Chrome.filled_between(model.filled, b.w.wk, ""), "")
+		match List.first(drawn_weeks(model)) {
+			Ok(b) => Chrome.filled_note(Chrome.filled_between(model.filled, b.wk, ""), "")
 			Err(_) => ""
 		}
 
@@ -417,10 +422,10 @@ Ramp :: [].{
 	# writes none.
 	seed_text : Ui.Model -> Str
 	seed_text = |model|
-		match List.first(drawn_bars(model)) {
+		match List.first(drawn_weeks(model)) {
 			Ok(b) => {
 				last = List.len(Weeks.ramp_shown(model)) - 1
-				at = List.find_first_index(Weeks.ramp_shown(model), |w| w.wk == b.w.wk) ?? last
+				at = List.find_first_index(Weeks.ramp_shown(model), |w| w.wk == b.wk) ?? last
 				Chrome.seed_note(model.seed, 7 * (last - at).to_i64_wrap() + (newest(model)).days - 1)
 			}
 
@@ -434,7 +439,7 @@ Ramp :: [].{
 	# it, where the focus line still states each week's part.
 	estimated_text : Ui.Model -> Str
 	estimated_text = |model| {
-		drawn = List.map(drawn_bars(model), |b| b.w)
+		drawn = drawn_weeks(model)
 		est = List.fold(drawn, 0, |acc, w| acc + w.est).to_f64()
 		total = List.fold(drawn, 0, |acc, w| acc + w.tss).to_f64()
 		if (Load.estimated_matters(est, total)) "${Load.estimated_pct(est, total).to_str()}% of this load is estimated; a rating on Strava scores a session from your effort" else ""
