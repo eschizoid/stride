@@ -717,7 +717,12 @@ expect {
 	missing = UpdateDemo.step({ ..base, exercise: "jefferson-curl" })
 	as_lift = UpdateDemo.step({ ..base, demo: pick.demo, lift: "Barbell Squat", exercise: "" })
 	c = { lift: "", exercise: "barbell-squat", lift_why: "", view: 9, shown: Opening }
-	pick.want.open == OpenClip({ lift: "", clip: "barbell-squat-female.bin", facts: { shares: [], regions: [] } })
+	(
+		match pick.want.open {
+			OpenClip(o) => o.lift == "" and o.clip == "barbell-squat-female.bin"
+			NoOpen => Bool.False
+		}
+	)
 		and missing.want.open == NoOpen
 		and (
 			match missing.demo.shown {

@@ -65,8 +65,10 @@ LiftPage :: [].{
 	# Theme.lead_size, and the mode switch right-aligned on the content's
 	# right edge, on the lead's line where both fit and on the line under
 	# it where they do not; the cards stand under the row, lower by its drop.
+	# The row is laid out in the window's own fonts, as the cards under it
+	# are (LiftFacts.page), whatever face measures the text drawn in it.
 	title : Scene.Measure, Ui.Model -> Chrome.TitleRow
-	title = |measure, model| Chrome.title_row(measure, model.win.w, lead_text(model), [Segmented.span(mode_labels)])
+	title = |_measure, model| Chrome.title_row(Scene.measure_of(model), model.win.w, lead_text(model), [Segmented.span(mode_labels)])
 
 	# the switch between the athlete's own lifts and the coach's picks, the
 	# mode on screen chosen, where the title row stands it

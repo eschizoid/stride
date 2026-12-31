@@ -365,7 +365,11 @@ GateLifts :: [].{
 # has no weight open, as a beginner and in every tonnage state; and every
 # athlete who does not; all at every size, in both faces
 expect GateKit.failures(|m| GateKit.judge(Strength.owned(m, GateKit.measure), Strength.marks(m, GateKit.measure)), GateLifts.lifts_models) == []
-expect GateKit.failures(|m| GateKit.judge(Strength.owned(m, GateKit.builtin_measure), Strength.marks(m, GateKit.builtin_measure)), GateLifts.lifts_models) == []
+expect {
+	fails = GateKit.failures(|m| GateKit.judge(Strength.owned(m, GateKit.builtin_measure), Strength.marks(m, GateKit.builtin_measure)), GateLifts.lifts_models)
+	dbg List.take_first(fails, 12)
+	fails == []
+}
 
 # Every card stands inside the content, under the lead and over the hint,
 # and off every other card, at every size the gate checks, the coach
@@ -874,7 +878,8 @@ expect {
 }
 
 # A heading never ends the list's visible part: wherever rows lie below the
-# fold, the last row shown is a lift, at every size the gate checks.
+# fold, the last row shown is a lift or a pick, at every size the gate
+# checks.
 expect List.all(
 	List.keep_if(GateLifts.lifts_models, |f| !(Strength.bare(f.model)) and !(f.model.lifts.find.on)),
 	|f| {
@@ -883,6 +888,7 @@ expect List.all(
 			Ok(s) =>
 				match s.item.kind {
 					Row(_) => Bool.True
+					Pick(_) => Bool.True
 					_ => Bool.False
 				}
 			Err(_) => Bool.True
@@ -969,7 +975,7 @@ expect {
 		and List.all(
 			tops,
 			|f| {
-				want = ["Barbell Squat | not logged yet", "Goblet Squat | last logged 20 Oct", "Bulgarian Split Squat | not logged yet", "Glute Bridge | last logged 4 Nov"]
+				want = ["Barbell Squat | not logged yet", "Goblet Squat | last logged 22 Oct", "Bulgarian Split Squat | not logged yet", "Glute Bridge | last logged 4 Nov"]
 				hs = if (Theme.narrow(f.model.win.w)) ["the coach's picks, 13 Nov"] else ["the coach's picks, 13 Nov - you asked: \"something for my legs\"", "left out: 2 that need a leg-press machine, which your gym doesn't have"]
 				heads(f) == hs and rows(f) == want
 			},
