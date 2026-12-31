@@ -1158,6 +1158,10 @@ told_stories() {
       told_one strapless-easy "$week" "row 6000m/24:00" "ride 20m/200W"
       ;;
     strapless-runner)
+      # doctor's easy-work step names the told effort of the one sport that
+      # waits, with a real example, never the form's blank words
+      step="$(HOME="$home" STRIDE_FORMAT=json "$cli" doctor 2> /dev/null | jq -r '[.data.areas[] | select(.area == "EASY WORK") | .items[] | select(.reason_code == "split_unjudged") | .next | contains("with your own numbers: `stride tell run 5k/25:00`")] | "\(length):\(all)"')"
+      [ "$step" = "2:true" ] || fail "doctor's easy-work step does not name a run's told effort for both markers ($step)"
       # her recovery jogs pass the pace contrast, so her windows derive an
       # unjudged threshold pace slower than her easy runs: the split read
       # against it is not known, never hard; a told 5 km settles it, and

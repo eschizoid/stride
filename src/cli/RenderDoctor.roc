@@ -1,5 +1,6 @@
 import Health
 import Render
+import Scoring
 import core.Fmt
 import core.Sports
 
@@ -149,7 +150,7 @@ RenderDoctor :: [].{
 	# other rung's load as a share of that load on the sessions carrying
 	# both, or how many carry both against the fewest a ratio is read from,
 	# and a sentence when no ratio can be read at all
-	rung_lines : Health.RungRatios -> List(Str)
+	rung_lines : Scoring.RungRatios -> List(Str)
 	rung_lines = |r| {
 		min = r.min_sessions.to_str()
 		name = |rung| if (rung == "heart_rate") "heart rate" else if (rung == "relative_effort") "relative effort" else "rating"

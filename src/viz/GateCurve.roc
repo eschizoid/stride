@@ -1,3 +1,4 @@
+import Chrome
 import "fixtures/doctor-told.json" as doctor_told : Str
 import "fixtures/doctor-unjudged.json" as doctor_unjudged : Str
 import core.Sports
@@ -204,10 +205,11 @@ GateCurve :: [].{
 
 # the power view's gate: every curve and range of every athlete, sports
 # under long Strava names, and the story fixtures' other strings, at every
-# size, in the brand faces and in the built-in face; no text over a chip,
-# a card it does not belong to, a labelled dot or a key's sample
+# size, in the brand faces and in the built-in face, each model in the
+# face it is measured in; no text over a chip, a card it does not belong
+# to, a labelled dot or a key's sample
 expect GateKit.failures(|m| GateKit.judge(Curve.owned(m, GateKit.measure), Curve.marks(m, GateKit.measure)), List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models])) == []
-expect GateKit.failures(|m| GateKit.judge(Curve.owned(m, GateKit.builtin_measure), Curve.marks(m, GateKit.builtin_measure)), List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models])) == []
+expect GateKit.failures(|m| GateKit.judge(Curve.owned(m, GateKit.builtin_measure), Curve.marks(m, GateKit.builtin_measure)), List.map(List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models]), |f| { ..f, model: GateKit.builtin_model(f.model) })) == []
 
 # the gate above judges the strings it claims to: a run's two ways to a
 # threshold, both test-due lines (bests not flat out, too few to fit), a
@@ -246,12 +248,14 @@ expect {
 # and each stands under its rung, the threshold's level lies inside the
 # plot, every value label carries its unit, the table's cells sit
 # right-aligned on the columns every row shares, and the table's notes end
-# inside their card.
+# inside their card; each part judged where the view draws it, the chart
+# and the card each giving way on a window too short for both (the
+# expect on Curve.hidden_line holds the line in their place).
 expect {
 	models = List.keep_if(List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models]), |f| Curve.has_records(f.model))
-	ok = |measure|
+	ok = |measure, fs|
 		List.all(
-			models,
+			fs,
 			|f| {
 				s = Curve.story(f.model, measure)
 				p = s.plot
@@ -269,10 +273,12 @@ expect {
 				cols = List.all(s.rows, |r| at(r.now, s.cols.now_x, r.y) and at(r.prev, s.cols.prev_x, r.y) and at(r.change.text, s.cols.chg_x, r.y))
 				foot = s.side.y + s.side.h
 				notes = List.all(s.advice, |a| a.y + Curve.note_pitch <= foot + 0.01) and List.all(s.note, |n| n.y + n.row.h <= foot + 0.01) and List.all(s.rules, |y| y <= foot)
-				lines and order and level and units and cols and notes and p.w > 0.0 and p.h > 0.0
+				chart = if (s.hidden == Drawn) lines and order and level and units and p.w > 0.0 and p.h > 0.0 else Bool.True
+				card = if (s.hidden == Both) Bool.True else cols and notes
+				chart and card
 			},
 		)
-	ok(GateKit.measure) and ok(GateKit.builtin_measure)
+	ok(GateKit.measure, models) and ok(GateKit.builtin_measure, List.map(models, |f| { ..f, model: GateKit.builtin_model(f.model) }))
 }
 
 # A curve asked for but not loaded yet (a chip clicked, 1/2/3 pressed or a
@@ -319,9 +325,9 @@ expect {
 #   the hairline.
 expect {
 	models = List.keep_if(List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models]), |f| Curve.has_records(f.model))
-	ok = |measure|
+	ok = |measure, fs|
 		List.all(
-			models,
+			fs,
 			|f| {
 				m = f.model
 				s = Curve.story(m, measure)
@@ -338,7 +344,7 @@ expect {
 				reach =
 					List.len(Curve.table_rows(Curve.model_bests(m))) == List.len(List.keep_if(s.xs, |x| x.secs != Curve.card_skips))
 						and !(List.any(s.rows, |r| r.name == Curve.row_name(Curve.card_skips)))
-						and s.scroll.shown >= 1
+						and (s.hidden == Both or s.scroll.shown >= 1)
 						and (
 							if s.scroll.shown == s.scroll.total and s.scroll.off == 0 {
 								Bool.True
@@ -355,7 +361,7 @@ expect {
 				whole and lead and arranged and (s.stacked == (s.side.x == s.chart.x)) and reach and plain and dot and under and List.len(s.said.bullets) <= 2
 			},
 		)
-	ok(GateKit.measure) and ok(GateKit.builtin_measure)
+	ok(GateKit.measure, models) and ok(GateKit.builtin_measure, List.map(models, |f| { ..f, model: GateKit.builtin_model(f.model) }))
 }
 
 # Beside the coach panel the pair stays side by side: in the canvas's C2
@@ -377,15 +383,15 @@ expect {
 	)
 	models = List.join(List.map(sizes, |sz| List.map(picks, |p| GateCurve.curve_model(GateKit.athlete_model(p.a, sz), p.a, p.key, 90))))
 	status = |s| List.any(s.note, |n| List.any(n.row.dots, |d| d.r > 2.0))
-	ok = |measure, shows|
+	ok = |measure, shows, ms|
 		List.all(
-			models,
+			ms,
 			|m| {
 				s = Curve.story(m, measure)
 				!(s.stacked) and (!(shows) or status(s))
 			},
 		)
-	!(List.is_empty(models)) and ok(GateKit.measure, Bool.True) and ok(GateKit.builtin_measure, Bool.False)
+	!(List.is_empty(models)) and ok(GateKit.measure, Bool.True, models) and ok(GateKit.builtin_measure, Bool.False, List.map(models, GateKit.builtin_model))
 }
 
 # A threshold a told effort sets (ADR 0032) is named "told" in the key and
@@ -486,4 +492,51 @@ expect {
 		and List.any(words, |w| Str.contains(w, "stride tell run"))
 		and Curve.unjudged_words_of("Ride", d) == []
 		and Curve.unjudged_words_of("pace:Run", Unasked) == []
+}
+
+# Where the stacked chart and the bests card do not both fit, the chart
+# gives way: one line takes its place and the card keeps a row and its
+# count; where the card cannot either, the line counts the bests and the
+# card is not drawn. Neither card is drawn in part, in both faces, and the
+# built-in face at the smallest share beside the panel meets it.
+expect {
+	ok = |measure, fs|
+		List.all(
+			List.keep_if(fs, |f| Curve.has_records(f.model)),
+			|f| {
+				s = Curve.story(f.model, measure)
+				texts = List.map(Curve.scene(f.model, measure), |p| p.item.text)
+				keys = List.map(Curve.marks(f.model, measure), |k| k.key)
+				line = Curve.hidden_line(s.hidden, List.len(Curve.table_rows(Curve.model_bests(f.model))))
+				match s.hidden {
+					Drawn => List.contains(keys, "the chart card") and List.contains(keys, "the table card")
+					Curve => List.contains(texts, line) and !(List.contains(keys, "the chart card")) and List.contains(keys, "the table card") and s.scroll.shown >= 1
+					Both => List.contains(texts, line) and !(List.contains(keys, "the chart card")) and !(List.contains(keys, "the table card"))
+				}
+			},
+		)
+	all = List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models])
+	built = List.map(all, |f| { ..f, model: GateKit.builtin_model(f.model) })
+	ok(GateKit.measure, all) and ok(GateKit.builtin_measure, built)
+		and List.any(built, |f| Curve.has_records(f.model) and (Curve.story(f.model, GateKit.builtin_measure)).hidden != Drawn)
+}
+
+# At the default split and on every larger window, the bests card shows
+# at least three rows, or all it has, without a scroll.
+expect {
+	keep = List.keep_if(List.join([GateCurve.curve_models, GateCurve.story_models]), |f| Curve.has_records(f.model) and Chrome.keeps_charts(f.model.win))
+	!(List.is_empty(keep)) and List.all(
+		keep,
+		|f| {
+			s = Curve.story(f.model, GateKit.measure)
+			s.scroll.shown >= U64.min(3, s.scroll.total)
+		},
+	)
+}
+
+# At the default split and on every larger window, the chart keeps a plot
+# of at least 100 points under its key.
+expect {
+	keep = List.keep_if(List.join([GateCurve.curve_models, GateCurve.story_models]), |f| Curve.has_records(f.model) and Chrome.keeps_charts(f.model.win))
+	!(List.is_empty(keep)) and GateKit.all_named(keep, |f| (Curve.story(f.model, GateKit.measure)).plot.h >= 100.0 - 0.5)
 }

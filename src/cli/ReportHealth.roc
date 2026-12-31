@@ -515,19 +515,19 @@ ReportHealth :: [].{
 		# encoder would emit the STRING "False". The Err arms carry the inspected error —
 		# a transient SQLITE_BUSY reported as "could not be computed" is the worst
 		# diagnosis a diagnostic can give.
-		awaiting : { count : U64, known : Bool, problem : Str }
+		awaiting : { count : U64, known : Bool, problem : Str, unset : Bool }
 		awaiting =
 			match Analyze.load_zone_config!(path) {
-				Err(MissingConfig) => { count: 0, known: False, problem: if (by_setup) "hr zone bounds are not set — run `stride setup`, which proposes them from your activities' heart rates" else "hr zone bounds are not set — ${Config.zones_remedy_export}" }
-				Err(UnreadableConfig(key, raw)) => { count: 0, known: False, problem: Output.unreadable_config_msg(key, raw) }
-				Err(SqliteErr(code, msg)) => { count: 0, known: False, problem: "the database refused the zone-config read (${Str.inspect(code)}): ${msg}" }
-				Err(_) => { count: 0, known: False, problem: "the zone config could not be read" }
+				Err(MissingConfig) => { count: 0, known: False, problem: Output.zones_unset_for(by_setup), unset: True }
+				Err(UnreadableConfig(key, raw)) => { count: 0, known: False, problem: Output.unreadable_config_msg(key, raw), unset: False }
+				Err(SqliteErr(code, msg)) => { count: 0, known: False, problem: "the database refused the zone-config read (${Str.inspect(code)}): ${msg}", unset: False }
+				Err(_) => { count: 0, known: False, problem: "the zone config could not be read", unset: False }
 				Ok(zb) =>
 					match Analyze.pending_metrics_count!(path, zb) {
-						Ok(n) => { count: n, known: True, problem: "" }
-						Err(UnreadableConfig(key, raw)) => { count: 0, known: False, problem: Output.unreadable_config_msg(key, raw) }
-						Err(SqliteErr(code, msg)) => { count: 0, known: False, problem: "the database refused the pending-metrics count (${Str.inspect(code)}): ${msg}" }
-						Err(_) => { count: 0, known: False, problem: "the pending-metrics count could not be computed" }
+						Ok(n) => { count: n, known: True, problem: "", unset: False }
+						Err(UnreadableConfig(key, raw)) => { count: 0, known: False, problem: Output.unreadable_config_msg(key, raw), unset: False }
+						Err(SqliteErr(code, msg)) => { count: 0, known: False, problem: "the database refused the pending-metrics count (${Str.inspect(code)}): ${msg}", unset: False }
+						Err(_) => { count: 0, known: False, problem: "the pending-metrics count could not be computed", unset: False }
 					}
 			}
 		# how close the projection's forecast has been (ADR 0022); a check
@@ -590,7 +590,7 @@ ReportHealth :: [].{
 		unthresholded = RenderActivity.scored_without_threshold(fam_models)
 		# every session scored on power or pace, with each other rung's load on
 		# it where it carries that rung's signal, for the rung comparison
-		# (Health.rung_ratios): the heart-rate rung's load analyze stored,
+		# (Scoring.rung_ratios): the heart-rate rung's load analyze stored,
 		# Strava's relative effort, and the rating's session-RPE load
 		rung_rows = Sql.query_many!({
 			path: Path.utf8(path),
@@ -619,13 +619,14 @@ ReportHealth :: [].{
 						NotNull(x) => Ok(x)
 						Null => Err(Missing)
 					}
-				row : Health.RungSession
+				row : Scoring.RungSession
 				row = { family, reference, hr: known(hrl), relative_effort: known(re), rating: Try.map_ok(known(rpe), |x| Scoring.srpe_load({ rpe: x, moving_time: mt })) }
 				Ok(row)
 			},
 		})?
-		rungs = Health.rung_ratios(rung_rows)
-		marks = Report.markers!(path, today)?
+		rungs = Scoring.rung_ratios(rung_rows)
+		markers = Report.markers!(path, today)?
+		marks = markers.emitted
 		counts : Health.Counts
 		counts = {
 			activities: cov.total,
@@ -633,6 +634,7 @@ ReportHealth :: [].{
 			awaiting: (awaiting.count).to_i64_wrap(),
 			awaiting_known: awaiting.known,
 			config_error: awaiting.problem,
+			zones_unset: awaiting.unset,
 			undateable: cov.undateable,
 			unrankable: cov.unrankable,
 			time_ok,
@@ -667,12 +669,12 @@ ReportHealth :: [].{
 				Health.scoring_area(counts),
 				Health.sync_area(counts),
 				Health.thresholds_area(units, rows_in(units), unthresholded, told_items),
-				Health.zones_area(marks.zone_check, by_setup),
-				Health.easy_area(marks.efficiency, marks.durability, marks.work_share),
+				Health.zones_area(marks.zone_check, by_setup, Health.config_unreadable(counts)),
+				Health.easy_area(marks.efficiency, marks.durability, marks.work_share, markers.unjudged_sports),
 			]
 		areas = areas_in(Metric)
 		screen_areas = areas_in(units_in.units)
-		verdict = Health.verdict_sentence(areas, marks.efficiency)
+		verdict = Health.verdict_sentence(areas, marks.efficiency, counts)
 		payload = {
 			activities: cov.total,
 			with_hr: cov.with_hr,
@@ -695,7 +697,7 @@ ReportHealth :: [].{
 			# `estimated` (Scoring.tally)
 			coverage,
 			# each family's heart-rate, relative-effort and rating load against
-			# power or pace on the sessions that carry both (Health.rung_ratios)
+			# power or pace on the sessions that carry both (Scoring.rung_ratios)
 			rung_ratios: rungs,
 			runs_without_threshold: no_threshold,
 			pending_streams: pending,
