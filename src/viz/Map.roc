@@ -1817,10 +1817,13 @@ Map :: [].{
 
 	# The shapes no text may cover but its own: the pills, the mode chips,
 	# the map, and the list of places while it is open, whose own words lie
-	# in the part of its card over the map (list_region).
+	# in the part of its card over the map (list_region). The open list
+	# hangs under the chip row and covers the map on purpose, over the row
+	# a low title would take, so while it is open the map's mark reaches up
+	# to that row with it and the list owns that mark.
 	marks : Ui.Model, Scene.Measure -> List(Labels.Mark)
 	marks = |model, measure| {
-		r = rect_of(model)
+		r = if (list_open(model)) rect_at(model.win, Bool.False) else rect_of(model)
 		on_list = match list_box(model, measure) {
 			Ok(l) => [{ key: "the list of places", box: l }]
 			Err(_) => []
