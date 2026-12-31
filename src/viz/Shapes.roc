@@ -890,7 +890,7 @@ Shapes :: [].{
 	# marks handed to every judge that reads them. The label gate (labels:
 	# the brand face only) reads the view's own texts and the chrome's, the
 	# shape rules its scene, and the shared look (GateLook) its scene and
-	# marks for the views it holds, all its rules or its rules on text.
+	# marks for the views it holds.
 	Pass : { labels : List(Str), shape : List(Str), look : List(Str) }
 
 	one_pass : Scene.Measure, Bool, (Fixture -> Bool), List(Fixture) -> Pass
@@ -901,13 +901,12 @@ Shapes :: [].{
 			|acc, f| {
 				placed = scene_of(f.model, face)
 				held = List.contains(GateLook.held, f.model.view) and looked(f)
-				texts = List.contains(GateLook.text_held, f.model.view) and looked(f)
-				marks = if (labelled or held or texts) marks_of(f.model, face) else []
+				marks = if (labelled or held) marks_of(f.model, face) else []
 				named = |es| List.map(es, |e| "${f.name}: ${e}")
 				{
 					labels: if (labelled) List.concat(acc.labels, named(GateKit.judge(List.concat(Scene.owned(Chrome.placed(f.model, face)), Scene.owned(placed)), marks))) else acc.labels,
 					shape: List.concat(acc.shape, named(shape_rules(face, f, placed))),
-					look: if (held) List.concat(acc.look, named(GateLook.judge_parts(f.model.win.w, f.model.view, placed, marks))) else if (texts) List.concat(acc.look, named(GateLook.judge_text(f.model.win.w, f.model.view, placed, marks))) else acc.look,
+					look: if (held) List.concat(acc.look, named(GateLook.judge_parts(f.model.win.w, f.model.view, placed, marks))) else acc.look,
 				}
 			},
 		)

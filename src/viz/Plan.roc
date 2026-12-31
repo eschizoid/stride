@@ -537,40 +537,62 @@ Plan :: [].{
 	pip_w : F32
 	pip_w = 18.0
 
-	# The title and the quest label share the mode control's row beside the
-	# pips while both fit there at a generous advance per character (the
-	# title's 15-point face, the label's 11-point data face), so no face
-	# measures them short of the row; else they take a row of their own
-	# under the control, the title from the content's left edge and the label
-	# right-aligned under the pips, and every surface under them moves down
-	# by that row. Hovering a pip swaps the label's words and never the row.
+	# The title row: the title from the content's left edge, and on the
+	# right the week's status, the quest label and the pips, group_gap left
+	# of the mode switch, which ends on the content's right edge in every
+	# mode (Days.control). Where all three fit on the switch's row at a
+	# generous advance per character (the title's 15-point face, the
+	# label's 11-point data face), so no face measures them short of it, the
+	# row is one line. Else the status takes a row of its own under the
+	# switch, ending on the right edge, and every surface under it moves
+	# down by that row; the title stays on the switch's row where it fits
+	# beside it, else stands on the status's row left of it where it fits
+	# there, else wraps from the switch's row onto the status's. Hovering a
+	# pip swaps the label's words and never the row.
+	Head : { lead : List({ text : Str, y : F32 }), pips_x : F32, pips_y : F32 }
+
+	title_head : Ui.Model -> Head
+	title_head = |model| {
+		ww = model.win.w
+		est = |s, adv| U64.to_f32(Str.count_utf8_bytes(s)) * adv
+		label = quest_label((week_count(model)).done, (week_count(model)).total)
+		label_w = if (label == "") 0.0 else 10.0 + est(label, 7.4)
+		title_w = est(title_text, 8.6)
+		switch_x = Days.switch_x(ww)
+		one_x = switch_x - Theme.group_gap - pips_w
+		low_x = Theme.right_edge(ww) - pips_w
+		if Theme.edge_l + title_w + Theme.group_gap <= one_x - label_w {
+			{ lead: [{ text: title_text, y: 70.0 }], pips_x: one_x, pips_y: 70.0 }
+		} else if Theme.edge_l + title_w + Theme.group_gap <= switch_x {
+			{ lead: [{ text: title_text, y: 70.0 }], pips_x: low_x, pips_y: title_row_y }
+		} else if Theme.edge_l + title_w + Theme.group_gap <= low_x - label_w {
+			{ lead: [{ text: title_text, y: title_row_y }], pips_x: low_x, pips_y: title_row_y }
+		} else {
+			first = (List.first(Wrap.wrap(title_text, Wrap.cols_for(switch_x - Theme.group_gap - Theme.edge_l, 8.6)))) ?? ""
+			rest = Str.trim(Str.drop_prefix(title_text, first))
+			{ lead: List.keep_if([{ text: first, y: 70.0 }, { text: rest, y: title_row_y }], |l| l.text != ""), pips_x: low_x, pips_y: title_row_y }
+		}
+	}
+
 	head_drop : Ui.Model -> F32
-	head_drop = |model| if (head_beside(model)) 0.0 else title_row
+	head_drop = |model| (title_head(model)).pips_y - 70.0
 
 	title_row : F32
 	title_row = 26.0
 
-	# the row under the control the title and the label move to
+	# the row under the switch the status moves to
 	title_row_y : F32
 	title_row_y = 70.0 + title_row
 
-	head_beside : Ui.Model -> Bool
-	head_beside = |model| {
-		label = quest_label((week_count(model)).done, (week_count(model)).total)
-		est = |s, adv| U64.to_f32(Str.count_utf8_bytes(s)) * adv
-		end = if (label == "") Theme.right_edge(model.win.w) else pips_x(model.win.w) - 10.0 - est(label, 7.4)
-		Days.title_x + est(title_text, 8.6) + Theme.group_gap <= end
+	# the pips' span: seven pips, 4 apart
+	pips_w : F32
+	pips_w = 7.0 * (pip_w + 4.0) - 4.0
+
+	pip_box : Ui.Model, U64 -> Labels.Rect
+	pip_box = |model, i| {
+		h = title_head(model)
+		{ x: h.pips_x + U64.to_f32(i) * (pip_w + 4.0), y: h.pips_y, w: pip_w, h: 8.0 }
 	}
-
-	# the pips' right end, where the label under them ends
-	pips_end : F32 -> F32
-	pips_end = |win_w| pips_x(win_w) + 7.0 * (pip_w + 4.0) - 4.0
-
-	pips_x : F32 -> F32
-	pips_x = |win_w| win_w - 36.0 - 7.0 * (pip_w + 4.0)
-
-	pip_box : F32, U64 -> Labels.Rect
-	pip_box = |win_w, i| { x: pips_x(win_w) + U64.to_f32(i) * (pip_w + 4.0), y: 70.0, w: pip_w, h: 8.0 }
 
 	# today's card and the type stripe down its left side
 	card_box : Ui.Model, F32 -> Labels.Rect
@@ -689,7 +711,7 @@ Plan :: [].{
 		kinds = week_kinds(model.plan.rows)
 		names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 		today = List.find_first_index(List.map([0, 1, 2, 3, 4, 5, 6], |i| List.any(model.plan.rows, |p| p.wi == i and p.today)), |t| t)
-		over = List.find_first_index(List.map([0, 1, 2, 3, 4, 5, 6], |i| pip_box(model.win.w, i)), |b| model.mouse_x >= b.x and model.mouse_x <= b.x + b.w and model.mouse_y >= b.y - 4.0 and model.mouse_y <= b.y + b.h + 16.0)
+		over = List.find_first_index(List.map([0, 1, 2, 3, 4, 5, 6], |i| pip_box(model, i)), |b| model.mouse_x >= b.x and model.mouse_x <= b.x + b.w and model.mouse_y >= b.y - 4.0 and model.mouse_y <= b.y + b.h + 16.0)
 		match over {
 			Ok(i) if (week_count(model)).planned > 0 => {
 				k = (List.get(kinds, i)) ?? NoSession
@@ -1102,7 +1124,6 @@ Plan :: [].{
 	# everything but the ladder's rows
 	frame_texts : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
 	frame_texts = |model, measure| {
-		win_w = model.win.w
 		panel = Labels.panel(model.win)
 		ink_muted = Theme.ink_muted
 		ink_faint = Theme.ink_faint
@@ -1118,12 +1139,12 @@ Plan :: [].{
 			Ok(t) => t
 			Err(_) => quest_label(qd, qt)
 		}
-		beside = head_beside(model)
-		quest_at = if (beside) { x: pips_x(win_w) - 10.0, y: 72.0 } else { x: pips_end(win_w), y: title_row_y + 2.0 }
+		hd = title_head(model)
+		quest_at = { x: hd.pips_x - 10.0, y: hd.pips_y + 2.0 }
 		quest = if (quest_text == "") [] else [fix(Scene.data(quest_text, 11.0, if (complete) Chart.color(Reward) else ink_muted), quest_at.x, quest_at.y, Right, panel)]
 		# each pip's weekday under it, so a pip reads as its day
-		days = if (wc.planned <= 0) [] else List.map_with_index(day_initials, |d, i| fix(Scene.data(d, 11.0, ink_faint), (pip_box(win_w, i)).x + pip_w / 2.0, 81.0, Center, panel))
-		head = if (beside) [fix(Scene.prepared(model.plan.title, title_text, 15.0, Prose, ink_muted), Days.title_x, 70.0, Left, panel)] else [fix(Scene.prepared(model.plan.title, title_text, 15.0, Prose, ink_muted), Theme.edge_l, title_row_y, Left, panel)]
+		days = if (wc.planned <= 0) [] else List.map_with_index(day_initials, |d, i| fix(Scene.data(d, 11.0, ink_faint), (pip_box(model, i)).x + pip_w / 2.0, hd.pips_y + 11.0, Center, panel))
+		head = List.map(hd.lead, |l| fix(if (l.text == title_text) Scene.prepared(model.plan.title, title_text, 15.0, Prose, ink_muted) else Scene.prose(l.text, 15.0, ink_muted), Theme.edge_l, l.y, Left, panel))
 		card = today_card(model)
 		cb = card_box(model, card.h)
 		nd = U64.to_f32(List.len(card.dlines))
@@ -1209,8 +1230,8 @@ Plan :: [].{
 		rows = whole_rows(model)
 		List.join([
 			Chrome.marks(model),
-			Days.chip_marks,
-			if ((week_count(model)).planned > 0) [{ key: "the done pips", box: { x: pips_x(model.win.w), y: 70.0, w: 7.0 * (pip_w + 4.0) - 4.0, h: 8.0 } }] else [],
+			Days.chip_marks(model.win.w),
+			if ((week_count(model)).planned > 0) [{ key: "the done pips", box: { x: (title_head(model)).pips_x, y: (title_head(model)).pips_y, w: pips_w, h: 8.0 } }] else [],
 			boxes(model),
 			[{ key: "today's stripe", box: stripe_box(model, card.h) }],
 			List.map(rows, |r| { key: "the ${r.p.day} type pill", box: type_pill(r.top) }),
@@ -1264,7 +1285,6 @@ Plan :: [].{
 	# ladder's card.
 	frame_shapes : Ui.Model -> List(Marks.Shape)
 	frame_shapes = |model| {
-		win_w = model.win.w
 		wc = week_count(model)
 		qt = wc.total
 		complete = qt > 0 and wc.done >= qt
@@ -1272,7 +1292,7 @@ Plan :: [].{
 		tri9 = (if (t9 < 20) (U64.to_f32(t9)) else U64.to_f32(40 - t9)) / 20.0
 		pips =
 			if wc.planned > 0 {
-				List.join(List.map_with_index(week_kinds(model.plan.rows), |k, i| Marks.capsule(pip_box(win_w, i), if (complete and k == Done) Marks.fade_in(Chart.color(Reward), Theme.a_focus, (200.0 + tri9 * 55.0) / 255.0) else pip_color(k))))
+				List.join(List.map_with_index(week_kinds(model.plan.rows), |k, i| Marks.capsule(pip_box(model, i), if (complete and k == Done) Marks.fade_in(Chart.color(Reward), Theme.a_focus, (200.0 + tri9 * 55.0) / 255.0) else pip_color(k))))
 			} else {
 				[]
 			}

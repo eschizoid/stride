@@ -13,11 +13,9 @@ StateWeeks :: [].{
 		zones : List(Db.ZoneWeek),
 		hr_zones : Db.HrZones,
 		basis : Db.ZoneBasis,
-		zones_title : Text.Prepared,
 		zones_hint : Text.Prepared,
 		# each week's load and its ramp
 		ramp : List(Db.RampWeek),
-		ramp_title : Text.Prepared,
 		ramp_hint : Text.Prepared,
 		# the week picked, shared by both modes; empty when none is picked
 		cursor : Str,

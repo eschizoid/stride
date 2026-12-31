@@ -171,6 +171,15 @@ Ramp :: [].{
 	title_text : Str
 	title_text = "weekly load, and how fast fitness climbs"
 
+	short_text : Str
+	short_text = "weekly load and fitness"
+
+	# The lead on the switch's row: the title, else its short form, in the
+	# first that shares the row with the switch; where neither does the
+	# title opens the note row (note_parts), so the row count never grows.
+	lead_of : Ui.Model -> Str
+	lead_of = |model| Chrome.lead_form(Scene.measure_of(model), model.win.w, [title_text, short_text], [Weeks.switch_w])
+
 	hint_text : Str
 	hint_text = "zones / load modes   hover or click a week   TAB ${Chrome.tab_word(7)}   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
 
@@ -456,17 +465,12 @@ Ramp :: [].{
 	# the notes in their order, the no-load note first, each one that has
 	# something to say
 	note_parts : Ui.Model -> List(Str)
-	note_parts = |model| List.keep_if([unscored_note(model), if (few_on_title(model)) "" else few_note(model), filled_text(model), estimated_text(model), seed_text(model)], |t| t != "")
+	note_parts = |model| List.keep_if([if (lead_of(model) == "") title_text else "", unscored_note(model), few_note(model), filled_text(model), estimated_text(model), seed_text(model)], |t| t != "")
 
 	# Where the chart shows the last few weeks (Weeks.ramp_shown) it says
-	# so: on the title row, in the title's place, where the title gives way
-	# (Weeks.tight) and the caption fits there at an advance per character
-	# no prose face exceeds; else on the note row, after the no-load note.
+	# so on the note row, after the no-load note.
 	few_note : Ui.Model -> Str
 	few_note = |model| if (List.len(Weeks.ramp_shown(model)) < List.len(model.weeks.ramp)) Weeks.few_caption else ""
-
-	few_on_title : Ui.Model -> Bool
-	few_on_title = |model| few_note(model) != "" and Weeks.tight(model.win.w) and Weeks.title_x + U64.to_f32(Str.count_utf8_bytes(Weeks.few_caption)) * 13.0 * 0.58 <= Theme.right_edge(model.win.w)
 
 	# where the filled note sits: the note row under the key, from the
 	# card's inner left edge; the key row's right belongs to the week in
@@ -533,7 +537,8 @@ Ramp :: [].{
 		ink_muted = Theme.ink_muted
 		ink_faint = Theme.ink_faint
 		fix = |it, x, y, align, region| Scene.fixed(measure, it, { x, y, align }, region)
-		head = if (few_on_title(model)) [fix(Scene.prose(Weeks.few_caption, 13.0, ink_faint), Weeks.title_x, 72.0, Left, panel)] else if (Weeks.tight(win_w)) [] else [fix(Scene.prepared(model.weeks.ramp_title, title_text, 15.0, Prose, ink_muted), Weeks.title_x, 70.0, Left, panel)]
+		lead = lead_of(model)
+		head = if (lead == "") [] else Chrome.title_texts(measure, win_w, Chrome.title_row(measure, win_w, lead, [Weeks.switch_w]), panel)
 		chart =
 			if !(charted(model)) {
 				# the empty chart's line, inside its card, wrapped to the card's room
@@ -618,14 +623,14 @@ Ramp :: [].{
 		if charted(model) {
 			List.join([
 				Chrome.marks(model),
-				Weeks.chip_marks,
+				Weeks.chip_marks(model.win.w),
 				boxes(model, measure),
 				[{ key: "the holds-fitness line", box: line_box(plot(model), scale_of(Weeks.ramp_shown(model))) }],
 				List.map(key_row(measure, Weeks.ramp_shown(model), model.win.w), |k| { key: "the ${k.name} swatch", box: k.swatch }),
 				List.concat(List.map(drawn_bars(model), |b| { key: "the ${b.w.wk} bar", box: b.box }), List.map(chipped(model, measure), |b| { key: "the ${b.w.wk} change", box: chip_box(b, measure) })),
 			])
 		} else {
-			List.join([Chrome.marks(model), Weeks.chip_marks, boxes(model, measure)])
+			List.join([Chrome.marks(model), Weeks.chip_marks(model.win.w), boxes(model, measure)])
 		}
 
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])

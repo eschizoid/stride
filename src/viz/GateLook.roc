@@ -20,18 +20,15 @@ GateLook :: [].{
 	# - No line starts with a unit its number left on the line before.
 	# - Every "N more below" and "N more above" stands inside a card.
 	# - The title row's controls end on the content's right edge, and the
-	#   lead starts on its left edge.
+	#   lead starts on its left edge. A control is known by its kind, the
+	#   end of its mark's key (is_control), so a chart key's swatch or a
+	#   bar above the cards is never taken for one.
 	# - Cards side by side share a bottom edge where both end their columns
 	#   or both stand over one card that runs under the pair.
 
 	# the views the gate holds to every rule
 	held : List(U8)
-	held = [0, 1, 2, 9, 14, 15]
-
-	# the views held to every rule but the title row's: their mode switch
-	# stands at the content's left edge
-	text_held : List(U8)
-	text_held = [6, 7, 8]
+	held = [0, 1, 2, 6, 7, 8, 9, 14, 15]
 
 	# ── the rules ──────────────────────────────────────────────────────────
 	right : Labels.Rect -> F32
@@ -98,6 +95,10 @@ GateLook :: [].{
 	is_box : Labels.Mark -> Bool
 	is_box = |m| is_card(m) or Str.ends_with(m.key, " tile")
 
+	# a mark the athlete works: a segment, a chip, a pill, a field or a switch
+	is_control : Labels.Mark -> Bool
+	is_control = |m| List.any([" segment", " chip", " pill", " field", " switch"], |k| Str.ends_with(m.key, k))
+
 	within : Labels.Rect, Labels.Rect -> Bool
 	within = |inner, outer| inner.x >= outer.x - 0.5 and inner.y >= outer.y - 0.5 and right(inner) <= right(outer) + 0.5 and bottom(inner) <= bottom(outer) + 0.5
 
@@ -119,7 +120,7 @@ GateLook :: [].{
 		# the title row's band: from the chip row down, above every card and
 		# never past a few rows of controls
 		band_foot = F32.min(top, Theme.chip_top + 6.0 * (Theme.chip_bottom - Theme.chip_top + Theme.row_gap))
-		up = List.keep_if(marks, |m| !(is_box(m)) and bottom(m.box) <= band_foot + 0.5 and m.box.y >= Theme.chip_top - 0.5)
+		up = List.keep_if(marks, |m| is_control(m) and bottom(m.box) <= band_foot + 0.5 and m.box.y >= Theme.chip_top - 0.5)
 		first_control = List.fold(up, 1.0e9, |a, m| F32.min(a, m.box.x))
 		# the row ends at its rightmost control, or at a text right of them,
 		# as the trace's session name stands
@@ -173,16 +174,11 @@ GateLook :: [].{
 		List.map(List.join([outside(ww, placed), dotted(placed), parted(placed), counts_out(placed, boxes), title_row(ww, placed, boxes), bottoms(boxes)]), |e| "[view ${U8.to_str(view)}] ${e}")
 	}
 
-	# the same without the title row's rule, for the views text_held names
-	judge_text : F32, U8, List(Labels.Placed(Scene.Item)), List(Labels.Mark) -> List(Str)
-	judge_text = |ww, view, placed, marks| {
-		boxes = List.keep_if(marks, |m| is_box(m) or m.box.y <= Theme.chip_top + 6.0 * (Theme.chip_bottom - Theme.chip_top + Theme.row_gap))
-		List.map(List.join([outside(ww, placed), dotted(placed), parted(placed), counts_out(placed, boxes), bottoms(boxes)]), |e| "[view ${U8.to_str(view)}] ${e}")
-	}
 }
 
 # Each rule fails what it names: a text past the edge, three dots, a unit
-# left alone, a count outside its card, a title row short of the edge,
+# left alone, a count outside its card, a title row whose segment ends
+# short of the edge (a swatch short of it is no control and passes),
 # and two cards side by side with different bottoms, both ending their
 # columns or both over one card; and passes a card beside one whose
 # column goes on into a card of its own.
@@ -204,6 +200,8 @@ expect {
 		and List.is_empty(GateLook.counts_out([at("3 more below", 52.0, 380.0)], [card("list", 36.0, 100.0, 200.0, 300.0)]))
 		and !(List.is_empty(GateLook.title_row(ww, [], [chip(800.0, 100.0), card("chart", 36.0, 100.0, 900.0, 300.0)])))
 		and List.is_empty(GateLook.title_row(ww, [], [chip(Theme.right_edge(ww) - 100.0, 100.0), card("chart", 36.0, 100.0, 900.0, 300.0)]))
+		and List.is_empty(GateLook.title_row(ww, [], [chip(Theme.right_edge(ww) - 100.0, 100.0), { key: "the easy swatch", box: { x: 600.0, y: Theme.chip_top, w: 10.0, h: 10.0 } }, card("chart", 36.0, 100.0, 900.0, 300.0)]))
+		and List.is_empty(GateLook.title_row(ww, [], [{ key: "the easy swatch", box: { x: 600.0, y: Theme.chip_top, w: 10.0, h: 10.0 } }, card("chart", 36.0, 100.0, 900.0, 300.0)]))
 		and !(List.is_empty(GateLook.bottoms([card("a", 36.0, 100.0, 200.0, 300.0), card("b", 260.0, 100.0, 200.0, 280.0)])))
 		and List.is_empty(GateLook.bottoms([card("a", 36.0, 100.0, 200.0, 300.0), card("b", 260.0, 100.0, 200.0, 140.0), card("c", 260.0, 256.0, 200.0, 144.0)]))
 		and !(List.is_empty(GateLook.bottoms([card("list", 36.0, 100.0, 200.0, 310.0), card("stage", 260.0, 100.0, 200.0, 320.0), card("charts", 36.0, 436.0, 424.0, 144.0)])))

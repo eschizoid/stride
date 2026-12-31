@@ -778,6 +778,11 @@ Chrome :: [].{
 		{ lead: lines, size, lead_y: lead_top(ww), xs: List.map(spots, |p| p.x), ys: List.map(spots, |p| p.y), y: top, drop }
 	}
 
+	# The first of a lead's forms that shares one line with the controls
+	# (title_row), "" where none does.
+	lead_form : Scene.Measure, F32, List(Str), List(F32) -> Str
+	lead_form = |measure, ww, forms, ws| (List.find_first(forms, |l| (title_row(measure, ww, l, ws)).drop == 0.0)) ?? ""
+
 	# the row's lead as fixed text in `region`
 	title_texts : Scene.Measure, F32, TitleRow, Labels.Rect -> List(Labels.Label(Scene.Item))
 	title_texts = |measure, ww, row, region| List.map_with_index(row.lead, |l, i| Scene.fixed(measure, Scene.prose(l, row.size, Theme.ink_muted), { x: Theme.edge_l, y: row.lead_y + U64.to_f32(i) * Theme.lead_pitch(ww), align: Left }, region))

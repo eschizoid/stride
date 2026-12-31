@@ -46,36 +46,41 @@ Days :: [].{
 	from_pill : U8, U8 -> U8
 	from_pill = |pill, current| if (pill == 4 and is_day(current)) current else pill
 
-	# the mode control from the content's left edge, the mode on screen
-	# chosen (Segmented)
-	control : U8 -> Segmented.Control
-	control = |view| {
+	# The mode switch ends on the content's right edge in every mode, so a
+	# click never moves it under the pointer; a mode's status stands left of
+	# it (the plan's pips), the mode on screen chosen (Segmented).
+	control : U8, F32 -> Segmented.Control
+	control = |view, win_w| {
 		labels = List.map(modes, |m| m.label)
-		Segmented.from(Theme.edge_l, labels, (List.find_first_index(modes, |m| m.v == view)) ?? List.len(modes))
+		Segmented.ending(Theme.right_edge(win_w), labels, (List.find_first_index(modes, |m| m.v == view)) ?? List.len(modes))
 	}
 
 	# the view a click at (x, y) picks, or -1 when it misses every mode
-	mode_at : F32, F32 -> I64
-	mode_at = |x, y|
-		match Segmented.hit(control(4), x, y) {
+	mode_at : F32, F32, F32 -> I64
+	mode_at = |win_w, x, y|
+		match Segmented.hit(control(4, win_w), x, y) {
 			Ok(i) => (List.get(modes, i)).map_ok(|m| U8.to_i64(m.v)) ?? -1
 			Err(_) => -1
 		}
 
-	# each mode's title starts right of the control, on the same row
-	title_x : F32
-	title_x = Segmented.end(control(4)) + Theme.group_gap
+	# the switch's width
+	switch_w : F32
+	switch_w = Segmented.span(List.map(modes, |m| m.label))
+
+	# where the switch starts, the end of the room left of it
+	switch_x : F32 -> F32
+	switch_x = |win_w| Theme.right_edge(win_w) - switch_w
 
 	# the control's shapes; its labels are fixed text in each mode's scene
 	draw_chips! : Ui.Model, Draw.Frame => {}
-	draw_chips! = |model, frame| Marks.draw!(frame, Segmented.shapes(control(model.view), model.mouse_x, model.mouse_y))
+	draw_chips! = |model, frame| Marks.draw!(frame, Segmented.shapes(control(model.view, model.win.w), model.mouse_x, model.mouse_y))
 
 	# each mode's label inside its segment, the one on screen lit
 	chip_texts : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
-	chip_texts = |model, measure| Segmented.texts(control(model.view), measure, [])
+	chip_texts = |model, measure| Segmented.texts(control(model.view, model.win.w), measure, [])
 
-	chip_marks : List(Labels.Mark)
-	chip_marks = Segmented.marks(control(4))
+	chip_marks : F32 -> List(Labels.Mark)
+	chip_marks = |win_w| Segmented.marks(control(4, win_w))
 }
 
 expect Days.group(3) == 4 and Days.group(4) == 4 and Days.group(5) == 4 and Days.group(9) == 9
@@ -86,10 +91,17 @@ expect {
 }
 expect Days.next_view(14) == 15 and Days.next_view(15) == 0 and Days.next_view(3) == 6 and Days.next_view(5) == 6 and Days.next_view(7) == 2 and Days.next_view(11) == 1 and Days.next_view(12) == 1
 expect Days.from_pill(4, 5) == 5 and Days.from_pill(4, 1) == 4 and Days.from_pill(6, 5) == 6
-# a click on a segment picks its mode, the mode on screen chosen; above,
-# below and past the control picks none
-expect Days.mode_at(40.0, 70.0) == 4 and Days.mode_at(100.0, 70.0) == 3 and Days.mode_at(150.0, 70.0) == 5
-expect Days.mode_at(40.0, 100.0) == -1 and Days.mode_at(Segmented.end(Days.control(4)) + 1.0, 70.0) == -1
-expect List.map((Days.control(3)).segs, |s| s.on) == [Bool.False, Bool.True, Bool.False]
-# the titles clear the control
-expect Days.title_x > Segmented.end(Days.control(4))
+# The switch ends on the content's right edge in every mode at every
+# width, and a click picks the segment under it; above, below and left of
+# it picks none.
+expect List.all(
+	[432.0, 500.0, 980.0, 1470.0],
+	|ww| {
+		c = Days.control(4, ww)
+		mid = |i| (List.get(c.segs, i)).map_ok(|s| s.hit.x + s.hit.w / 2.0) ?? 0.0
+		Segmented.end(c) == Theme.right_edge(ww) and c.box.x == Days.switch_x(ww) and List.all([3, 4, 5], |v| (Days.control(v, ww)).box == c.box)
+			and Days.mode_at(ww, mid(0), 70.0) == 4 and Days.mode_at(ww, mid(1), 70.0) == 3 and Days.mode_at(ww, mid(2), 70.0) == 5
+			and Days.mode_at(ww, mid(0), 100.0) == -1 and Days.mode_at(ww, c.box.x - 1.0, 70.0) == -1
+	},
+)
+expect List.map((Days.control(3, 980.0)).segs, |s| s.on) == [Bool.False, Bool.True, Bool.False]

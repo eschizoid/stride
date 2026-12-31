@@ -1387,7 +1387,7 @@ update! = |model0, program_input, io| {
 		# the tabs' mode chips: week, log and year switch the day tab between
 		# the plan, table and heat views, and zones and load switch the weeks
 		# tab the same way, without leaving the tab
-		day_mode = if (Days.is_day(model.view) and d.mouse.is_button_pressed(Left)) (Days.mode_at(m0.x, m0.y)) else if (Weeks.is_week(model.view) and d.mouse.is_button_pressed(Left)) (Weeks.mode_at(m0.x, m0.y)) else if (Map.is_map(model.view) and d.mouse.is_button_pressed(Left)) (Map.mode_at(m0.x, m0.y)) else -1
+		day_mode = if (Days.is_day(model.view) and d.mouse.is_button_pressed(Left)) (Days.mode_at(model.win.w, m0.x, m0.y)) else if (Weeks.is_week(model.view) and d.mouse.is_button_pressed(Left)) (Weeks.mode_at(model.win.w, m0.x, m0.y)) else if (Map.is_map(model.view) and d.mouse.is_button_pressed(Left)) (Map.mode_at(model.win.w, m0.x, m0.y)) else -1
 		view_input =
 			if (nav_click >= 0) (
 				match I64.to_u8_try(nav_click) {
@@ -1692,7 +1692,7 @@ update! = |model0, program_input, io| {
 		}
 		# per-chip, not one wide band: the gaps between chips are not
 		# clickable and must not claim the pointer
-		over_chip = (view2 == 0 and Segmented.hit(Board.range_control(model), m.x, m.y).is_ok()) or (view2 == 1 and (Curve.range_at(model, m.x, m.y).is_ok() or Curve.family_at(Curve.row_of(model), m.x, m.y) != "")) or m.y >= Theme.chip_top and m.y <= Theme.chip_bottom and ((view2 == 8 and Career.kind_chip_at(Career.kind_chips(model), m.x, m.y).is_ok()) or (Days.is_day(view2) and Days.mode_at(m.x, m.y) >= 0) or (Weeks.is_week(view2) and Weeks.mode_at(m.x, m.y) >= 0) or (Map.is_map(view2) and (Map.mode_at(m.x, m.y) >= 0 or Map.place_at(model, m.x, m.y) >= 0)))
+		over_chip = (view2 == 0 and Segmented.hit(Board.range_control(model), m.x, m.y).is_ok()) or (view2 == 1 and (Curve.range_at(model, m.x, m.y).is_ok() or Curve.family_at(Curve.row_of(model), m.x, m.y) != "")) or m.y >= Theme.chip_top and m.y <= Theme.chip_bottom and ((view2 == 8 and Career.kind_chip_at(Career.kind_chips(model), m.x, m.y).is_ok()) or (Days.is_day(view2) and Days.mode_at(model.win.w, m.x, m.y) >= 0) or (Weeks.is_week(view2) and Weeks.mode_at(model.win.w, m.x, m.y) >= 0) or (Map.is_map(view2) and (Map.mode_at(model.win.w, m.x, m.y) >= 0 or Map.place_at(model, m.x, m.y) >= 0)))
 		over_row = view2 == 3 and m.x >= 36.0 and m.x < Table.table_edge(win.w, detail_day2) and (
 			match Table.row_at(Table.page_for(model, cursor2), m.y) {
 				Row(_) => Bool.True

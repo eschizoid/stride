@@ -606,7 +606,7 @@ expect List.all(
 			Ok(_) => Bool.False
 			Err(_) => Bool.True
 		}
-		one and no_row and Map.title_at(m) == Map.title_x and Map.chip_marks(m) == Segmented.marks(Map.control(10))
+		one and no_row and Map.title_end(m) == Map.switch_x(m.win.w) and Map.chip_marks(m) == Segmented.marks(Map.control(10, m.win.w))
 			and List.all([10, 11, 12], |v| Map.hint_for(v, Map.places_shown({ ..m, view: v })) == Map.hint_text(v) and !(Str.contains(Map.hint_text(v), "N next place")))
 			and Map.focus_place(m) == "" and Map.focus_places(m) == ""
 			and Map.cam(m) == Geo.opening(m.map.data.fit, m.map.data.focus, Map.fit_rect_of(m)) and Map.cam({ ..m, map: { ..m.map, place: 1 } }) == Map.cam(m)
@@ -676,7 +676,7 @@ expect List.all(
 				right = Theme.right_edge(m.win.w)
 				shown = List.len(row.shown)
 				above = row.control.box.y + row.control.box.h <= (Map.rect_of(m)).y
-				within = row.control.box.x >= Map.title_x and Segmented.end(row.control) <= right + 0.01 and row.end <= right + 0.01
+				within = row.control.box.x >= Theme.edge_l and row.more.control.box.x + row.more.control.box.w <= Map.switch_x(m.win.w) - Theme.group_gap + 0.01 and row.end == Map.switch_x(m.win.w) - Theme.group_gap
 				named = if (row.more.single) shown == 0 else shown <= n and row.more.label == Map.world_label
 				open_shown = shown == 0 or List.contains(row.shown, m.map.place)
 				above and within and named and open_shown and Str.contains(Map.hint_line(m), "N next place   / find place")

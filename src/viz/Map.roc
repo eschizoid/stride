@@ -59,35 +59,36 @@ Map :: [].{
 	from_pill : U8, U8 -> U8
 	from_pill = |pill, current| if (pill == 10 and is_map(current)) current else pill
 
-	# the mode control from the content's left edge, the mode on screen
-	# chosen (Segmented)
-	control : U8 -> Segmented.Control
-	control = |view| Segmented.from(Theme.edge_l, List.map(modes, |m| m.label), (List.find_first_index(modes, |m| m.v == view)) ?? List.len(modes))
+	# the mode switch ending on the content's right edge in every mode,
+	# the mode on screen chosen (Segmented)
+	control : U8, F32 -> Segmented.Control
+	control = |view, win_w| Segmented.ending(Theme.right_edge(win_w), List.map(modes, |m| m.label), (List.find_first_index(modes, |m| m.v == view)) ?? List.len(modes))
 
 	# the mode a click at (x, y) picks, or -1 when it misses every mode
-	mode_at : F32, F32 -> I64
-	mode_at = |x, y|
-		match Segmented.hit(control(10), x, y) {
+	mode_at : F32, F32, F32 -> I64
+	mode_at = |win_w, x, y|
+		match Segmented.hit(control(10, win_w), x, y) {
 			Ok(i) => (List.get(modes, i)).map_ok(|m| U8.to_i64(m.v)) ?? -1
 			Err(_) => -1
 		}
 
-	# the row right of the control, on the same row: the places' choice row
-	# when the routes gather in two places or more, and the mode's title
-	title_x : F32
-	title_x = Segmented.end(control(10)) + Theme.group_gap
+	# where the switch starts; the places' choice row, when the routes
+	# gather in two places or more, ends group_gap left of it
+	switch_x : F32 -> F32
+	switch_x = |win_w| Theme.right_edge(win_w) - Segmented.span(List.map(modes, |m| m.label))
 
-	# where the title starts: after the places' row, or at title_x
-	title_at : Ui.Model -> F32
-	title_at = |model|
+	# where the room for the mode's title ends: group_gap short of the
+	# places' row, or of the switch
+	title_end : Ui.Model -> F32
+	title_end = |model|
 		match place_row(model) {
-			Ok(r) => r.end + Theme.group_gap
-			Err(_) => title_x
+			Ok(r) => (List.first(r.control.segs)).map_ok(|s| s.hit.x) ?? r.more.control.box.x
+			Err(_) => switch_x(model.win.w)
 		}
 
 	draw_chips! : Ui.Model, Draw.Frame => {}
 	draw_chips! = |model, frame| {
-		Marks.draw!(frame, Segmented.shapes(control(model.view), model.mouse_x, model.mouse_y))
+		Marks.draw!(frame, Segmented.shapes(control(model.view, model.win.w), model.mouse_x, model.mouse_y))
 		match place_row(model) {
 			Ok(r) => {
 				Marks.draw!(frame, Segmented.shapes(r.control, model.mouse_x, model.mouse_y))
@@ -103,7 +104,7 @@ Map :: [].{
 
 	chip_texts : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
 	chip_texts = |model, measure| {
-		modes_texts = Segmented.texts(control(model.view), measure, [])
+		modes_texts = Segmented.texts(control(model.view, model.win.w), measure, [])
 		match place_row(model) {
 			Ok(r) => {
 				b = r.more
@@ -117,8 +118,8 @@ Map :: [].{
 	chip_marks : Ui.Model -> List(Labels.Mark)
 	chip_marks = |model|
 		match place_row(model) {
-			Ok(r) => List.join([Segmented.marks(control(10)), Segmented.marks(r.control), [{ key: "the ${r.more.label} button", box: r.more.control.box }]])
-			Err(_) => Segmented.marks(control(10))
+			Ok(r) => List.join([Segmented.marks(control(10, model.win.w)), Segmented.marks(r.control), [{ key: "the ${r.more.label} button", box: r.more.control.box }]])
+			Err(_) => Segmented.marks(control(10, model.win.w))
 		}
 
 	# ── the places ─────────────────────────────────────────────────────────
@@ -249,7 +250,11 @@ Map :: [].{
 		if places_shown(model) {
 			ps = model.map.data.places
 			open = if (model.map.place < List.len(ps)) model.map.place else 0
-			Ok(row_of(MapPlaces.labels(ps, model.map.names), MapPlaces.names_of(ps, model.map.names), open, title_x, Theme.right_edge(model.win.w), model.map.list.open))
+			x1 = switch_x(model.win.w) - Theme.group_gap
+			r = row_of(MapPlaces.labels(ps, model.map.names), MapPlaces.names_of(ps, model.map.names), open, Theme.edge_l, x1, model.map.list.open)
+			# laid out from the content's left edge, then set to end beside the switch
+			dx = x1 - r.end
+			Ok({ ..r, control: Segmented.across(r.control, dx), more: { ..r.more, control: Segmented.across(r.more.control, dx) }, end: x1 })
 		} else {
 			Err(OnePlace)
 		}
@@ -290,7 +295,7 @@ Map :: [].{
 	list_left = |model| {
 		bx = match more_of(model) {
 			Ok(b) => b.control.box.x
-			Err(_) => title_x
+			Err(_) => Theme.edge_l
 		}
 		MapList.left_of(bx, model.win.w)
 	}
@@ -471,19 +476,20 @@ Map :: [].{
 		{ x: Theme.edge_l, y: top, w: Theme.right_edge(win.w) - Theme.edge_l, h: win.h - top - 48.0 }
 	}
 
-	# A mode's title shares the switch's row while the longest of the three
-	# fits there, after the places' row where one is drawn (title_at), at a
+	# A mode's title shares the switch's row from the content's left edge
+	# while the longest of the three fits there, short of the places' row
+	# where one is drawn (title_end), at a
 	# generous advance per character of its 15-point face, so no face
 	# measures it short of the row; else every mode's title takes a row of
 	# its own under the switch, at the same size, never dropped.
 	title_low : Ui.Model -> Bool
-	title_low = |model| title_below_at(title_at(model), model.win.w)
+	title_low = |model| title_below_at(title_end(model))
 
 	title_below : F32 -> Bool
-	title_below = |win_w| title_below_at(title_x, win_w)
+	title_below = |win_w| title_below_at(switch_x(win_w))
 
-	title_below_at : F32, F32 -> Bool
-	title_below_at = |x, win_w| List.any([10, 11, 12], |v| x + U64.to_f32(Str.count_utf8_bytes(title_text(v))) * 8.6 > Theme.right_edge(win_w))
+	title_below_at : F32 -> Bool
+	title_below_at = |x_end| List.any([10, 11, 12], |v| Theme.edge_l + U64.to_f32(Str.count_utf8_bytes(title_text(v))) * 8.6 + Theme.group_gap > x_end)
 
 	title_row : F32
 	title_row = 26.0
@@ -1789,7 +1795,7 @@ Map :: [].{
 		# where the modes' titles do not fit beside it (title_low), at its
 		# size; the open list's card hangs under the chip row, over that own
 		# row, so while the list is open its field heads the page there
-		tx = title_at(model)
+		tx = Theme.edge_l
 		title_fits = !(title_low(model))
 		List.join([
 			if (title_fits) [fix(Scene.prose(title_text(model.view), 15.0, Theme.ink_muted), tx, 70.0, Left, panel)] else if (list_open(model)) [] else [fix(Scene.prose(title_text(model.view), 15.0, Theme.ink_muted), Theme.edge_l, 70.0 + title_row, Left, panel)],
@@ -1955,11 +1961,14 @@ expect List.all([0, 3, 4, Db.route_kind], |k| Map.fade(Map.style(k), Geo.max_mpp
 # the mode on screen while from elsewhere it opens the routes
 expect List.all([10, 11, 12], Map.is_map) and !(Map.is_map(9)) and !(Map.is_map(13)) and Map.group(12) == 10 and Map.group(8) == 8 and Map.from_pill(10, 11) == 11 and Map.from_pill(10, 4) == 10 and Map.from_pill(6, 12) == 6
 
-# a click on a segment picks its mode, and one past the control or off its row picks none
+# the switch ends on the content's right edge; a click on a segment picks
+# its mode, and one left of the control or off its row picks none
 expect {
-	segs = (Map.control(10)).segs
+	ww = 980.0
+	c = Map.control(10, ww)
+	segs = c.segs
 	x = |i| ((List.get(segs, i)) ?? { label: "", box: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, hit: { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, on: Bool.False }).box.x
-	Map.mode_at(x(1) + 10.0, 70.0) == 11 and Map.mode_at(x(2) + 1.0, 80.0) == 12 and Map.mode_at(Segmented.end(Map.control(10)) + 2.0, 70.0) == -1 and Map.mode_at(x(0) + 10.0, 90.0) == -1
+	Segmented.end(c) == Theme.right_edge(ww) and c.box.x == Map.switch_x(ww) and Map.mode_at(ww, x(1) + 10.0, 70.0) == 11 and Map.mode_at(ww, x(2) + 1.0, 80.0) == 12 and Map.mode_at(ww, c.box.x - 2.0, 70.0) == -1 and Map.mode_at(ww, x(0) + 10.0, 90.0) == -1
 }
 
 # the clock reads hours and minutes into each session

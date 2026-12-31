@@ -34,26 +34,26 @@ Weeks :: [].{
 	from_pill : U8, U8 -> U8
 	from_pill = |pill, current| if (pill == 6 and is_week(current)) current else pill
 
-	# the mode control from the content's left edge, the mode on screen
-	# chosen (Segmented)
-	control : U8 -> Segmented.Control
-	control = |view| Segmented.from(Theme.edge_l, List.map(modes, |m| m.label), (List.find_first_index(modes, |m| m.v == view)) ?? List.len(modes))
+	# the mode switch ending on the content's right edge, every view's
+	# title row (Chrome.title_row), the mode on screen chosen (Segmented)
+	control : U8, F32 -> Segmented.Control
+	control = |view, win_w| Segmented.ending(Theme.right_edge(win_w), List.map(modes, |m| m.label), (List.find_first_index(modes, |m| m.v == view)) ?? List.len(modes))
 
 	# the control's foot: a click below it lands on the bars
 	chip_bottom : F32
 	chip_bottom = Theme.chip_bottom
 
 	# the view a click at (x, y) picks, or -1 when it misses every mode
-	mode_at : F32, F32 -> I64
-	mode_at = |x, y|
-		match Segmented.hit(control(6), x, y) {
+	mode_at : F32, F32, F32 -> I64
+	mode_at = |win_w, x, y|
+		match Segmented.hit(control(6, win_w), x, y) {
 			Ok(i) => (List.get(modes, i)).map_ok(|m| U8.to_i64(m.v)) ?? -1
 			Err(_) => -1
 		}
 
-	# each mode's title starts right of the control, on the same row
-	title_x : F32
-	title_x = Segmented.end(control(6)) + Theme.group_gap
+	# the switch's width, the one control on the title row
+	switch_w : F32
+	switch_w = Segmented.span(List.map(modes, |m| m.label))
 
 	# ── the bar band both modes draw: twelve slots across the panel ──────
 	# A gutter at the band's left holds the scale's labels, so a label never
@@ -332,14 +332,14 @@ Weeks :: [].{
 
 	# the control's shapes; its labels are fixed text in each mode's scene
 	draw_chips! : Ui.Model, Draw.Frame => {}
-	draw_chips! = |model, frame| Marks.draw!(frame, Segmented.shapes(control(model.view), model.mouse_x, model.mouse_y))
+	draw_chips! = |model, frame| Marks.draw!(frame, Segmented.shapes(control(model.view, model.win.w), model.mouse_x, model.mouse_y))
 
 	# each mode's label inside its segment, the one on screen lit
 	chip_texts : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
-	chip_texts = |model, measure| Segmented.texts(control(model.view), measure, [])
+	chip_texts = |model, measure| Segmented.texts(control(model.view, model.win.w), measure, [])
 
-	chip_marks : List(Labels.Mark)
-	chip_marks = Segmented.marks(control(6))
+	chip_marks : F32 -> List(Labels.Mark)
+	chip_marks = |win_w| Segmented.marks(control(6, win_w))
 
 	# the header row under the chips: the week in focus, read from both
 	# modes, or nothing with no week in focus; on a narrow window, the
@@ -431,10 +431,20 @@ Weeks :: [].{
 expect Weeks.partial(6) and !Weeks.partial(7)
 expect Weeks.group(6) == 6 and Weeks.group(7) == 6 and Weeks.group(4) == 4
 expect Weeks.from_pill(6, 7) == 7 and Weeks.from_pill(6, 1) == 6 and Weeks.from_pill(8, 7) == 8
-expect Weeks.mode_at(40.0, 70.0) == 6 and Weeks.mode_at(100.0, 70.0) == 7
-expect Weeks.mode_at(40.0, 100.0) == -1 and Weeks.mode_at(93.0, 70.0) == 7 and Weeks.mode_at(Segmented.end(Weeks.control(6)) + 1.0, 70.0) == -1
-# the titles clear the control, the mode on screen chosen
-expect Weeks.title_x > Segmented.end(Weeks.control(7)) and List.map((Weeks.control(7)).segs, |s| s.on) == [Bool.False, Bool.True]
+# the switch ends on the content's right edge at every width, and a
+# click picks the segment under it: zones at its left end, load at its
+# right; above, below and left of it picks none. The mode on screen is
+# the one chosen.
+expect List.all(
+	[432.0, 500.0, 980.0, 1470.0],
+	|ww| {
+		c = Weeks.control(6, ww)
+		Segmented.end(c) == Theme.right_edge(ww) and c.box.w == Weeks.switch_w
+			and Weeks.mode_at(ww, c.box.x + 1.0, 70.0) == 6 and Weeks.mode_at(ww, Segmented.end(c) - 1.0, 70.0) == 7
+			and Weeks.mode_at(ww, c.box.x + 1.0, 100.0) == -1 and Weeks.mode_at(ww, c.box.x - 1.0, 70.0) == -1
+	},
+)
+expect List.map((Weeks.control(7, 980.0)).segs, |s| s.on) == [Bool.False, Bool.True]
 # twelve slots inside the zones card over a 980-wide panel, 67 wide from
 # 120 to 924: the first and last slot, the gutter, the header, the rows
 # under the band, below them, and no weeks

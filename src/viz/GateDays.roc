@@ -805,7 +805,7 @@ expect {
 	m0 = { ..GateKit.empty_model({ w: 1280.0, h: 800.0 }), view: 4 }
 	rows = [{ ..Plan.blank_row, wi: 2, status: "done", act_name: "Ride", act_secs: 3600, act_load: 60 }]
 	m = GateKit.with_plan(m0, |t| { ..t, rows, week: { done: 1, total: 4 } })
-	b = Plan.pip_box(1280.0, 2)
+	b = Plan.pip_box(m, 2)
 	over = { ..m, mouse_x: b.x + 2.0, mouse_y: b.y + 2.0 }
 	Plan.pip_said(over) == Ok("Wed: done") and Plan.pip_said({ ..m, mouse_x: 0.0, mouse_y: 0.0 }) == Err(NoPip)
 }

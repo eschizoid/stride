@@ -123,14 +123,15 @@ by a square in their own ink, so they never read as negative form.
 
 ## The day tab: week, log and year
 
-One nav pill, `plan`, holds three day-by-day modes, picked by a segmented control at the left of the header: `week` (the
-plan view below, the default), `log` (the data table in one card under its position caption, its rows filling the card
-down to its foot by their own heights, its fitness, fatigue, form and load right-aligned so the digits line up, walked a
-day at a time by the left and right arrows, the up and down arrows or a wheel notch; a day under one point of load reads
-`unscored` when it held a session and `rest` when it held none, as `stride load` prints it) and `year` (the heat view).
-Each mode keeps its own view id on the bus - 4 for week, 3 for log, 5 for year - so a directive for any of them lands on
-this tab in that mode, and a capture is named for its mode (`plan.png`, `data-table.png`, `heat.png`). Clicking the pill
-from another view opens `week`; clicking it from inside the tab keeps the mode on screen.
+One nav pill, `plan`, holds three day-by-day modes, picked by a segmented control that ends on the header's right edge
+in every mode, the week's pips and count left of it on the plan, so a click never moves it: `week` (the plan view below,
+the default), `log` (the data table in one card under its position caption, its rows filling the card down to its foot
+by their own heights, its fitness, fatigue, form and load right-aligned so the digits line up, walked a day at a time by
+the left and right arrows, the up and down arrows or a wheel notch; a day under one point of load reads `unscored` when
+it held a session and `rest` when it held none, as `stride load` prints it) and `year` (the heat view). Each mode keeps
+its own view id on the bus - 4 for week, 3 for log, 5 for year - so a directive for any of them lands on this tab in
+that mode, and a capture is named for its mode (`plan.png`, `data-table.png`, `heat.png`). Clicking the pill from
+another view opens `week`; clicking it from inside the tab keeps the mode on screen.
 
 ## The plan view
 
@@ -212,7 +213,7 @@ A directive with view 5 opens it.
 
 ## The weeks tab: zones and load
 
-One nav pill, `weeks`, holds the two twelve-week charts, picked by a segmented control at the left of the header:
+One nav pill, `weeks`, holds the two twelve-week charts, picked by a segmented control on the header's right edge:
 `zones` (the easy, moderate and hard split, the default) and `load` (the fitness each week gained or lost, and its
 load). Both chart the same Monday weeks in the same slots, with the scale's labels in a gutter at the plot's left, so no
 label shares a slot with a bar. Under every bar the week's date leads the rows the mode reads it by (in zones its hours
@@ -726,11 +727,11 @@ value and what became of its last write.
 ## The map view
 
 The `map` pill opens the map tab, which draws every stored GPS route over a street map, in Web Mercator with north up.
-Like the day tab it has modes, switched by a segmented control in its header, each its own view so a directive or a
-capture names it: routes (view 10, captured as `map.png`), heat (11, `map-heat.png`) and play (12, `map-play.png`). The
-routes are the answers `stride sync` stores, one per outdoor session, each decoded by `core.Route`, the rule the engine
-uses to tell a route from the no-GPS marker, and they draw over the street map in their sports' colours, each a chart
-line two pixels wide with round ends, drawn through the chart module.
+Like the day tab it has modes, switched by a segmented control on its header's right edge, each its own view so a
+directive or a capture names it: routes (view 10, captured as `map.png`), heat (11, `map-heat.png`) and play (12,
+`map-play.png`). The routes are the answers `stride sync` stores, one per outdoor session, each decoded by `core.Route`,
+the rule the engine uses to tell a route from the no-GPS marker, and they draw over the street map in their sports'
+colours, each a chart line two pixels wide with round ends, drawn through the chart module.
 
 The street map is OpenStreetMap's data as OpenFreeMap serves it: vector tiles in the OpenMapTiles schema, which the
 window fetches itself as the view needs them. Water and parks (parks, nature reserves, grass and wood, but not private
@@ -840,26 +841,26 @@ CI runs it on the beginner fake athlete in her `viz-shapes` job, under Xvfb. Eac
 close zooms and a sparse one for wide zooms, since a full backfill holds millions of points and every repaint walks the
 list it draws.
 
-When the routes gather in more than one place, as a trip abroad makes them, the chip row right of the modes names every
-place in a choice row of its own (`MapPlaces`, `Map.place_row`). The places are `Geo.focus`'s clusters, the rule applied
-again to the routes no cluster holds yet (`Geo.places`), so the first place is the cluster the map opens on and the map
-opens exactly where it did before. The first place stands first; the others follow the newest first. Each reads its
-name, the routes that start there and the day the newest started, `Lakeside 4, Dec 14`, the year added for a day before
-the newest route's year. Until a tile names it, a place is named by the two sport families it holds the most routes of
-(`Ride/Run`), never by its coordinates. Two places the street map gives one name each take a compass word from where
-their starts stand against the mean of theirs, `Portland west` and `Portland east`, before a name is cut to 18 bytes
-with three dots, so the row, the list, the focus row and `stride viz` agree. A click on a place, or `N`, which steps to
-the next and from the last back to the first, glides the map to that place, framed as the first place is, and closes a
-card; `0` returns to the first. Heat and play follow the same camera. After the places stands the button that opens the
-world map of them and their list, Lucide's globe and the words `world map`, the same however many places the row leaves
-out. Where the row cannot hold every whole label beside the button, every place reads its name alone; where it cannot
-hold those, it shows the first places by name, the open one among them; and where not even one place fits beside it, the
-button stands alone, naming the open place cut with three dots to the room. The row stands on the chip row, above the
-map, so it covers no route. An athlete whose routes gather in one place sees no row, no button, and neither `N` nor `/`
-in the footer. The focus row names the open place (`place`) and every place (`places`, one to a line), as the row writes
-them, while a map mode shows two places or more, and a directive's `place` opens a place by its index there, whether or
-not the row gives it a tab, and its `map_id` opens the map on that session's route with its card up; either switches to
-the routes when the directive names no view.
+When the routes gather in more than one place, as a trip abroad makes them, the chip row left of the modes names every
+place in a choice row of its own, ending beside them (`MapPlaces`, `Map.place_row`). The places are `Geo.focus`'s
+clusters, the rule applied again to the routes no cluster holds yet (`Geo.places`), so the first place is the cluster
+the map opens on and the map opens exactly where it did before. The first place stands first; the others follow the
+newest first. Each reads its name, the routes that start there and the day the newest started, `Lakeside 4, Dec 14`, the
+year added for a day before the newest route's year. Until a tile names it, a place is named by the two sport families
+it holds the most routes of (`Ride/Run`), never by its coordinates. Two places the street map gives one name each take a
+compass word from where their starts stand against the mean of theirs, `Portland west` and `Portland east`, before a
+name is cut to 18 bytes with three dots, so the row, the list, the focus row and `stride viz` agree. A click on a place,
+or `N`, which steps to the next and from the last back to the first, glides the map to that place, framed as the first
+place is, and closes a card; `0` returns to the first. Heat and play follow the same camera. After the places stands the
+button that opens the world map of them and their list, Lucide's globe and the words `world map`, the same however many
+places the row leaves out. Where the row cannot hold every whole label beside the button, every place reads its name
+alone; where it cannot hold those, it shows the first places by name, the open one among them; and where not even one
+place fits beside it, the button stands alone, naming the open place cut with three dots to the room. The row stands on
+the chip row, above the map, so it covers no route. An athlete whose routes gather in one place sees no row, no button,
+and neither `N` nor `/` in the footer. The focus row names the open place (`place`) and every place (`places`, one to a
+line), as the row writes them, while a map mode shows two places or more, and a directive's `place` opens a place by its
+index there, whether or not the row gives it a tab, and its `map_id` opens the map on that session's route with its card
+up; either switches to the routes when the directive names no view.
 
 The button, or `/`, opens the list of places (`MapList`, `UpdateList`): a card hung under the chip row from the button,
 moved left to stay inside the content's edge, 344 points wide on a Full or Half view and the content's width on a Narrow
@@ -2061,10 +2062,10 @@ under the grid.
 The chrome every view shares (the wordmark, the update chip, the coach chip, the nav pills, the recording badge and the
 XP rail's level) is defined once in `src/viz/Chrome.roc`. `main.roc` draws it from those definitions, and each view
 registers it as fixed text and its pills and the XP rail as obstacles, so a view label can neither land on it nor drift
-from where it is drawn. On the career view the level and streak chips share the header row with the subtitle and the
-kind control and yield to them; the rail's hover sheet carries the level and the streak either way. The day tab's and
-the weeks tab's mode controls draw their shapes under the view, and each mode writes their labels as fixed text in its
-own scene.
+from where it is drawn. On the career view the kind control ends on the header row's right edge, and the level and
+streak chips stand between the subtitle and it, yielding to the subtitle; the rail's hover sheet carries the level and
+the streak either way. The day tab's and the weeks tab's mode controls draw their shapes under the view, and each mode
+writes their labels as fixed text in its own scene.
 
 Every row where the athlete picks one option of a group is a segmented control, laid out, drawn and hit-tested by one
 module, `src/viz/Segmented.roc`: the form board's and the power view's range, the power view's sports, its power and
