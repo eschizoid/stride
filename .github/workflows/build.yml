@@ -18,7 +18,7 @@ jobs:
       matrix:
         module: [GateCareer, GateWeeks, GateDays, GateMap, GateEmpty, Gate, Career, CareerTiles, Map, Plan, Health, Shapes]
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - name: Set up Roc
