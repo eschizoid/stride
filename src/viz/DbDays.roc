@@ -429,7 +429,7 @@ DbDays :: [].{
 		match db.query!(day_detail_q, [{ name: ":d", value: String(day) }]) {
 			Err(_) => [{ title: detail_error_text, stats: "", extra: "", zones: [] }]
 			Ok(rows) =>
-				if (List.is_empty(rows)) [{ title: "rest day - no activities", stats: "", extra: "", zones: [] }]
+				if (List.is_empty(rows)) [{ title: "no activities on this day", stats: "", extra: "", zones: [] }]
 				else
 				# corruption surfaces PER ROW: an unreadable activity renders as
 				# its own error line while its neighbors still show

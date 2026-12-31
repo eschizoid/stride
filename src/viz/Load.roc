@@ -472,7 +472,7 @@ Load :: [].{
 			bus_out: Bool.False,
 			bus_clock: 0,
 			last_focus: { view: -1, range: -1, cursor_day: "", trace_day: "", ghost_day: "", trace_id: -1, ghost_id: -1, detail_day: "", sport: "", family: "", curve_family: "", curve_short: -1, map_id: -1, weather: "", sync_state: "", sync_new: 0, layers: "", pane: "", week: "", setting: "", text_size: -1, place: "", places: "", lift: "", demo: "", demo_mistake: "", demo_form: "", demo_muscle: "", demo_why: "" },
-			day_notes: loaded.nts,
+			day_notes: Db.with_today(loaded.nts, (List.last(loaded.s.days)) ?? ""),
 			day_counts: loaded.dsc,
 			bus_note: loaded.bn,
 			heat: loaded.ht,

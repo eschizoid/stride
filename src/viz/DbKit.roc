@@ -470,7 +470,28 @@ DbKit :: [].{
 	# whether the day held a session: load_day_notes! lists every day an
 	# activity sits on, scored or not
 	held : List({ day : Str, note : Str }), Str -> Bool
-	held = |notes, dy| List.any(notes, |x| x.day == dy)
+	held = |notes, dy| List.any(notes, |x| x.day == dy and x.note != not_yet)
+
+	# today's note while nothing is recorded on it: the day is not over, so
+	# it is no rest day yet
+	not_yet : Str
+	not_yet = "nothing yet today"
+
+	# the notes with today's, the series' last day, where no session sits
+	with_today : List({ day : Str, note : Str }), Str -> List({ day : Str, note : Str })
+	with_today = |notes, today| if (today == "" or List.any(notes, |x| x.day == today)) notes else List.append(notes, { day: today, note: not_yet })
+
+	# a day's load as its row and its card write it: load_text, and "-" on a
+	# today with nothing recorded yet
+	load_cell : List({ day : Str, note : Str }), Str, F32 -> Str
+	load_cell = |notes, dy, tss| if (note_for(notes, dy) == not_yet) "-" else load_text(tss, held(notes, dy))
+
+	expect {
+		notes = with_today([{ day: "2026-11-28", note: "Run session 1" }], "2026-11-30")
+		note_for(notes, "2026-11-30") == not_yet and !(held(notes, "2026-11-30")) and load_cell(notes, "2026-11-30", 0.0) == "-"
+			and note_for(notes, "2026-11-29") == "rest day" and load_cell(notes, "2026-11-29", 0.0) == "rest"
+			and with_today(notes, "2026-11-28") == notes
+	}
 
 	expect held([{ day: "2026-11-28", note: "Run session 1" }], "2026-11-28") and !(held([{ day: "2026-11-28", note: "Run session 1" }], "2026-11-29"))
 

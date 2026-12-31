@@ -1468,7 +1468,7 @@ Board :: [].{
 		fix = |it, x, y, align| Scene.fixed(measure, it, { x, y, align }, box)
 		load_row = match planned {
 			Ok(pd) => planned_load_row(pd)
-			Err(_) => { lbl: "Load", v: Db.load_text(hp.tss, Db.held(model.day_notes, day)) }
+			Err(_) => { lbl: "Load", v: Db.load_cell(model.day_notes, day, hp.tss) }
 		}
 		head = match planned {
 			Ok(_) => "${day} projected"

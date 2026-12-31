@@ -322,7 +322,7 @@ Table :: [].{
 	# fitness, fatigue and form, and its load, which reads unscored rather
 	# than rest on a day whose notes hold a session (Db.load_text)
 	row_cells : List({ day : Str, note : Str }), Str, Db.Point -> List(Str)
-	row_cells = |notes, day, r| [day, Db.reading(r.ctl), Db.reading(r.atl), Db.reading(r.tsb), Db.load_text(r.tss, Db.held(notes, day))]
+	row_cells = |notes, day, r| [day, Db.reading(r.ctl), Db.reading(r.atl), Db.reading(r.tsb), Db.load_cell(notes, day, r.tss)]
 
 	# The day-detail panel: it opens over the right half when a row is
 	# clicked, and the same row again closes it. Its left edge comes from

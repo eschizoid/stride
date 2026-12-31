@@ -518,22 +518,24 @@ Chrome :: [].{
 
 	# the recording badge's dot and the text beside it: a running recording
 	# first, then the S or V key's note while it is fresh, then how the last
-	# recording ended. The running recording's badge stands at the footer's
-	# right end, ending on the content's right edge, its dot rec_dot_room
-	# short of its words, and the footer's hints end foot_gap short of the
-	# dot (foot_end); the notes stand under the title row's right end.
+	# recording ended. All of them stand at the footer's right end, ending on
+	# the content's right edge, a running recording's dot rec_dot_room short
+	# of its words, and the footer's hints end foot_gap short of them
+	# (foot_end).
 	rec_text : Ui.Model, Scene.Measure -> Try({ text : Str, at : Scene.Anchor, color : Color.Rgba, dot : Bool }, [Idle])
 	rec_text = |model, measure| {
 		w = model.win.w
+		# every one of them ends at the footer's right end
+		end = { x: Theme.right_edge(w), y: model.win.h - foot_rise + 1.0, align: Right }
 		note = model.key_note
 		fresh = note.text != "" and model.tick >= note.at and model.tick - note.at < note_ticks
 		match model.rec_status {
 			Active(af) => {
 				text = rec_words(af.frames)
-				Ok({ text, at: { x: Theme.right_edge(w) - measure(text, rec_size, Data), y: model.win.h - foot_rise + 1.0, align: Left }, color: Theme.alarm_c, dot: Bool.True })
+				Ok({ text, at: { ..end, x: Theme.right_edge(w) - measure(text, rec_size, Data), align: Left }, color: Theme.alarm_c, dot: Bool.True })
 			}
-			_ if fresh => Ok({ text: note.text, at: { x: w - 40.0, y: 58.0, align: Right }, color: if (note.bad) Theme.alarm_c else Theme.tsb_c, dot: Bool.False })
-			Finished(ff) => Ok({ text: "recording saved to captures/ (${U64.to_str(ff.bytes / 1024)}kb)", at: { x: w - 40.0, y: 58.0, align: Right }, color: Theme.tsb_c, dot: Bool.False })
+			_ if fresh => Ok({ text: note.text, at: end, color: if (note.bad) Theme.alarm_c else Theme.tsb_c, dot: Bool.False })
+			Finished(ff) => Ok({ text: "recording saved to captures/ (${U64.to_str(ff.bytes / 1024)}kb)", at: end, color: Theme.tsb_c, dot: Bool.False })
 			Failed(ff2) => {
 				why = match ff2.reason {
 					PathInvalid | PathEscapesOutputDir => "bad path"
@@ -542,7 +544,7 @@ Chrome :: [].{
 					WriteFailed => "could not write captures/"
 					EncodeFailed | UnsupportedFormat => "the encoder refused the recording"
 				}
-				Ok({ text: "recording failed: ${why}   V retries", at: { x: w - 40.0, y: 58.0, align: Right }, color: Theme.alarm_c, dot: Bool.False })
+				Ok({ text: "recording failed: ${why}   V retries", at: end, color: Theme.alarm_c, dot: Bool.False })
 			}
 			Idle => Err(Idle)
 		}
@@ -579,13 +581,13 @@ Chrome :: [].{
 	rec_dot_room = 14.0
 
 	# where the footer's hints, and a note a view writes at the footer's
-	# right, end: the content's right edge, or foot_gap short of a running
-	# recording's badge
+	# right, end: the content's right edge, or foot_gap short of the badge or
+	# the note standing there (rec_text)
 	foot_end : Ui.Model, Scene.Measure -> F32
 	foot_end = |model, measure|
-		match model.rec_status {
-			Active(af) => Theme.right_edge(model.win.w) - measure(rec_words(af.frames), rec_size, Data) - rec_dot_room - foot_gap
-			_ => Theme.right_edge(model.win.w)
+		match rec_text(model, measure) {
+			Ok(r) => Theme.right_edge(model.win.w) - measure(r.text, rec_size, Data) - (if (r.dot) rec_dot_room else 0.0) - foot_gap
+			Err(_) => Theme.right_edge(model.win.w)
 		}
 
 	# The XP rail's column at the panel's left: the rail and the level

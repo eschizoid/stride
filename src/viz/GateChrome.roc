@@ -29,6 +29,15 @@ import Ui
 import Zones
 
 GateChrome :: [].{
+	# a view with each note the footer's right end may hold
+	noted_states : Ui.Model -> List({ m : Ui.Model, t : Str })
+	noted_states = |m| [
+		{ m: { ..m, key_note: { text: "screenshot saved to captures/session-trace.png", bad: Bool.False, at: m.tick } }, t: "screenshot saved" },
+		{ m: { ..m, key_note: { text: "recording waits for the window to finish loading", bad: Bool.True, at: m.tick } }, t: "recording waits" },
+		{ m: { ..m, rec_status: Finished({ frames: 900, bytes: 12000000 }) }, t: "recording saved" },
+		{ m: { ..m, rec_status: Failed({ frames: 900, reason: EncodeFailed }) }, t: "recording failed" },
+	]
+
 	# The chrome's gate: the title row's chips, the footers, the boot splash
 	# and the XP rail's sheet. Its fixtures here, its expects below the
 	# block, on the athletes, faces, sizes and judges of GateKit and the
@@ -377,4 +386,20 @@ expect {
 			and GateChrome.chrome_clean(m, face)
 	}
 	List.all(GateEmpty.empty_models, |e| ok(rec(e.model), GateKit.measure) and ok(rec(GateKit.builtin_model(e.model)), GateKit.builtin_measure))
+}
+
+# The notes a key press leaves and how a recording ended stand where the
+# badge does, whole and clear of every text and shape, at every gate size
+# in both faces.
+expect {
+	bad = |m, face| List.join(
+		List.map(
+			GateChrome.noted_states(m),
+			|s| {
+				owned = GateEmpty.view_owned(s.m, face)
+				if (List.len(List.keep_if(owned, |o| Str.contains(o.key, s.t))) == 1 and GateKit.judge(owned, GateEmpty.view_marks(s.m, face)) == [] and GateChrome.chrome_clean(s.m, face)) [] else ["${s.t} at ${GateKit.size_name(s.m.win)}"]
+			},
+		),
+	)
+	List.join(List.map(GateEmpty.empty_models, |e| List.concat(bad(e.model, GateKit.measure), bad(GateKit.builtin_model(e.model), GateKit.builtin_measure)))) == []
 }

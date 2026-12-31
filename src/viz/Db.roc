@@ -73,6 +73,8 @@ Db :: [].{
 	work_of = DbKit.work_of
 	units! = DbKit.units!
 	note_for = DbKit.note_for
+	with_today = DbKit.with_today
+	load_cell = DbKit.load_cell
 	held = DbKit.held
 	cap_name = DbKit.cap_name
 	json_string = DbKit.json_string
