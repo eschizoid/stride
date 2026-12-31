@@ -402,14 +402,23 @@ shade_for_test : DemoPose.KitShade
 shade_for_test = { plate: { r: 77, g: 90, b: 104 }, handle: { r: 138, g: 155, b: 176 }, bright: 1 }
 
 # a cylinder is two rings and two capped ends, a box six faces, a ball a
-# grid of rows and columns, a floor disc a fan
+# grid of rows and columns, a floor shadow a fan and rings round it
 expect {
 	ls = DemoPose.lights_for({ x: 0, y: 0, z: 1 }, { x: 0, y: 0, z: 1 }, 1)
 	part = |shape| { shape, width: 0.1, depth: 0.1, colour: 0, ends: Fixed({ x: 0, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }) }
 	mesh = |shape| DemoPose.part_mesh(part(shape), { x: 0, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }, ls, shade_for_test)
 	counts = |m| (List.len(m.verts), List.len(m.indices))
 	counts(mesh(Cylinder)) == (50, 144) and counts(mesh(Box)) == (24, 36) and counts(mesh(Ball)) == (91, 432)
-		and counts(DemoPose.disc(0, 0, 0, 1, { r: 0, g: 0, b: 0 }, 0)) == (25, 72)
+		and counts(DemoPose.soft_spot(0, 0, 0, 1, { r: 0, g: 0, b: 0 }, 255, 0)) == (97, 504)
+}
+
+# a floor shadow is darkest in its middle, lighter ring by ring, and gone
+# at its outer ring, so it has no edge
+expect {
+	s = DemoPose.soft_spot(0, 0, 0, 1, { r: 0, g: 0, b: 0 }, 240, 0)
+	ring = |i| List.get(s.verts, 1 + i * DemoPose.spot_sides).map_ok(|v| v.alpha).ok_or(255)
+	mid = List.first(s.verts).map_ok(|v| v.alpha).ok_or(0)
+	mid == 240 and ring(0) < mid and ring(1) < ring(0) and ring(2) < ring(1) and ring(3) == 0
 }
 
 # a cylinder's side keeps its half width from the line between its ends

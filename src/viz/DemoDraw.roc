@@ -18,8 +18,9 @@ DemoDraw :: [].{
 	Rgb : DemoPose.Rgb
 	# Every colour the demo draws, chosen by the caller:
 	#  - ground: the stage behind the body
-	#  - floor, floor_scale: flat discs at the clip's soft spots on the
-	#    floor, each that share of the spot's radius
+	#  - floor, floor_scale, floor_dark: soft shadows at the clip's soft spots
+	#    on the floor, each fading out at that share of the spot's radius, its
+	#    alpha in the middle floor_dark
 	#  - figure, figure_dim, light: the body's tint (times its light and its
 	#    skin picture), the tint it drops to while a mistake is shown, and how
 	#    bright the light is
@@ -35,6 +36,7 @@ DemoDraw :: [].{
 		ground : Rgb,
 		floor : Rgb,
 		floor_scale : F32,
+		floor_dark : U8,
 		figure : Rgb,
 		figure_dim : Rgb,
 		light : F32,
@@ -70,7 +72,8 @@ DemoDraw :: [].{
 	facts_of = |e| { shares: List.map(e.muscles, |m| m.share), regions: List.map(e.mistakes, |m| { id: m.id, region: m.region }) }
 
 	# The designed look, in the window's tokens: the card behind the body,
-	# the panel's dark for the floor, the muted ink for the body and the faint
+	# the window's own ground, its darkest, for the floor's shadows, the muted
+	# ink for the body and the faint
 	# ink while a mistake is shown, the alarm on a wrong form and the
 	# brightest ink on a right one, the first zone grey for plates, pads and
 	# frames and the faint ink for handles and bars. The muscles wear the working
@@ -78,8 +81,9 @@ DemoDraw :: [].{
 	look : Look
 	look = {
 		ground: rgb_of(Theme.card),
-		floor: rgb_of(Theme.panel),
-		floor_scale: 0.8,
+		floor: rgb_of(Theme.bg),
+		floor_scale: 1.3,
+		floor_dark: 255,
 		figure: rgb_of(Theme.ink_muted),
 		figure_dim: rgb_of(Theme.ink_faint),
 		light: 1,
@@ -370,17 +374,23 @@ DemoDraw :: [].{
 	vertex : { at : DemoData.V3, tint : Rgb } -> Draw.TexturedVertex3D
 	vertex = |v| { position: { x: v.at.x, y: v.at.y, z: v.at.z }, uv: { x: 0.5, y: 0.5 }, tint: to_rgba(v.tint) }
 
-	# Flat discs at the clip's soft spots on the floor, just under it.
+	# Soft shadows at the clip's soft spots on the floor, just under it, each
+	# a little above the one before, so where two meet both darken the floor.
 	floor_mesh : DemoData.Clip, Look -> Mesh
-	floor_mesh = |clip, l|
-		List.fold(
-			clip.shadows,
-			{ verts: [], indices: [] },
-			|acc, s| {
-				d = DemoPose.disc(s.x, s.z, -0.002, s.radius * l.floor_scale, l.floor, List.len(acc.verts).to_u32_wrap())
-				{ verts: List.concat(acc.verts, List.map(d.verts, vertex)), indices: List.concat(acc.indices, d.indices) }
-			},
-		)
+	floor_mesh = |clip, l| {
+		var $verts = []
+		var $indices = []
+		var $y = -0.004
+		for s in clip.shadows {
+			d = DemoPose.soft_spot(s.x, s.z, $y, s.radius * l.floor_scale, l.floor, l.floor_dark, List.len($verts).to_u32_wrap())
+			for v in d.verts {
+				$verts = List.append($verts, { position: { x: v.at.x, y: v.at.y, z: v.at.z }, uv: { x: 0.5, y: 0.5 }, tint: Color.rgba(v.tint.r, v.tint.g, v.tint.b, v.alpha) })
+			}
+			$indices = List.concat($indices, d.indices)
+			$y = $y + 0.0001
+		}
+		{ verts: $verts, indices: $indices }
+	}
 
 	# The surface of the water a swimming clip moves in, drawn after the rest
 	# so the body shows through it; none for a clip on dry land.

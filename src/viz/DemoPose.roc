@@ -618,29 +618,49 @@ DemoPose :: [].{
 		}
 	}
 
-	# A flat disc on the floor, unlit, its points around (x, z) at height y.
-	disc : F32, F32, F32, F32, Rgb, U32 -> { verts : List({ at : V3, tint : Rgb }), indices : List(U32) }
-	disc = |x, z, y, r, colour, start| {
-		n = 24
-		rim = List.map(
-			upto(n),
-			|k| {
-				ang = 2 * 3.14159265 * k.to_f32() / n.to_f32()
-				{ at: { x: x + r * F32.cos(ang), y, z: z + r * F32.sin(ang) }, tint: colour }
-			},
-		)
-		m = n.to_u32_wrap()
-		{
-			verts: List.prepend(rim, { at: { x, y, z }, tint: colour }),
-			indices: List.join(
-				List.map(
-					upto(n),
-					|k0| {
-						k = k0.to_u32_wrap()
-						[start, start + 1 + (k + 1) % m, start + 1 + k]
-					},
-				),
-			),
+	# A soft shadow on the floor around (x, z) at height y, unlit: a middle
+	# point and rings out to `r`, its alpha `dark` in the middle and easing to
+	# nothing at the outer ring, so it is darkest where the body touches the
+	# floor and has no edge.
+	Spot : { verts : List({ at : V3, tint : Rgb, alpha : U8 }), indices : List(U32) }
+
+	# rings round the middle, and points round a ring
+	spot_rings : U64
+	spot_rings = 4
+
+	spot_sides : U64
+	spot_sides = 24
+
+	soft_spot : F32, F32, F32, F32, Rgb, U8, U32 -> Spot
+	soft_spot = |x, z, y, r, colour, dark, start| {
+		var $verts = List.with_capacity(1 + spot_rings * spot_sides)
+		$verts = List.append($verts, { at: { x, y, z }, tint: colour, alpha: dark })
+		for ring in upto(spot_rings) {
+			t = (ring + 1).to_f32() / spot_rings.to_f32()
+			# the picture blends alpha into its own alpha and the stage blends it
+			# again, so the floor darkens by about the cube of the alpha; its cube
+			# root keeps the eased fall-off
+			alpha = to_u8(dark.to_f32() * F32.pow(1 - t * t * (3 - 2 * t), 1.0 / 3.0))
+			for k in upto(spot_sides) {
+				ang = 2 * 3.14159265 * k.to_f32() / spot_sides.to_f32()
+				$verts = List.append($verts, { at: { x: x + t * r * F32.cos(ang), y, z: z + t * r * F32.sin(ang) }, tint: colour, alpha })
+			}
 		}
+		n = spot_sides.to_u32_wrap()
+		var $indices = List.with_capacity(6 * spot_rings * spot_sides)
+		for k0 in upto(spot_sides) {
+			k = k0.to_u32_wrap()
+			$indices = List.concat($indices, [start, start + 1 + (k + 1) % n, start + 1 + k])
+		}
+		for ring0 in upto(spot_rings - 1) {
+			inner = start + 1 + ring0.to_u32_wrap() * n
+			outer = inner + n
+			for k0 in upto(spot_sides) {
+				k = k0.to_u32_wrap()
+				k1 = (k + 1) % n
+				$indices = List.concat($indices, [inner + k, outer + k1, outer + k, inner + k, inner + k1, outer + k1])
+			}
+		}
+		{ verts: $verts, indices: $indices }
 	}
 }
