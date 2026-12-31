@@ -161,7 +161,9 @@ Wrap :: [].{
 	# line as a date is
 	keeping : Scene.Measure, Str, F32, Scene.Face, F32, List(Str) -> List(Str)
 	keeping = |measure, s, size, face, room, units|
-		if measure(s, size, face) <= room {
+		if Str.is_empty(s) {
+			[]
+		} else if measure(s, size, face) <= room {
 			[s]
 		} else {
 			wrap_phrases(measure, joined(kept_together(List.keep_if(Str.split_on(s, " "), |w| w != ""), List.map(units, |u| List.keep_if(Str.split_on(u, " "), |w| w != "")))), size, face, room)

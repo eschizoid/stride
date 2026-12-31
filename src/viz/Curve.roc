@@ -1653,7 +1653,7 @@ Curve :: [].{
 		lead_w = Scene.measure_of(model)(title_text(model.curve.shown.fam), Theme.lead_size(model.win.w), Prose)
 		reserve = Theme.edge_l + lead_w + Theme.group_gap
 		beside = row_beside(model.win.w, model.curve.keys, model.curve.shown.fam, model.curve.shown.days, reserve)
-		if (row_start(beside) >= reserve - 0.01) beside else row_beside(model.win.w, model.curve.keys, model.curve.shown.fam, model.curve.shown.days, 0.0)
+		if (row_start(beside) >= reserve - 0.01) beside else row_beside(model.win.w, model.curve.keys, model.curve.shown.fam, model.curve.shown.days, Theme.edge_l)
 	}
 
 	title_row_of : Ui.Model -> Chrome.TitleRow

@@ -21,8 +21,8 @@ GateLook :: [].{
 	# - Every "N more below" and "N more above" stands inside a card.
 	# - The title row's controls end on the content's right edge, and the
 	#   lead starts on its left edge.
-	# - The cards that end their columns share a bottom edge where they
-	#   stand side by side.
+	# - Cards side by side share a bottom edge where both end their columns
+	#   or both go on under them.
 
 	# the views the gate holds to every rule
 	held : List(U8)
@@ -112,21 +112,23 @@ GateLook :: [].{
 		)
 	}
 
-	# The cards that end their columns, side by side, with bottoms that
-	# differ: a card ends its column where no card stands under it.
+	# Two cards side by side with bottoms that differ, where both end their
+	# columns or neither does: a card ends its column where no card stands
+	# under it. A card beside one whose column goes on under it may end
+	# with that column instead.
 	bottoms : List(Labels.Mark) -> List(Str)
 	bottoms = |marks| {
 		cards = List.keep_if(marks, is_card)
 		side = |a, b| a.box.y < bottom(b.box) - 0.5 and b.box.y < bottom(a.box) - 0.5 and (right(a.box) <= b.box.x + 0.5 or right(b.box) <= a.box.x + 0.5)
 		last = |a| !(List.any(cards, |c| c.key != a.key and c.box.x < right(a.box) - 0.5 and right(c.box) > a.box.x + 0.5 and c.box.y >= bottom(a.box) - 0.5))
-		ends = List.keep_if(cards, last)
+		ends = List.map(cards, |c| { c, last: last(c) })
 		List.join(
 			List.map_with_index(
 				ends,
 				|a, i| List.keep_oks(
 					List.drop_first(ends, i + 1),
 					|b|
-						if (side(a, b) and (bottom(a.box) - bottom(b.box)).abs() >= 0.5) Ok("${a.key} ends at ${Db.fmt_i(bottom(a.box))} and ${b.key} beside it at ${Db.fmt_i(bottom(b.box))}")
+						if (a.last == b.last and side(a.c, b.c) and (bottom(a.c.box) - bottom(b.c.box)).abs() >= 0.5) Ok("${a.c.key} ends at ${Db.fmt_i(bottom(a.c.box))} and ${b.c.key} beside it at ${Db.fmt_i(bottom(b.c.box))}")
 						else Err(Shared),
 				),
 			),
@@ -144,8 +146,9 @@ GateLook :: [].{
 
 # Each rule fails what it names: a text past the edge, three dots, a unit
 # left alone, a count outside its card, a title row short of the edge,
-# and two cards side by side with different bottoms; and passes a card
-# whose column goes on under it beside the other.
+# and two cards side by side with different bottoms, both ending their
+# columns or both going on; and passes a card beside one whose column
+# goes on under it.
 expect {
 	at = |t, x, y| { box: { x, y, w: 60.0, h: 12.0 }, region: { x: 0.0, y: 0.0, w: 999.0, h: 999.0 }, item: Scene.data(t, 11.0, Theme.ink) }
 	card = |k, x, y, w, h| { key: "the ${k} card", box: { x, y, w, h } }
@@ -165,4 +168,5 @@ expect {
 		and List.is_empty(GateLook.title_row(ww, [], [chip(Theme.right_edge(ww) - 100.0, 100.0), card("chart", 36.0, 100.0, 900.0, 300.0)]))
 		and !(List.is_empty(GateLook.bottoms([card("a", 36.0, 100.0, 200.0, 300.0), card("b", 260.0, 100.0, 200.0, 280.0)])))
 		and List.is_empty(GateLook.bottoms([card("a", 36.0, 100.0, 200.0, 300.0), card("b", 260.0, 100.0, 200.0, 140.0), card("c", 260.0, 256.0, 200.0, 144.0)]))
+		and !(List.is_empty(GateLook.bottoms([card("list", 36.0, 100.0, 200.0, 310.0), card("stage", 260.0, 100.0, 200.0, 320.0), card("charts", 36.0, 436.0, 424.0, 144.0)])))
 }

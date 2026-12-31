@@ -686,10 +686,11 @@ Board :: [].{
 
 	# The plot keeps at least plot_least. On a window too short for every
 	# note and the tiles two to a row, the band's notes give way first:
-	# past band_most lines they drop from the end, and a last line counts
-	# them (more_notes). If the plot is still short, a Narrow view's tiles
-	# go back to one row, the three numbers, the event tile dropped; the
-	# plot's event marker still names the event.
+	# past band_most lines whole notes drop from the end, never part of
+	# one, and a last line counts them (more_notes). If the plot is still
+	# short, the tiles of a view narrower than Full go back to one row, the
+	# three numbers, the event tile dropped; the plot's event marker still
+	# names the event.
 	plot_least : F32
 	plot_least = 140
 
@@ -706,45 +707,45 @@ Board :: [].{
 		model.win.h - Theme.card_floor - Theme.card_pad - date_row - (card_y + Theme.card_pad + legend_h(model) + legend_gap + band)
 	}
 
-	# The band as drawn, laid out once: each note's lines as shown, whether
-	# the band is capped, how many notes it leaves out, and its rows, the
-	# count's line among them.
+	# The band as drawn, laid out once: each note's lines as shown, how many
+	# notes it leaves out, and its rows, the count's line among them. A
+	# capped band keeps notes whole in key_notes' order while they fit in
+	# band_most lines, and from the first that does not, drops every note
+	# after it whole into the count; the first note stays whatever its
+	# length, so it is the last to go.
 	Band : { notes : List({ note : KeyNote, lines : List(Str) }), dropped : U64, rows : U64 }
-
-	# a note the cap keeps whole, its lines outside band_most
-	whole : KeyNote -> Bool
-	whole = |_| Bool.False
 
 	notes_band : Ui.Model -> Band
 	notes_band = |model| {
-		full = List.map(key_notes, |n| { note: n, lines: key_lines(model, n) })
+		full = List.keep_if(List.map(key_notes, |n| { note: n, lines: key_lines(model, n) }), |e| !(List.is_empty(e.lines)))
 		total = List.fold(full, 0, |a, e| a + List.len(e.lines))
 		cap = total > band_most and plot_h_for(model, total, Bool.False) < plot_least
-		kept = if cap {
-			(
-				List.fold(
-					full,
-					{ used: 0, out: [] },
-					|acc, e| {
-						if whole(e.note) {
-							{ used: acc.used, out: List.append(acc.out, e) }
-						} else {
-							keep = List.take_first(e.lines, if (acc.used >= band_most) 0 else band_most - acc.used)
-							{ used: acc.used + List.len(keep), out: List.append(acc.out, { note: e.note, lines: keep }) }
-						}
-					},
-				)
-			).out
-		} else {
-			full
-		}
-		dropped_n = List.len(List.keep_if(List.map2(full, kept, |f, k| List.len(k.lines) < List.len(f.lines)), |x| x))
+		kept =
+			if cap {
+				(
+					List.fold(
+						full,
+						{ used: 0, open: Bool.True, out: [] },
+						|acc, e| {
+							n = List.len(e.lines)
+							if acc.open and (List.is_empty(acc.out) or acc.used + n <= band_most) {
+								{ used: acc.used + n, open: Bool.True, out: List.append(acc.out, e) }
+							} else {
+								{ ..acc, open: Bool.False }
+							}
+						},
+					)
+				).out
+			} else {
+				full
+			}
+		dropped_n = List.len(full) - List.len(kept)
 		{ notes: kept, dropped: dropped_n, rows: List.fold(kept, 0, |a, e| a + List.len(e.lines)) + (if (dropped_n > 0) 1 else 0) }
 	}
 
-	# whether a Narrow view's tiles stand in one row
+	# whether the tiles of a view narrower than Full stand in one row
 	compact : Ui.Model -> Bool
-	compact = |model| Theme.narrow(model.win.w) and !(List.is_empty(model.data)) and plot_h_for(model, (notes_band(model)).rows, Bool.False) < plot_least
+	compact = |model| narrow(model.win.w) and !(List.is_empty(model.data)) and plot_h_for(model, (notes_band(model)).rows, Bool.False) < plot_least
 
 	# a note's lines in a band as drawn
 	lines_in : Band, KeyNote -> List(Str)
