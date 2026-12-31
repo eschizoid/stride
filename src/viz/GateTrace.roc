@@ -706,10 +706,12 @@ expect {
 }
 
 # a reason with no "; " is one bullet with its full stop, and a command
-# with no room after its words takes a row of its own
+# with no room after its words takes a row of its own where the note holds
+# it whole
 expect {
+	command = GateKit.measure("stride mark <id> cp3-12", BestsNote.bullet_size, Data)
 	one = Trace.reason_bullets("this ride's watts are Strava's estimate")
-	tight = Trace.reason_rows(GateKit.measure, "a test (`stride mark <id> cp3-12`)", 60.0 + BestsNote.bullet_indent)
+	tight = Trace.reason_rows(GateKit.measure, "a test (`stride mark <id> cp3-12`)", command + 1.0 + BestsNote.bullet_indent)
 	one == ["This ride's watts are Strava's estimate."]
 		and List.map(tight, row_texts) == [["A test,"], ["stride mark <id> cp3-12"]]
 		and List.map(tight, opens_bullet) == [Bool.True, Bool.False]
