@@ -101,20 +101,25 @@ DemoStage :: [].{
 	# The narrow band's height in a room w wide: the row of numbers, the
 	# naming line, then the clock's rows, as many as the clock takes with a
 	# mistake shown, its wrong and right switch among them, so showing one
-	# moves no row and the body does not jump.
+	# moves no row and the body does not jump. A lift with no mistakes
+	# keeps only the rows its clock takes.
 	narrow_h : Scene.Measure, F32, StateLifts.Shown, StateLifts.Demo -> F32
 	narrow_h = |measure, w, s, d| {
-		k = clock_rows(measure, w, d)
-		clock = U64.to_f32(k) * row_h + U64.to_f32(U64.max(1, k) - 1) * gap_in
+		clock = rows_h(clock_rows(measure, w, s, d))
 		if (List.is_empty(s.mistakes)) clock else row_h + gap_in + U64.to_f32(name_lines(measure, s, w)) * name_pitch + gap_between + clock
 	}
 
-	# the rows the clock's chips take in w with a mistake shown
-	clock_rows : Scene.Measure, F32, StateLifts.Demo -> U64
-	clock_rows = |measure, w, d| {
+	# the height of k rows of chips
+	rows_h : U64 -> F32
+	rows_h = |k| U64.to_f32(k) * row_h + U64.to_f32(U64.max(1, k) - 1) * gap_in
+
+	# the rows the clock's chips take in w, with a mistake shown when the
+	# lift has one to show
+	clock_rows : Scene.Measure, F32, StateLifts.Shown, StateLifts.Demo -> U64
+	clock_rows = |measure, w, s, d| {
 		ask = d.ask
 		shown = match ask.mistake {
-			None => { ..d, ask: { ..ask, mistake: Wrong("") } }
+			None if !(List.is_empty(s.mistakes)) => { ..d, ask: { ..ask, mistake: Wrong("") } }
 			_ => d
 		}
 		DemoChips.rows_in(measure, w, DemoChips.clock(shown))
@@ -150,8 +155,8 @@ DemoStage :: [].{
 			}
 			name_top = top + row_h + gap_in
 			names = if (List.is_empty(s.mistakes)) [] else List.map_with_index(named(measure, s, which, room.w), |t, i| { text: t, x: room.x, y: name_top + U64.to_f32(i) * name_pitch, color: Theme.ink_muted, region: box })
-			clock_top = if (List.is_empty(s.mistakes)) top else name_top + U64.to_f32(name_lines(measure, s, room.w)) * name_pitch + gap_between
-			clock = DemoChips.flow(measure, room.x, room.w, clock_top, DemoChips.clock(d))
+			# the clock stands on the room's foot, whatever rows it takes now
+			clock = DemoChips.flow(measure, room.x, room.w, room.y + room.h - rows_h(DemoChips.rows_in(measure, room.w, DemoChips.clock(d))), DemoChips.clock(d))
 			picture = picture_in(box, top)
 			{ picture, fit: picture, chips: List.concat(nums, clock), lines: List.concat(label, names), mx, my }
 		}
