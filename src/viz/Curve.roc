@@ -295,7 +295,7 @@ Curve :: [].{
 			total = U64.to_str(List.len(both))
 			mag = |b|
 				match Bus.curve_key(curve) {
-					Power(_) => "${I64.to_str(I64.abs(F64.round_to_i64_try(I64.to_f64(b.now - b.prev) * 100.0 / I64.to_f64(b.prev)) ?? 0))}%"
+					Power(_) => "${I64.to_str(I64.abs(F64.round_to_i64_try((b.now - b.prev) * 100.0 / b.prev) ?? 0))}%"
 					Pace(sp) => {
 						m = (pace_unit_for(units, sp)).m
 						"${I64.to_str(I64.abs(pace_secs(b.now, m) - pace_secs(b.prev, m)))} s"
