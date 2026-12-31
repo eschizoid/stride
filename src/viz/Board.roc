@@ -684,7 +684,7 @@ Board :: [].{
 	KeyNote : [Warn, Key, Check, Fam, Unloaded, Filled, Seed]
 
 	key_notes : List(KeyNote)
-	key_notes = [Warn, Unloaded, Filled, Seed, Key, Check, Fam]
+	key_notes = [Warn, Unloaded, Filled, Fam, Seed, Key, Check]
 
 	# the band's width, key_left to card_right
 	key_room : F32 -> F32
@@ -737,38 +737,55 @@ Board :: [].{
 		model.win.h - Theme.card_floor - Theme.card_pad - date_row - (card_y + Theme.card_pad + legend_h(model) + legend_gap + band)
 	}
 
-	all_lines : Ui.Model -> U64
-	all_lines = |model| List.fold(key_notes, 0, |a, n| a + List.len(key_lines(model, n)))
+	# The band as drawn, laid out once: each note's lines as shown, whether
+	# the band is capped, how many notes it leaves out, and its rows, the
+	# count's line among them.
+	Band : { notes : List({ note : KeyNote, lines : List(Str) }), dropped : U64, rows : U64 }
 
-	# whether the band holds only band_most lines and a count
-	capped : Ui.Model -> Bool
-	capped = |model| all_lines(model) > band_most and plot_h_for(model, all_lines(model), Bool.False) < plot_least
+	# a note the cap keeps whole, its lines outside band_most
+	whole : KeyNote -> Bool
+	whole = |n| n == Unloaded
+
+	notes_band : Ui.Model -> Band
+	notes_band = |model| {
+		full = List.map(key_notes, |n| { note: n, lines: key_lines(model, n) })
+		total = List.fold(full, 0, |a, e| a + List.len(e.lines))
+		cap = total > band_most and plot_h_for(model, total, Bool.False) < plot_least
+		kept = if cap {
+			(
+				List.fold(
+					full,
+					{ used: 0, out: [] },
+					|acc, e| {
+						if whole(e.note) {
+							{ used: acc.used, out: List.append(acc.out, e) }
+						} else {
+							keep = List.take_first(e.lines, if (acc.used >= band_most) 0 else band_most - acc.used)
+							{ used: acc.used + List.len(keep), out: List.append(acc.out, { note: e.note, lines: keep }) }
+						}
+					},
+				)
+			).out
+		} else {
+			full
+		}
+		dropped_n = List.len(List.keep_if(List.map2(full, kept, |f, k| List.len(k.lines) < List.len(f.lines)), |x| x))
+		{ notes: kept, dropped: dropped_n, rows: List.fold(kept, 0, |a, e| a + List.len(e.lines)) + (if (dropped_n > 0) 1 else 0) }
+	}
 
 	# whether a Narrow view's tiles stand in one row
 	compact : Ui.Model -> Bool
-	compact = |model| Theme.narrow(model.win.w) and !(List.is_empty(model.data)) and plot_h_for(model, key_rows(model), Bool.False) < plot_least
+	compact = |model| Theme.narrow(model.win.w) and !(List.is_empty(model.data)) and plot_h_for(model, (notes_band(model)).rows, Bool.False) < plot_least
 
-	# a note's lines as the band draws them: all of them, or while the band
-	# is capped those within its first band_most lines
-	shown_lines : Ui.Model, KeyNote -> List(Str)
-	shown_lines = |model, note|
-		if capped(model) {
-			before = List.take_first(key_notes, (List.find_first_index(key_notes, |n| n == note)) ?? 0)
-			used = List.fold(before, 0, |a, n| a + List.len(key_lines(model, n)))
-			List.take_first(key_lines(model, note), if (used >= band_most) 0 else band_most - used)
-		} else {
-			key_lines(model, note)
-		}
-
-	# the notes the band leaves out, each counted once
-	dropped : Ui.Model -> U64
-	dropped = |model| List.count_if(key_notes, |n| List.len(shown_lines(model, n)) < List.len(key_lines(model, n)))
+	# a note's lines in a band as drawn
+	lines_in : Band, KeyNote -> List(Str)
+	lines_in = |b, note| ((List.first(List.keep_if(b.notes, |e| e.note == note))).map_ok(|e| e.lines)) ?? []
 
 	more_notes : U64 -> Str
 	more_notes = |n| if (n == 1) "1 more note - make the window taller" else "${U64.to_str(n)} more notes - make the window taller"
 
 	key_rows : Ui.Model -> U64
-	key_rows = |model| List.fold(key_notes, 0, |a, n| a + List.len(shown_lines(model, n))) + (if (dropped(model) > 0) 1 else 0)
+	key_rows = |model| (notes_band(model)).rows
 
 	# the forecast check's rows: one when the board draws a projection and
 	# the check has a line, else none
@@ -781,10 +798,13 @@ Board :: [].{
 
 	# the top of a note's first line: under every line of the notes before it
 	key_row_y : Ui.Model, Geom, KeyNote -> F32
-	key_row_y = |model, g, note| {
-		before = List.take_first(key_notes, (List.find_first_index(key_notes, |n| n == note)) ?? 0)
-		lines = List.fold(before, 0, |a, n| a + List.len(shown_lines(model, n)))
-		g.top - key_band(model) + 3.0 + U64.to_f32(lines) * key_row
+	key_row_y = |model, g, note| key_row_y_in(notes_band(model), g, note)
+
+	key_row_y_in : Band, Geom, KeyNote -> F32
+	key_row_y_in = |b, g, note| {
+		before = List.take_first(b.notes, (List.find_first_index(b.notes, |e| e.note == note)) ?? 0)
+		lines = List.fold(before, 0, |a, e| a + List.len(e.lines))
+		g.top - band_h(b.rows) + 3.0 + U64.to_f32(lines) * key_row
 	}
 
 	# The families the board names: each one with load on a measured day the
@@ -885,10 +905,11 @@ Board :: [].{
 	note_text = |model| Str.join_with(List.keep_if([filled_text(model), seed_text(model)], |t| !(Str.is_empty(t))), " · ")
 
 	key_band : Ui.Model -> F32
-	key_band = |model| {
-		n = key_rows(model)
-		if (n == 0) 0.0 else U64.to_f32(n) * key_row + 6.0
-	}
+	key_band = |model| band_h(key_rows(model))
+
+	# a band's height for its rows
+	band_h : U64 -> F32
+	band_h = |n| if (n == 0) 0.0 else U64.to_f32(n) * key_row + 6.0
 
 	# an event tile's line cut after its last word that fits, with three
 	# dots, for a face wider than the one that cut it at load
@@ -1239,7 +1260,8 @@ Board :: [].{
 		sub = Chrome.title_texts(measure, win_w, title(model), panel)
 		# a key note's lines, each at the spots `spots` gives for its top
 		kb0 = key_box(model, g)
-		note_at = |note, size, color, spots, prio| List.map_with_index(shown_lines(model, note), |l, i| Scene.kept(measure, Scene.prose(l, size, color), spots(key_row_y(model, g, note) + U64.to_f32(i) * key_row), prio, kb0))
+		band_now = notes_band(model)
+		note_at = |note, size, color, spots, prio| List.map_with_index(lines_in(band_now, note), |l, i| Scene.kept(measure, Scene.prose(l, size, color), spots(key_row_y_in(band_now, g, note) + U64.to_f32(i) * key_row), prio, kb0))
 		right_first = |y| [{ x: card_right(model.win.w), y, align: Right }, { x: g.left + 6.0, y, align: Left }]
 		# an event the database could not read says so on the key band's first
 		# row, right first: the header rows belong to the pills and chips
@@ -1306,7 +1328,8 @@ Board :: [].{
 		ends = Chart.end_texts(measure, end_values(g), { edge: card_right(model.win.w), past: g.left + g.pw + 8.0, outer: card.x + card.w }, prio_end, card)
 		# a key note's lines, each at the spots `spots` gives for its top
 		kb0 = key_box(model, g)
-		note_at = |note, size, color, spots, prio| List.map_with_index(shown_lines(model, note), |l, i| Scene.kept(measure, Scene.prose(l, size, color), spots(key_row_y(model, g, note) + U64.to_f32(i) * key_row), prio, kb0))
+		band_now = notes_band(model)
+		note_at = |note, size, color, spots, prio| List.map_with_index(lines_in(band_now, note), |l, i| Scene.kept(measure, Scene.prose(l, size, color), spots(key_row_y_in(band_now, g, note) + U64.to_f32(i) * key_row), prio, kb0))
 		right_first = |y| [{ x: card_right(model.win.w), y, align: Right }, { x: g.left + 6.0, y, align: Left }]
 		# the projection's key in the band over the plot, naming the days the
 		# range being viewed draws: just past the last measured day, else the
@@ -1336,7 +1359,7 @@ Board :: [].{
 		filled = note_at(Filled, 11.0, ink_faint, right_first, prio_check)
 		seed = note_at(Seed, 11.0, ink_faint, right_first, prio_check)
 		# the count of the notes a short window leaves out, on the band's last line
-		counted = if (dropped(model) > 0) [Scene.kept(measure, Scene.prose(more_notes(dropped(model)), 11.0, ink_faint), right_first(g.top - key_band(model) + 3.0 + U64.to_f32(key_rows(model) - 1) * key_row), prio_check, kb0)] else []
+		counted = if (band_now.dropped > 0) [Scene.kept(measure, Scene.prose(more_notes(band_now.dropped), 11.0, ink_faint), right_first(g.top - band_h(band_now.rows) + 3.0 + U64.to_f32(band_now.rows - 1) * key_row), prio_check, kb0)] else []
 		# the event marker's name beside its dashed line, left first. ev_idx
 		# indexes the full series, so it shifts by the days the range cut,
 		# and an event past the days the range draws has no marker.

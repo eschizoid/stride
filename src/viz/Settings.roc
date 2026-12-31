@@ -844,11 +844,14 @@ Settings :: [].{
 			p = { x, y: top, w, h: bottom - top }
 			rw = p.w - bar_room - 2.0 * Theme.card_pad
 			f = framed(List.join(List.map(groups, |g| List.map(group_blocks(model, measure, g, rw), |b| { group: g, block: b }))))
-			# a list that outruns its room keeps a line above and below it for
-			# the counts of the rows it hides (Scroll.more_room)
-			over = Scroll.px_total(List.map(f.blocks, |b| b.h)) > p.h - 28.0
-			reserve = if (over) Scroll.more_room else 0.0
-			r = { x: p.x + Theme.card_pad, top: p.y + 14.0 + reserve, bottom: p.y + p.h - 14.0 - reserve, w: rw }
+			# A card's first line stands card_pad under its top (framed). A list
+			# that outruns its room keeps a line under its last whole row for the
+			# count of the rows it hides, and a line above its first while it is
+			# scrolled (Scroll.more_room).
+			over = Scroll.px_total(List.map(f.blocks, |b| b.h)) > p.h
+			above = if (over and off > 0) Scroll.more_room else 0.0
+			below = if (over) Scroll.more_room + Theme.card_pad else 0.0
+			r = { x: p.x + Theme.card_pad, top: p.y + above, bottom: p.y + p.h - below, w: rw }
 			{ key, panel: p, room: r, blocks: f.blocks, frames: f.frames, off }
 		}
 		if wide(ww) {
@@ -873,8 +876,22 @@ Settings :: [].{
 	off_of : Shelf -> U64
 	off_of = |l| l.off.min(Scroll.last_offset(heights(l), room_h(l)))
 
+	# the blocks a list shows: every whole one that fits from its offset,
+	# and never a card's heading without the block under it, whose card is
+	# then left to the count
 	shown_of : Shelf -> U64
-	shown_of = |l| Scroll.shown(heights(l), off_of(l), room_h(l))
+	shown_of = |l| {
+		n = Scroll.shown(heights(l), off_of(l), room_h(l))
+		if n <= 1 {
+			n
+		} else {
+			last = off_of(l) + n - 1
+			group_at = |i| (List.get(l.frames, i)).map_ok(|f| f.group) ?? 99
+			head = if (last == 0) Bool.True else group_at(last - 1) != group_at(last)
+			cut = head and last + 1 < List.len(l.blocks) and group_at(last + 1) == group_at(last)
+			if (cut) n - 1 else n
+		}
+	}
 
 	# each shown block with the top it is drawn at and its card's group
 	placed_blocks : Shelf -> List({ block : Block, top : F32, frame : Frame })
@@ -943,7 +960,11 @@ Settings :: [].{
 	}
 
 	scroll_at : Shelf -> { x : F32, top : F32, bottom : F32, hint_x : F32 }
-	scroll_at = |l| Scroll.card_at(l.panel, l.room.top, l.room.bottom)
+	scroll_at = |l|
+		match List.last(runs(l)) {
+			Ok(r) => Scroll.card_at(r.box, F32.max(l.room.top, r.box.y + Theme.card_pad), F32.min(l.room.bottom, r.box.y + r.box.h - Theme.card_pad))
+			Err(_) => Scroll.card_at(l.panel, l.room.top, l.room.bottom)
+		}
 
 	# the counts' places: the scrollbar's, the count below under the last
 	# block shown
