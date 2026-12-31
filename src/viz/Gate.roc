@@ -456,8 +456,8 @@ expect {
 # in a comment.
 expect {
 	charted = List.keep_if(Gate.sources, |f| f.name != "Chart" and Str.contains(f.src, "\nimport Chart\n"))
-	List.contains(List.map(charted, |f| f.name), "Board") and List.contains(List.map(charted, |f| f.name), "Career")
 	dbg ("456", List.take_first(List.join(List.map(charted, |f| Chart.findings(f.name, f.src))), 6))
+	List.contains(List.map(charted, |f| f.name), "Board") and List.contains(List.map(charted, |f| f.name), "Career")
 		and List.join(List.map(charted, |f| Chart.findings(f.name, f.src))) == []
 		and Chart.findings("V", "s = Marks.line(pts, Theme.ctl_c)") == ["V draws a chart outside Chart: Marks.line("]
 		and Chart.findings("V", "s = Marks.stack(b, parts, Up)\nt = Marks.grid_h(0.0, 1.0, 2.0)") != []
