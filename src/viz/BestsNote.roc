@@ -237,16 +237,36 @@ BestsNote :: [].{
 			Err(_) => 0.0
 		}
 
-	# Words wrapped to `room`: each line takes the most words that fit, and a
-	# word wider than the room stands on a line alone. Nothing is cut: every
-	# word is on some line.
+	# Words wrapped to `room`: each line takes the most words that fit, a
+	# command wider than the room breaks between its own words (parts), and
+	# any other word wider than it stands on a line alone. Nothing is cut:
+	# every word is on some line.
 	lines_of : List(Sized), F32, F32 -> List(List(Run))
 	lines_of = |ws, gap, room| List.map(groups_of(ws, gap, room), |l| runs_of(l, gap))
+
+	# a command in pieces that fit `room`, each the most of its words that do:
+	# the data face draws every character one width, so a piece is as wide as
+	# its share of the characters
+	parts : Sized, F32 -> List(Sized)
+	parts = |w, room| {
+		each = w.w / U64.to_f32(U64.max(Str.count_utf8_bytes(w.text), 1))
+		wide = |t| U64.to_f32(Str.count_utf8_bytes(t)) * each
+		pieces = List.fold(
+			Str.split_on(w.text, " "),
+			[],
+			|acc, t|
+				match List.last(acc) {
+					Ok(l) if wide("${l} ${t}") <= room => List.append(List.drop_last(acc, 1), "${l} ${t}")
+					_ => List.append(acc, t)
+				},
+		)
+		List.map(pieces, |t| { ..w, text: t, w: wide(t) })
+	}
 
 	groups_of : List(Sized), F32, F32 -> List(List(Sized))
 	groups_of = |ws, gap, room| {
 		done = List.fold(
-			ws,
+			List.join(List.map(ws, |w| if (w.face == Data and w.w > room) parts(w, room) else [w])),
 			{ lines: [], cur: [], w: 0.0 },
 			|acc, w|
 				match List.last(acc.cur) {
@@ -386,6 +406,17 @@ expect {
 	List.all([60.0, 120.0, 240.0, 1000.0], whole)
 		and BestsNote.said(rs) == "No threshold pace yet ${s} one effort sets it: stride mark <id> 5k Read between samples."
 		and (List.first(rs)).map_ok(|r| List.map(r.dots, |d| d.color)) == Ok([Theme.gold_c])
+}
+
+# a command wider than the room breaks between its words, each piece inside
+# the room, and reads whole across its lines; one that fits stays whole
+expect {
+	m = |s, size, _face| U64.to_f32(Str.count_utf8_bytes(s)) * size * 0.5
+	s = "a best sets it: `stride tell swim 400m/8:10,200m/3:50`"
+	texts = |room| List.map(BestsNote.wrap(m, s, 13.0, room), |l| Str.join_with(List.map(l, |r| r.text), " "))
+	List.all(BestsNote.wrap(m, s, 13.0, 160.0), |l| BestsNote.width(l) <= 160.0)
+		and Str.join_with(texts(160.0), " ") == "a best sets it: stride tell swim 400m/8:10,200m/3:50"
+		and List.contains(texts(300.0), "stride tell swim 400m/8:10,200m/3:50")
 }
 
 # A bullet kept to at most two lines takes two where it would run longer,
