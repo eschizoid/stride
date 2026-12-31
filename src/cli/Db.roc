@@ -252,8 +252,6 @@ Db :: [].{
 	# the offset twin of BadZone: report it, do not guess it.
 	TimeMode : [Zone(Str, I64), FixedOffset(I64), BadZone(Str, I64), BadOffset(Str), Utc]
 
-	# a recognised IANA `timezone` anchors "today"; without one the day is a fixed
-	# offset at best, and UTC at worst
 	# whether today is read in UTC for want of a timezone and an offset,
 	# neither set
 	in_utc : TimeMode -> Bool
@@ -263,6 +261,8 @@ Db :: [].{
 			_ => Bool.False
 		}
 
+	# a recognised IANA `timezone` anchors "today"; without one the day is a fixed
+	# offset at best, and UTC at worst
 	timezone_known : TimeMode -> Bool
 	timezone_known = |mode|
 		match mode {
@@ -574,6 +574,48 @@ Db :: [].{
 	derive_speed_threshold! : Str, I64, Str, Str => Try(F64, _)
 	derive_speed_threshold! = |path, today, family, setting| Ok((threshold_today!(path, today, "pace", family, setting)?).value)
 
+	# Each session's fastest 400 m and 200 m efforts since `cutoff`, 0 where
+	# it holds none, in session order: critical swim speed's evidence
+	# (Thresholds.css_window), read over the family's pace population
+	# (test_population), so an `OpenWaterSwim`'s efforts never meet a
+	# `Swim`'s, nor a pool swim's an open-water one's. A family word names
+	# its head type.
+	swim_covers! : Str, Str, Str, Str => Try(List({ c400 : F64, c200 : F64 }), _)
+	swim_covers! = |path, cutoff, family, setting| {
+		pop = test_population("pace", family, setting)
+		low = Str.with_ascii_lowercased(family)
+		sport_type = (List.first(List.keep_if(Sports.members(Sports.family_head(family)), |m| Str.with_ascii_lowercased(m) == low))).ok_or(Sports.family_head(family))
+		Sql.query_many!({
+			path: Path.utf8(path),
+			query: "SELECT CAST(COALESCE(m.best_400m_s, 0) AS REAL) AS c400, CAST(COALESCE(m.best_200m_s, 0) AS REAL) AS c200 FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.sport_type = :st AND a.start_local >= :cutoff AND ${at_population_sql("a")} ORDER BY a.start_local, a.id",
+			bindings: [{ name: ":st", value: String(sport_type) }, { name: ":cutoff", value: String(cutoff) }, { name: ":pop", value: String(pop.pop) }],
+			rows: |cols| |stmt| {
+				c400 = Sql.f64("c400")(cols)(stmt)?
+				c200 = Sql.f64("c200")(cols)(stmt)?
+				Ok({ c400, c200 })
+			},
+		})
+	}
+
+	# Whether a window's 400 m and 200 m efforts give a critical swim speed
+	# (css_window): `fitted` when they do, else why not, as test_due_code
+	# names it. Over a window holding the derivation's own days a standing
+	# derived CSS never reads `css_too_few`, since those days already hold
+	# its two 400 m efforts and its 200 m.
+	css_status! : Str, Str, Str, Str => Try(Str, _)
+	css_status! = |path, cutoff, family, setting| {
+		covers = swim_covers!(path, cutoff, family, setting)?
+		Ok(
+			match Thresholds.css_window(List.map(covers, |c| c.c400), List.map(covers, |c| c.c200)) {
+				Ok(_) => "fitted"
+				Err(TooFew) => "css_too_few"
+				Err(NotHard) => "css_not_hard"
+				Err(NotAllOut) => "css_not_all_out"
+				Err(Implausible) => "css_implausible"
+			},
+		)
+	}
+
 	# What sets the threshold speed today, apart, as measured_ftp_today!
 	# gives the FTP's: critical swim speed is never unjudged, since it counts
 	# only the efforts of swims heart rate judged hard
@@ -584,23 +626,7 @@ Db :: [].{
 		binds = [{ name: ":fam", value: String(pop.family) }, { name: ":cutoff", value: String(cutoff) }, { name: ":pop", value: String(pop.pop) }]
 		derived =
 			if Sports.canonical(family) == "Swim" {
-				# critical swim speed through the window's 400 m and 200 m
-				# efforts, by the rule analyze derives a swim's by and over its
-				# pace population (test_population), so an `OpenWaterSwim`'s efforts
-				# never meet a `Swim`'s, nor a pool swim's an open-water one's. A
-				# family word names its head type.
-				low = Str.with_ascii_lowercased(family)
-				sport_type = (List.first(List.keep_if(Sports.members(Sports.family_head(family)), |m| Str.with_ascii_lowercased(m) == low))).ok_or(Sports.family_head(family))
-				covers = Sql.query_many!({
-					path: Path.utf8(path),
-					query: "SELECT CAST(COALESCE(m.best_400m_s, 0) AS REAL) AS c400, CAST(COALESCE(m.best_200m_s, 0) AS REAL) AS c200 FROM activity_metrics m JOIN activities a ON a.id = m.activity_id WHERE a.sport_type = :st AND a.start_local >= :cutoff AND ${at_population_sql("a")} ORDER BY a.start_local, a.id",
-					bindings: [{ name: ":st", value: String(sport_type) }, { name: ":cutoff", value: String(cutoff) }, { name: ":pop", value: String(pop.pop) }],
-					rows: |cols| |stmt| {
-						c400 = Sql.f64("c400")(cols)(stmt)?
-						c200 = Sql.f64("c200")(cols)(stmt)?
-						Ok({ c400, c200 })
-					},
-				})?
+				covers = swim_covers!(path, cutoff, family, setting)?
 				Thresholds.css_window(List.map(covers, |c| c.c400), List.map(covers, |c| c.c200)) ?? 0.0
 			} else {
 				Sql.query!({

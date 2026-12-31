@@ -74,9 +74,27 @@ Health :: [].{
 	cards_top : Scene.Measure, F32 -> F32
 	cards_top = |measure, win_w| Theme.body_top + (Chrome.title_row(measure, win_w, title_text, [])).drop
 
-	# a line wrapped between words to a width (Wrap.to_room)
+	# a line wrapped between words to a width (Wrap.to_room), the age
+	# formula's words ("208 - 0.7 x your age of 40 = 180 bpm") kept on one
+	# line where a line holds them
 	wrap_to : Scene.Measure, Str, F32, Scene.Face, F32 -> List(Str)
-	wrap_to = |measure, s, size, face, room| Wrap.to_room(measure, s, size, face, room)
+	wrap_to = |measure, s, size, face, room| {
+		ps = Wrap.phrases(s)
+		start = List.find_first_index(ps, |p| Str.starts_with(p, "208"))
+		ends = |i| List.find_first_index(List.drop_first(ps, i), |p| Str.contains(p, "bpm"))
+		match start {
+			Ok(i) if measure(s, size, face) > room =>
+				match ends(i) {
+					Ok(n) => {
+						formula = Str.join_with(List.sublist(ps, { start: i, len: n + 1 }), " ")
+						if (measure(formula, size, face) <= room) Wrap.wrap_phrases(measure, List.join([List.take_first(ps, i), [formula], List.drop_first(ps, i + n + 1)]), size, face, room)
+						else Wrap.to_room(measure, s, size, face, room)
+					}
+					Err(_) => Wrap.to_room(measure, s, size, face, room)
+				}
+			_ => Wrap.to_room(measure, s, size, face, room)
+		}
+	}
 
 	# One text a block writes, placed from the block's top left: its words,
 	# size, face and colour.
@@ -88,6 +106,10 @@ Health :: [].{
 
 	line_pitch : F32
 	line_pitch = 15.0
+
+	# the pitch of a wrapped value line
+	value_pitch : F32
+	value_pitch = 18
 
 	small : F32
 	small = 12.0
@@ -104,13 +126,20 @@ Health :: [].{
 
 	# ── the tiles ──────────────────────────────────────────────────────────
 	# What a card writes under its verdict: the area's summary, and for the
-	# data areas each thing found as its label and value. THRESHOLDS and
-	# ZONES name theirs in the lists under the cards.
+	# data areas each thing found as its label and value; the unrated
+	# sessions, a config that cannot be read and the sessions waiting to be
+	# scored again with the step that settles each (stepped), and a run of
+	# sessions with no heart rate as its evidence and what fills it.
+	# THRESHOLDS and ZONES name theirs in the lists under the cards.
 	card_texts : Db.HealthArea -> List(Str)
 	card_texts = |a| {
-		found = if (a.area == "THRESHOLDS" or a.area == "ZONES") [] else List.map(a.items, |i| "${i.label}: ${i.value}")
+		found = if (a.area == "THRESHOLDS" or a.area == "ZONES") [] else List.map(a.items, |i| if (List.contains(stepped, i.label) and i.next != "") "${i.label}: ${i.value} - ${i.next}" else if (i.label == "heart rate" and i.evidence != "") "${i.evidence} - ${i.next}" else "${i.label}: ${i.value}")
 		List.concat([a.summary], found)
 	}
+
+	# the labels of the items a card writes with their step
+	stepped : List(Str)
+	stepped = ["ratings", "config", "scoring"]
 
 	# a card's block `w` wide: the dot and the area's name, the verdict in
 	# words, then its texts wrapped
@@ -210,13 +239,16 @@ Health :: [].{
 	marker_block = |measure, mk, w| {
 		sub = wrap_to(measure, mk.sub, small, Data, w)
 		nx = if (Str.is_empty(mk.next)) [] else wrap_to(measure, "next: ${mk.next}", small, Data, w)
+		# the value wraps at the card's inside edge, as the evidence does
+		values = wrap_to(measure, mk.value, value_size, Data, w)
+		below = 38.0 + U64.to_f32(U64.max(1, List.len(values)) - 1) * value_pitch
 		lines = List.join([
 			[{ text: mk.label, size: label_size, face: Data, color: Theme.ink_muted, x: 0.0, y: 0.0 }],
-			[{ text: mk.value, size: value_size, face: Data, color: mk.color, x: 0.0, y: 16.0 }],
-			stacked(sub, 0.0, 38.0, Theme.ink_muted, small),
-			stacked(nx, 0.0, 38.0 + U64.to_f32(List.len(sub)) * line_pitch, Theme.ink, small),
+			List.map_with_index(values, |v, i| { text: v, size: value_size, face: Data, color: mk.color, x: 0.0, y: 16.0 + U64.to_f32(i) * value_pitch }),
+			stacked(sub, 0.0, below, Theme.ink_muted, small),
+			stacked(nx, 0.0, below + U64.to_f32(List.len(sub)) * line_pitch, Theme.ink, small),
 		])
-		{ lines, dots: [], h: 38.0 + U64.to_f32(List.len(sub) + List.len(nx)) * line_pitch + 14.0 }
+		{ lines, dots: [], h: below + U64.to_f32(List.len(sub) + List.len(nx)) * line_pitch + 14.0 }
 	}
 
 	heading_block : Str -> Block
@@ -286,7 +318,8 @@ Health :: [].{
 		neither = !(e.known) and !(du.known)
 		eff =
 			if e.known {
-				bare = "${signed_pct(e.delta_pct)} ${if (e.lens == "power") "power" else "speed"} per heartbeat"
+				per = "${if (e.lens == "power") "power" else "speed"} per heartbeat"
+				bare = if (signed_pct(e.delta_pct) == "0%") "${per} about the same" else "${signed_pct(e.delta_pct)} ${per}"
 				ev = (item_of(easy, "efficiency")).map_ok(|i| i.evidence) ?? ""
 				# the span the change is over goes in the headline, so it never reads
 				# as power's change against the 90 days before
@@ -296,7 +329,7 @@ Health :: [].{
 					_ => { since: "", rest: ev }
 				}
 				value = "${bare}${span.since}"
-				{ label: "EFFICIENCY - ${e.name}", value, color: Theme.ctl_c, sub: after(span.rest, bare), next: "" }
+				{ label: "EFFICIENCY - ${e.name}", value, color: Theme.ctl_c, sub: after(span.rest, "${signed_pct(e.delta_pct)} ${per}"), next: "" }
 			} else {
 				# doctor's reason when it names one, as the marker or as the
 				# area's efficiency item carries it
@@ -320,7 +353,7 @@ Health :: [].{
 		check = (item_of(zones, "zone check")) ?? { label: "zone check", value: "", evidence: "", next: "", reason_code: "" }
 		zone = {
 			label: "ZONE CHECK",
-			value: if (z.known) "zone 4 starts at ${z.z4_start.to_str()} bpm" else "no heart-rate zones set",
+			value: if (z.known) "zone 4 starts at ${z.z4_start.to_str()} bpm" else if (check.reason_code == "zones_unreadable") "zones can't be read" else "no heart-rate zones set",
 			color: if (zones.state == "sound") Theme.ink else verdict_c(zones.state),
 			sub: check.evidence,
 			next: check.next,
@@ -351,9 +384,9 @@ Health :: [].{
 	# narrow window's is the room its boxes scroll through, drawn bare.
 	Shelf : { key : Str, panel : Labels.Rect, heading : Str, room : { x : F32, top : F32, bottom : F32, w : F32 }, blocks : List(Block), off : U64, frames : List(Frame) }
 
-	# Which box a narrow window's block belongs to (each area its own tile,
-	# the thresholds and the easy training each a card) and the space above
-	# the block's part of that box: card_gap before a box's first block, none
+	# Which box a narrow window's block belongs to (the checks one card, the
+	# thresholds and the easy training each a card) and the space above the
+	# block's part of that box: card_gap before a box's first block, none
 	# inside one.
 	Frame : { group : U64, gap : F32 }
 
@@ -386,9 +419,9 @@ Health :: [].{
 	}
 
 	# the lists under the cards: thresholds at the left and the easy work at
-	# the right on a wide window; on a narrow one a single list of boxes,
-	# each area in a tile of its own as a row, then the thresholds' card and
-	# the easy training's card
+	# the right on a wide window; on a narrow one a single list of cards,
+	# the checks as rows of one card, then the thresholds' card and the easy
+	# training's card
 	lists : Ui.Model, Scene.Measure, Db.Doctor -> List(Shelf)
 	lists = |model, measure, d| {
 		ww = model.win.w
@@ -402,14 +435,14 @@ Health :: [].{
 			lr = room_of(left)
 			rr = room_of(right)
 			[
-				{ key: "the thresholds card", panel: left, heading: thr_heading, room: lr, blocks: thr_blocks(measure, d, lr.w), off: model.health.off.thr, frames: [] },
-				{ key: "the easy training card", panel: right, heading: easy_heading, room: rr, blocks: easy_blocks(measure, d, rr.w), off: model.health.off.easy, frames: [] },
+				reserved({ key: "the thresholds card", panel: left, heading: thr_heading, room: lr, blocks: thr_blocks(measure, d, lr.w), off: model.health.off.thr, frames: [] }),
+				reserved({ key: "the easy training card", panel: right, heading: easy_heading, room: rr, blocks: easy_blocks(measure, d, rr.w), off: model.health.off.easy, frames: [] }),
 			]
 		} else {
-			# the scroll hints stand bare over and under the boxes' room
 			p = { x: Theme.edge_l, y: top, w: content_w(ww), h: bottom - top }
 			r = { x: p.x + Theme.card_pad, top: p.y + 16.0, bottom: p.y + p.h - 16.0, w: p.w - bar_room - 2.0 * Theme.card_pad }
-			rows = List.map_with_index(card_areas, |n, i| { group: i, block: row_block(measure, area_of(d, n), r.w) })
+			last_area = List.len(card_areas) - 1
+			rows = List.map_with_index(card_areas, |n, i| { group: 0, block: ruled(row_block(measure, area_of(d, n), r.w), i > 0, i < last_area) })
 			in_group = |g, bs| List.map(bs, |b| { group: g, block: b })
 			f = framed(
 				List.join([
@@ -418,7 +451,20 @@ Health :: [].{
 					in_group(6, List.prepend(easy_blocks(measure, d, r.w), heading_block(easy_heading))),
 				]),
 			)
-			[{ key: "the health list", panel: p, heading: "", room: r, blocks: f.blocks, off: model.health.off.thr, frames: f.frames }]
+			[reserved({ key: "the health list", panel: p, heading: "", room: r, blocks: f.blocks, off: model.health.off.thr, frames: f.frames })]
+		}
+	}
+
+	# A list that outruns its room keeps a line under its last whole row for
+	# the count of the rows it hides, and a line above its first only while
+	# it is scrolled (Scroll.more_room).
+	reserved : Shelf -> Shelf
+	reserved = |l| {
+		r = l.room
+		if Scroll.px_total(List.map(l.blocks, |b| b.h)) > r.bottom - r.top {
+			{ ..l, room: { ..r, top: r.top + (if (l.off > 0) Scroll.more_room else 0.0), bottom: r.bottom - Scroll.more_room } }
+		} else {
+			l
 		}
 	}
 
@@ -430,8 +476,11 @@ Health :: [].{
 	off_of : Shelf -> U64
 	off_of = |l| l.off.min(Scroll.last_offset(heights(l), l.room.bottom - l.room.top))
 
+	# the blocks a list shows: every whole one that fits from its offset,
+	# and never the thresholds' or the easy training's heading without the
+	# row under it (the checks have no heading)
 	shown_of : Shelf -> U64
-	shown_of = |l| Scroll.shown(heights(l), off_of(l), l.room.bottom - l.room.top)
+	shown_of = |l| Scroll.shown_headed(heights(l), off_of(l), l.room.bottom - l.room.top, Scroll.heads_of(List.map(l.frames, |f| f.group), |g| g == 5 or g == 6))
 
 	# each shown block with the top it is drawn at
 	placed_blocks : Shelf -> List({ block : Block, top : F32 })
@@ -449,7 +498,10 @@ Health :: [].{
 	# its last block's foot, so a box the scroll cuts ends at the room's
 	# edge. A wide window's lists draw none here; their panels are cards.
 	runs : Shelf -> List({ group : U64, box : Labels.Rect })
-	runs = |l| {
+	runs = |l| reach(l, runs_of(l))
+
+	runs_of : Shelf -> List({ group : U64, box : Labels.Rect })
+	runs_of = |l| {
 		shown = List.map2(placed_blocks(l), List.take_first(List.drop_first(l.frames, off_of(l)), shown_of(l)), |p, f| { p, f })
 		List.fold(
 			shown,
@@ -459,8 +511,24 @@ Health :: [].{
 				y1 = e.p.top + e.p.block.h
 				match List.last(acc) {
 					Ok(r) if r.group == e.f.group => List.append(List.drop_last(acc, 1), { ..r, box: { ..r.box, h: y1 - r.box.y } })
-					_ => List.append(acc, { group: e.f.group, box: { x: l.panel.x, y: y0, w: l.panel.w - bar_room, h: y1 - y0 } })
+					_ => List.append(acc, { group: e.f.group, box: { x: l.panel.x, y: y0, w: l.panel.w, h: y1 - y0 } })
 				}
+			},
+		)
+	}
+
+	# The cards of a list run its full height: the first card shown starts
+	# at its top and the last ends at its foot, the counts of hidden rows
+	# inside them.
+	reach : Shelf, List({ group : U64, box : Labels.Rect }) -> List({ group : U64, box : Labels.Rect })
+	reach = |l, rs| {
+		n = List.len(rs)
+		List.map_with_index(
+			rs,
+			|r, i| {
+				top = if (i == 0) l.panel.y else r.box.y
+				bottom = if (i + 1 == n) l.panel.y + l.panel.h else r.box.y + r.box.h
+				{ ..r, box: { ..r.box, y: top, h: bottom - top } }
 			},
 		)
 	}
@@ -470,7 +538,27 @@ Health :: [].{
 	run_mark = |r|
 		if (r.group == 5) Marks.figure("thresholds", r.box)
 		else if (r.group == 6) Marks.figure("easy training", r.box)
-		else Marks.tile((List.get(card_areas, r.group)) ?? "area", r.box)
+		else Marks.figure("checks", r.box)
+
+	# the room between a check's row and the rule over or under it
+	rule_gap : F32
+	rule_gap = 10.0
+
+	# a check's row in the checks' card: rule_gap under the rule over it and
+	# over the rule under it
+	ruled : Block, Bool, Bool -> Block
+	ruled = |b, above, below| {
+		dy = if (above) rule_gap else 0.0
+		{ ..b, lines: List.map(b.lines, |l| { ..l, y: l.y + dy }), dots: List.map(b.dots, |dt| { ..dt, y: dt.y + dy }), h: b.h + dy + (if (below) rule_gap else 0.0) }
+	}
+
+	# A narrow window's checks are rows of one card, a rule over each
+	# but the first, as the settings rows are.
+	check_rules : Shelf -> List(Labels.Rect)
+	check_rules = |l| {
+		frs = List.take_first(List.drop_first(l.frames, off_of(l)), shown_of(l))
+		List.join(List.map2(placed_blocks(l), frs, |pb, f| if (f.group == 0 and f.gap == 0.0 and pb.top > l.room.top) [{ x: l.room.x, y: pb.top, w: l.room.w, h: 1.0 }] else []))
+	}
 
 	# each shown block with its top and the box its text is written in: its
 	# run's box on a narrow window, the list's card on a wide one
@@ -486,13 +574,27 @@ Health :: [].{
 	}
 
 	scroll_at : Shelf -> { x : F32, top : F32, bottom : F32, hint_x : F32 }
-	scroll_at = |l| { x: l.panel.x + l.panel.w - 10.0, top: l.room.top, bottom: l.room.bottom, hint_x: l.room.x }
+	scroll_at = |l| Scroll.card_at(l.panel, l.room.top, l.room.bottom)
+
+	# the counts' places: the scrollbar's, the count below under the last
+	# block shown
+	counts_at : Shelf -> { x : F32, top : F32, bottom : F32, hint_x : F32 }
+	counts_at = |l| { x: l.panel.x + l.panel.w, top: l.room.top, bottom: List.fold(placed_blocks(l), l.room.top, |a, pb| F32.max(a, pb.top + pb.block.h)), hint_x: l.panel.x + Theme.card_pad }
+
+	# the cards a list's counts are written in: the one at its top for the
+	# count above, the one at its foot for the count below, its panel where
+	# it draws no card of its own
+	top_card : Shelf -> Labels.Rect
+	top_card = |l| ((List.first(runs(l))).map_ok(|r| r.box)) ?? l.panel
+
+	foot_card : Shelf -> Labels.Rect
+	foot_card = |l| ((List.last(runs(l))).map_ok(|r| r.box)) ?? l.panel
 
 	# which list a wheel at (x, y) scrolls: 1 over the easy list, 0 for the
 	# thresholds list anywhere else
 	list_under : Ui.Model, F32, F32 -> U64
 	list_under = |model, x, y|
-		match Db.spoken(model.coach.on, model.health.read) {
+		match Db.spoken(Chrome.answers(model), model.health.read) {
 			Read(d) => {
 				ls = lists(model, Scene.measure_of(model), d)
 				if (List.len(ls) > 1 and ((List.get(ls, 1)).map_ok(|l| Marks.inside(x, y, l.panel)) ?? Bool.False)) 1 else 0
@@ -507,7 +609,7 @@ Health :: [].{
 	scrolled : Ui.Model, F32, F32, I64, I64 -> { thr : U64, easy : U64 }
 	scrolled = |model, x, y, wheel, keys| {
 		measure = Scene.measure_of(model)
-		match Db.spoken(model.coach.on, model.health.read) {
+		match Db.spoken(Chrome.answers(model), model.health.read) {
 			Read(d) => {
 				ls = lists(model, measure, d)
 				last = |i| (List.get(ls, i)).map_ok(|l| Scroll.last_offset(heights(l), l.room.bottom - l.room.top)) ?? 0
@@ -545,7 +647,7 @@ Health :: [].{
 		foot = Chrome.foot(model, measure, hint_text)
 		note = |t| List.map_with_index(wrap_to(measure, t, 13.0, Data, content_w(ww)), |l, i| Scene.fixed(measure, Scene.data(l, 13.0, Theme.ink_muted), { x: Theme.edge_l, y: cards_top(measure, ww) + U64.to_f32(i) * 17.0, align: Left }, panel))
 		body =
-			match Db.spoken(model.coach.on, model.health.read) {
+			match Db.spoken(Chrome.answers(model), model.health.read) {
 				Unasked => note(waiting_text)
 				Unread(why) => note(unread_text(why))
 				Read(d) =>
@@ -557,7 +659,7 @@ Health :: [].{
 								|l| List.join([
 									if (Str.is_empty(l.heading)) [] else [Scene.fixed(measure, Scene.prose(l.heading, title_size, Theme.ink), { x: l.room.x, y: l.panel.y + Theme.card_pad, align: Left }, l.panel)],
 									List.join(List.map(placed_in(l), |pb| block_labels(measure, pb.block, l.room.x, pb.top, pb.region))),
-									Scroll.hints(measure, scroll_at(l), off_of(l), shown_of(l), List.len(l.blocks), if (List.is_empty(l.frames)) l.panel else panel),
+									Scroll.hints_in(measure, counts_at(l), off_of(l), shown_of(l), List.len(l.blocks), top_card(l), foot_card(l)),
 								]),
 							),
 						),
@@ -578,7 +680,7 @@ Health :: [].{
 	# every dot the tab draws, with its key and its centre
 	dots : Ui.Model, Scene.Measure -> List({ key : Str, x : F32, y : F32, color : Color.Rgba })
 	dots = |model, measure|
-		match Db.spoken(model.coach.on, model.health.read) {
+		match Db.spoken(Chrome.answers(model), model.health.read) {
 			Read(d) =>
 				List.concat(
 					List.join(List.map(cards(model, measure, d), |c| List.map(c.block.dots, |dt| { key: "${c.key}'s dot", x: c.box.x + dt.x, y: c.box.y + dt.y, color: dt.color }))),
@@ -592,7 +694,7 @@ Health :: [].{
 	# lists' cards, on a narrow one the boxes its one list shows
 	boxes : Ui.Model, Scene.Measure -> List(Labels.Mark)
 	boxes = |model, measure|
-		match Db.spoken(model.coach.on, model.health.read) {
+		match Db.spoken(Chrome.answers(model), model.health.read) {
 			Read(d) =>
 				List.concat(
 					List.map(cards(model, measure, d), |c| { key: c.key, box: c.box }),
@@ -613,12 +715,13 @@ Health :: [].{
 
 	shapes : Ui.Model, Scene.Measure -> List(Marks.Shape)
 	shapes = |model, measure|
-		match Db.spoken(model.coach.on, model.health.read) {
+		match Db.spoken(Chrome.answers(model), model.health.read) {
 			Read(d) =>
 				List.join([
 					Marks.boxes(boxes(model, measure)),
 					List.join(List.map(dots(model, measure), |dt| Marks.dot({ x: dt.x, y: dt.y }, Mid, dt.color))),
 					List.join(List.map(lists(model, measure, d), |l| Scroll.shapes(scroll_at(l), off_of(l), shown_of(l), List.len(l.blocks)))),
+					List.join(List.map(lists(model, measure, d), |l| List.join(List.map(check_rules(l), |r| Marks.block(r, Color.with_alpha(Theme.ink_faint, Theme.a_grid)))))),
 				])
 			_ => []
 		}
@@ -678,4 +781,38 @@ expect {
 		}
 	reason(Db.parse_health(of("{\"delta_pct\":0,\"known\":false,\"lens\":\"power\",\"name\":\"cycling\",\"reason\":\"too few `steady` rides\",\"reason_code\":\"too_few\"}"))) == "too few `steady` rides"
 		and reason(Db.parse_health(of("{\"delta_pct\":0,\"known\":false,\"lens\":\"\",\"name\":\"\"}"))) == ""
+}
+
+# the age formula stays on one line where the zone check's summary wraps
+# and a line holds it, and on a card narrower than the formula, as the five
+# area cards of the default window are, it breaks between words
+expect {
+	measure = |t, _size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * 7.0
+	said = "from Tanaka's age formula: 208 - 0.7 x your age of 40 = 180 bpm; zone 4 starts at 153 bpm"
+	lines = |room| Health.wrap_to(measure, said, 11.0, Data, room)
+	card = (Health.content_w(980.0) - 4.0 * 16.0) / 5.0 - 2.0 * 16.0
+	List.len(lines(300.0)) > 1 and List.any(lines(300.0), |l| Str.contains(l, "208 - 0.7 x your age of 40 = 180 bpm"))
+		and measure("208 - 0.7 x your age of 40 = 180 bpm", 11.0, Data) > card
+		and List.all(lines(card), |l| measure(l, 11.0, Data) <= card)
+		and Str.join_with(lines(card), " ") == said
+}
+
+# a card writes the step beside an unrated session, a config that cannot be
+# read and the sessions waiting to be scored again, and only the value
+# beside any other item, as the window says each step
+expect {
+	it = |label, value, next| { label, value, evidence: "", next, reason_code: "" }
+	data = { area: "DATA", state: "problem", summary: "79 activities, each dated; a setting can't be read, named below", items: [it("config", "unreadable", "ask the coach to fix it"), it("scoring", "9 to score again", "press U to update"), it("lifting", "2 without sets", "paste the share summary")] }
+	Health.card_texts(data) == ["79 activities, each dated; a setting can't be read, named below", "config: unreadable - ask the coach to fix it", "scoring: 9 to score again - press U to update", "lifting: 2 without sets"]
+		and Health.card_texts({ ..data, items: [it("config", "unreadable", "")] }) == ["79 activities, each dated; a setting can't be read, named below", "config: unreadable"]
+		and Health.card_texts({ ..data, area: "ZONES" }) == ["79 activities, each dated; a setting can't be read, named below"]
+}
+
+# the zone check under the cards says zones the config holds and analyze
+# cannot read as unreadable, never as zones not set
+expect {
+	zone = |code| { area: "ZONES", state: "problem", summary: "", items: [{ label: "zone check", value: "-", evidence: "", next: "", reason_code: code }] }
+	d = |code| { verdict: "", areas: [zone(code)], markers: { efficiency: { known: Bool.False, name: "", lens: "", delta_pct: 0.0, reason: "" }, durability: { known: Bool.False, drift_pct: 0.0, held: Bool.False, reason: "" }, zone_check: { known: Bool.False, z4_start: 0 }, work_share: Db.no_work_share }, told: [] }
+	value = |code| ((List.get(Health.markers(d(code)), 2)) ?? { label: "", value: "", color: Theme.ink, sub: "", next: "" }).value
+	value("zones_unreadable") == "zones can't be read" and value("no_zones") == "no heart-rate zones set"
 }

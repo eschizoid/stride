@@ -12,6 +12,7 @@ import NavIcons
 import Pane
 import Scene
 import Sync
+import StateCoach
 import Theme
 import Ui
 import Weeks
@@ -442,10 +443,18 @@ Chrome :: [].{
 	unscored : Ui.Model -> Bool
 	unscored = |model| !(first_run(model)) and List.is_empty(model.data)
 
+	# Whether a coach agent can answer what a sentence asks of it: the panel
+	# offered and the agent config coach_agent picks found on the PATH, never
+	# the shell (StateCoach.answers). Every sentence that names the coach
+	# reads this; the coach chip and the panel keep their own rule (core
+	# Bus.coach_offered).
+	answers : Ui.Model -> Bool
+	answers = |model| StateCoach.answers(model.coach, (List.first(List.keep_if(model.settings.stored.values, |v| v.key == "coach_agent"))).map_ok(|v| v.value) ?? "")
+
 	# what a view that reads scored days writes when it has nothing to draw:
 	# the first run, the analyze still owed, or the view's own missing kind
 	empty_line : Ui.Model, Str -> Str
-	empty_line = |model, own| if (first_run(model)) first_run_text(model.coach.on) else if (unscored(model)) no_scored_text(model.coach.on) else own
+	empty_line = |model, own| if (first_run(model)) first_run_text(answers(model)) else if (unscored(model)) no_scored_text(answers(model)) else own
 
 	# The note a view drawing load or fitness writes beside it when the
 	# sessions it draws include approximated ones (Db.Filled): the engine
@@ -464,11 +473,11 @@ Chrome :: [].{
 		if n == 0 {
 			""
 		} else if scaled == 0 {
-			"includes ${sessions} scored from your usual effort"
+			"includes ${sessions} scored from your usual load for the sport"
 		} else if scaled == n {
 			"includes ${sessions} scored from heart rate and your ratings"
 		} else {
-			"includes ${sessions} scored from your usual effort or ratings"
+			"includes ${sessions} scored from your usual load for the sport, or from your ratings"
 		}
 	}
 
@@ -716,9 +725,10 @@ Chrome :: [].{
 	# group_gap apart, fit between the content's edges the row is one line,
 	# the controls at chip_top. Where they do not, the lead takes the line
 	# alone, wrapping at a word where it is wider than the content, and the
-	# controls take the line under it, row_gap below; everything under the
-	# row moves down by the row's `drop`.
-	TitleRow : { lead : List(Str), size : F32, lead_y : F32, xs : List(F32), y : F32, drop : F32 }
+	# controls take the line under it, row_gap below, as many to a line as
+	# the content holds, each line right-aligned (ys gives each control's
+	# top); everything under the row moves down by the row's `drop`.
+	TitleRow : { lead : List(Str), size : F32, lead_y : F32, xs : List(F32), ys : List(F32), y : F32, drop : F32 }
 
 	# the lead line's top, centred on the chip row
 	lead_top : F32 -> F32
@@ -728,17 +738,39 @@ Chrome :: [].{
 	title_row = |measure, ww, lead, ws| {
 		size = Theme.lead_size(ww)
 		n = List.len(ws)
+		content = Theme.right_edge(ww) - Theme.edge_l
 		total = List.fold(ws, 0.0, |a, w| a + w) + Theme.group_gap * U64.to_f32(U64.max(1, n) - 1)
 		lead_w = if (Str.trim(lead) == "") 0.0 else measure(lead, size, Prose)
 		beside = if (n == 0) 0.0 else total + (if (lead_w > 0.0) Theme.group_gap else 0.0)
 		one = Theme.edge_l + lead_w + beside <= Theme.right_edge(ww)
-		lines = if (one) (if (lead_w > 0.0) [Str.trim(lead)] else []) else Wrap.to_room(measure, lead, size, Prose, Theme.right_edge(ww) - Theme.edge_l)
+		lines = if (one) (if (lead_w > 0.0) [Str.trim(lead)] else []) else Wrap.to_room(measure, lead, size, Prose, content)
 		more = U64.to_f32(U64.max(1, List.len(lines)) - 1) * Theme.lead_pitch(ww)
 		chips_h = Theme.chip_bottom - Theme.chip_top
-		y = if (one) Theme.chip_top else Theme.chip_top + more + (if (List.is_empty(lines)) 0.0 else chips_h + Theme.row_gap)
-		drop = if (n == 0) more else y - Theme.chip_top
-		xs = (List.fold(ws, { x: Theme.right_edge(ww) - total, out: [] }, |acc, w| { x: acc.x + w + Theme.group_gap, out: List.append(acc.out, acc.x) })).out
-		{ lead: lines, size, lead_y: lead_top(ww), xs, y, drop }
+		pitch = chips_h + Theme.row_gap
+		top = if (one or List.is_empty(lines)) Theme.chip_top else Theme.chip_top + more + pitch
+		# the controls in rows, each row as many as fit the content, in order
+		rows = List.fold(
+			ws,
+			[],
+			|acc, w|
+				match List.last(acc) {
+					Ok(r) if List.fold(r, 0.0, |a, x| a + x + Theme.group_gap) + w <= content => List.append(List.drop_last(acc, 1), List.append(r, w))
+					_ => List.append(acc, [w])
+				},
+		)
+		spots = List.join(
+			List.map_with_index(
+				rows,
+				|r, k| {
+					span = List.fold(r, 0.0, |a, w| a + w) + Theme.group_gap * U64.to_f32(U64.max(1, List.len(r)) - 1)
+					y = top + U64.to_f32(k) * pitch
+					(List.fold(r, { x: Theme.right_edge(ww) - span, out: [] }, |acc, w| { x: acc.x + w + Theme.group_gap, out: List.append(acc.out, { x: acc.x, y }) })).out
+				},
+			),
+		)
+		last_y = List.fold(spots, Theme.chip_top, |a, p| F32.max(a, p.y))
+		drop = if (n == 0) more else last_y - Theme.chip_top
+		{ lead: lines, size, lead_y: lead_top(ww), xs: List.map(spots, |p| p.x), ys: List.map(spots, |p| p.y), y: top, drop }
 	}
 
 	# the row's lead as fixed text in `region`
@@ -748,7 +780,7 @@ Chrome :: [].{
 	# a chart's key row's names (Marks.key_row) as fixed text in `region`,
 	# on the line from y
 	key_texts : Scene.Measure, List(Marks.KeyItem), F32, Labels.Rect -> List(Labels.Label(Scene.Item))
-	key_texts = |measure, ks, y, region| List.map(ks, |k| Scene.fixed(measure, Scene.prose(k.name, Marks.key_size, Theme.ink_muted), { x: k.text_x, y, align: Left }, region))
+	key_texts = |measure, ks, _y, region| List.map(ks, |k| Scene.fixed(measure, Scene.prose(k.name, Marks.key_size, Theme.ink_muted), { x: k.text_x, y: k.y, align: Left }, region))
 
 	# ── the footer ─────────────────────────────────────────────────────────
 	# Every view's footer is one line in one form: each hint its key and its
@@ -829,13 +861,23 @@ Chrome :: [].{
 
 	# The order hints leave a footer too wide for its room: the window's,
 	# resizing first and quitting last (win_drops), then the view's TAB
-	# hint, then the view's own from the end, then the coach panel's from
-	# the end.
+	# hint, then the view's own from the end down to its first own_kept,
+	# then the coach panel's from the end down to its first, then those
+	# first own_kept from the end, and the coach panel's first key last. A
+	# view's first hints are the ones it is read by, so they outlast the
+	# panel's other keys; its first key moves between the panel and the
+	# views, so it outlasts every hint.
 	drop_order : List(Str), List(Str), List(Str) -> List(Str)
 	drop_order = |own, coach, win| {
 		tab = List.keep_if(own, |g| Str.starts_with(g, "TAB "))
-		List.join([List.keep_oks(win_drops, |d| List.find_first(win, |g| g == d)), tab, backwards(List.drop_if(own, |g| Str.starts_with(g, "TAB "))), backwards(coach)])
+		rest = List.drop_if(own, |g| Str.starts_with(g, "TAB "))
+		List.join([List.keep_oks(win_drops, |d| List.find_first(win, |g| g == d)), tab, backwards(List.drop_first(rest, own_kept)), backwards(List.drop_first(coach, 1)), backwards(List.take_first(rest, own_kept)), List.take_first(coach, 1)])
 	}
+
+	# how many of a view's first hints outlast the coach panel's keys but
+	# its first
+	own_kept : U64
+	own_kept = 3
 
 	backwards : List(Str) -> List(Str)
 	backwards = |xs| List.fold(xs, [], |acc, x| List.prepend(acc, x))
@@ -861,6 +903,13 @@ Chrome :: [].{
 	}
 
 	# the footer's room: the content's width on the view's share
+	# Whether the views have at least the room of the default window with
+	# the coach panel open at the default split. There no chart hides and
+	# no card gives way whole: plots keep a smaller least height instead
+	# (hiding starts only on a smaller window).
+	keeps_charts : { w : F32, h : F32 } -> Bool
+	keeps_charts = |win| win.w >= 500.0 and win.h >= 566.0
+
 	foot_room : { w : F32, h : F32 } -> F32
 	foot_room = |win| Theme.right_edge(win.w) - Theme.edge_l
 
@@ -904,8 +953,9 @@ expect {
 # The footer: the panel's keys after the view's own and before the
 # window's; the coach's keyboard replaces the view's keys; a narrow room
 # drops the window's keys, reload before quit, then the TAB hint, then the
-# view's own from the end, then the panel's, so the hints drawn always fit;
-# a hint's runs of spaces close up.
+# panel's keys but its first, then the view's first hints, and the panel's
+# first key last, so the hints drawn always fit; a hint's runs of spaces
+# close up.
 expect {
 	m = |s, size, _face| U64.to_f32(Str.count_utf8_bytes(s)) * size * 0.5
 	text = "click a week   TAB career   R reload   ESC quit"
@@ -918,7 +968,7 @@ expect {
 		and at(Bool.True, open, 450.0) == ["click a week", "TAB career", "Ctrl+Tab coach", "Ctrl+` hide coach"]
 		and at(Bool.True, open, 380.0) == ["click a week", "Ctrl+Tab coach", "Ctrl+` hide coach"]
 		and at(Bool.True, open, 500.0) == ["click a week", "TAB career", "Ctrl+Tab coach", "Ctrl+` hide coach", "ESC quit"]
-		and at(Bool.True, open, 250.0) == ["Ctrl+Tab coach", "Ctrl+` hide coach"]
+		and at(Bool.True, open, 250.0) == ["click a week", "Ctrl+Tab coach"]
 		and at(Bool.True, open, 120.0) == ["Ctrl+Tab coach"]
 		and List.all([120.0, 250.0, 450.0, 1000.0], |r| fits(r, at(Bool.True, open, r)))
 		and at(Bool.True, { ..open, focus: Coach }, 1000.0) == ["Ctrl+Tab or a click for the views", "Ctrl+` hide coach"]
@@ -927,19 +977,20 @@ expect {
 }
 
 # the filled note: nothing for none, one session in the singular, more in
-# the plural, the sport's word on a view of one sport, the usual effort and
-# the scaled heart rate each alone, and both as one count naming both
+# the plural, the sport's word on a view of one sport, the usual load for
+# the sport and the scaled heart rate each alone, and both as one count
+# naming both
 expect {
 	usual = |n| List.repeat({ sport: "Walk", day: "2026-11-10", scaled: False }, n)
 	scaled = |n| List.repeat({ sport: "WeightTraining", day: "2026-11-10", scaled: True }, n)
 	Chrome.filled_note([], "") == ""
 		and Chrome.filled_note([], "walking") == ""
-		and Chrome.filled_note(usual(1), "") == "includes 1 session scored from your usual effort"
-		and Chrome.filled_note(usual(35), "") == "includes 35 sessions scored from your usual effort"
-		and Chrome.filled_note(usual(34), "walking") == "includes 34 walking sessions scored from your usual effort"
+		and Chrome.filled_note(usual(1), "") == "includes 1 session scored from your usual load for the sport"
+		and Chrome.filled_note(usual(35), "") == "includes 35 sessions scored from your usual load for the sport"
+		and Chrome.filled_note(usual(34), "walking") == "includes 34 walking sessions scored from your usual load for the sport"
 		and Chrome.filled_note(scaled(1), "lifting") == "includes 1 lifting session scored from heart rate and your ratings"
 		and Chrome.filled_note(scaled(12), "") == "includes 12 sessions scored from heart rate and your ratings"
-		and Chrome.filled_note(List.concat(scaled(12), usual(1)), "") == "includes 13 sessions scored from your usual effort or ratings"
+		and Chrome.filled_note(List.concat(scaled(12), usual(1)), "") == "includes 13 sessions scored from your usual load for the sport, or from your ratings"
 }
 
 # filled sessions count between their bounds, both inclusive, and an empty
@@ -979,4 +1030,15 @@ expect {
 	wide.xs == [Theme.right_edge(1470.0) - 324.0, Theme.right_edge(1470.0) - 200.0] and wide.y == Theme.chip_top and wide.drop == 0.0 and wide.lead == ["abc"]
 		and tight.y == Theme.chip_top + 36.0 and tight.drop == 36.0 and tight.xs == [Theme.right_edge(400.0) - 324.0, Theme.right_edge(400.0) - 200.0]
 		and List.len(alone.lead) == 2 and alone.drop == Theme.lead_pitch(400.0) and alone.xs == []
+}
+
+# The shared helpers hold at their edges: a title row with no lead and no
+# control drops nothing, a footer with no hint draws none, and an empty
+# key row lays out no item
+expect {
+	m = |t, _size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * 6.0
+	bare = Chrome.title_row(m, 980.0, "", [])
+	bare.lead == [] and bare.drop == 0.0 and bare.xs == []
+		and Chrome.foot_groups(Bool.False, Pane.closed, m, 900.0, "") == []
+		and Marks.key_row(|t| m(t, 13.0, Prose), 0.0, 0.0, []) == []
 }

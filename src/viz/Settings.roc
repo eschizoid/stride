@@ -93,7 +93,7 @@ Settings :: [].{
 	note_for : Ui.Model, Str -> Str
 	note_for = |model, k|
 		if (k == "timezone" and stored(model, "timezone") == "" and stored(model, "utc_offset_minutes") == "") "${note_of(k)} ${Db.sentence(Say.utc_days)}"
-		else if (k == "weather_place") Say.coach_or(model.coach.on, "The place the forecast is for. Tell the coach a town and it sets it.", note_of(k))
+		else if (k == "weather_place") Say.coach_or(Chrome.answers(model), "The place the forecast is for. Tell the coach a town and it sets it.", note_of(k))
 		else note_of(k)
 
 	# the unit a number's field is followed by
@@ -242,7 +242,7 @@ Settings :: [].{
 					_ => Err(NotSaving)
 				},
 		)
-		on_way = if (List.is_empty(saving)) "" else "Saving ${Str.join_with(saving, ", ")}... "
+		on_way = if (List.is_empty(saving)) "" else "Saving ${Str.join_with(saving, ", ")}. "
 		"${changed}${refusals}${on_way}${checked_text}"
 	}
 
@@ -670,7 +670,7 @@ Settings :: [].{
 
 	derived_blocks : Ui.Model, Scene.Measure, F32 -> List(Block)
 	derived_blocks = |model, measure, w|
-		match Db.spoken(model.coach.on, model.health.read) {
+		match Db.spoken(Chrome.answers(model), model.health.read) {
 			Read(d) => {
 				thr = (List.first(List.keep_if(d.areas, |a| a.area == "THRESHOLDS"))) ?? { area: "THRESHOLDS", state: "", summary: "doctor did not report the thresholds", items: [] }
 				if (List.is_empty(thr.items)) [note(measure, thr.summary, w, Theme.ink_muted)]
@@ -684,11 +684,11 @@ Settings :: [].{
 	# where the zones came from, in doctor's words, and what sets them
 	zones_source : Ui.Model -> Str
 	zones_source = |model| {
-		from = match Db.spoken(model.coach.on, model.health.read) {
+		from = match Db.spoken(Chrome.answers(model), model.health.read) {
 			Read(d) => ((List.first(List.keep_if(d.areas, |a| a.area == "ZONES"))).map_ok(|a| "${a.summary}. ")) ?? ""
 			_ => ""
 		}
-		"${from}${Say.coach_or(model.coach.on, "A 30-minute time trial you tell the coach was a test sets your own.", "A 30-minute time trial sets your own: `stride mark <id> tt30 --apply-zones`")}"
+		"${from}${Say.coach_or(Chrome.answers(model), "A 30-minute time trial you tell the coach was a test sets your own.", "A 30-minute time trial sets your own: `stride mark <id> tt30 --apply-zones`")}"
 	}
 
 	# the Strava connection: connected or not, and never a stored value
@@ -696,7 +696,7 @@ Settings :: [].{
 	strava = |model, measure, w| {
 		on = model.settings.stored.connected
 		head = if (on) "Strava connected" else "Strava not connected"
-		says = if (on) "Your Strava app's ID and secret and the access tokens are stored on this computer. stride renews the token itself and never shows any of them. ${Say.coach_or(model.coach.on, "To connect again, ask the coach.", "To connect again: `stride auth`.")}" else "stride holds no Strava login. ${Say.coach_or(model.coach.on, "Ask the coach to connect Strava, then press U to sync.", "`stride setup` connects Strava, then press U to sync.")}"
+		says = if (on) "Your Strava app's ID and secret and the access tokens are stored on this computer. stride renews the token itself and never shows any of them. ${Say.coach_or(Chrome.answers(model), "To connect again, ask the coach.", "To connect again: `stride auth`.")}" else "stride holds no Strava login. ${Say.coach_or(Chrome.answers(model), "Ask the coach to connect Strava, then press U to sync.", "`stride setup` connects Strava, then press U to sync.")}"
 		ls = wrap_to(measure, says, note_size, Prose, w)
 		hx = if (on) 20.0 else 0.0
 		icon = if (on) [Icon({ file: NavIcons.check_file, box: { x: 0.0, y: 1.0, w: 15.0, h: 15.0 }, tint: Theme.tsb_c })] else []
@@ -840,15 +840,19 @@ Settings :: [].{
 		ww = model.win.w
 		top = lists_top(model, measure)
 		bottom = model.win.h - Theme.card_floor
-		shelf = |key, x, w, groups, off| {
+		shelf = |key, x, w, groups, off_asked| {
 			p = { x, y: top, w, h: bottom - top }
 			rw = p.w - bar_room - 2.0 * Theme.card_pad
 			f = framed(List.join(List.map(groups, |g| List.map(group_blocks(model, measure, g, rw), |b| { group: g, block: b }))))
-			# a list that outruns its room keeps a line above and below it for
-			# the counts of the rows it hides (Scroll.more_room)
-			over = Scroll.px_total(List.map(f.blocks, |b| b.h)) > p.h - 28.0
-			reserve = if (over) Scroll.more_room else 0.0
-			r = { x: p.x + Theme.card_pad, top: p.y + 14.0 + reserve, bottom: p.y + p.h - 14.0 - reserve, w: rw }
+			off = keep_in_view(model, f.blocks, off_asked, p.h - 2.0 * Scroll.more_room - Theme.card_pad)
+			# A card's first line stands card_pad under its top (framed). A list
+			# that outruns its room keeps a line under its last whole row for the
+			# count of the rows it hides, and a line above its first while it is
+			# scrolled (Scroll.more_room).
+			over = Scroll.px_total(List.map(f.blocks, |b| b.h)) > p.h
+			above = if (over and off > 0) Scroll.more_room else 0.0
+			below = if (over) Scroll.more_room + Theme.card_pad else 0.0
+			r = { x: p.x + Theme.card_pad, top: p.y + above, bottom: p.y + p.h - below, w: rw }
 			{ key, panel: p, room: r, blocks: f.blocks, frames: f.frames, off }
 		}
 		if wide(ww) {
@@ -865,6 +869,32 @@ Settings :: [].{
 	heights : Shelf -> List(F32)
 	heights = |l| List.map(l.blocks, |b| b.h)
 
+	# The offset a list opens at: the one asked, or where the selected row a
+	# save refused, else the row being typed in, would sit outside it, the
+	# nearest that shows that row, so its words are on the page.
+	keep_in_view : Ui.Model, List(Block), U64, F32 -> U64
+	keep_in_view = |model, blocks, off, room| {
+		ui = model.settings.ui
+		refused = List.any(ui.outcomes, |o| o.key == ui.sel and refused_state(o.state))
+		typed =
+			match ui.edit {
+				Typing(t) => t.key
+				Idle => ""
+			}
+		want = if (refused) ui.sel else typed
+		match List.find_first_index(blocks, |b| want != "" and List.contains(b.keys, want)) {
+			Ok(i) => Scroll.follow(List.map(blocks, |b| b.h), off, room, i)
+			Err(_) => off
+		}
+	}
+
+	refused_state : [Saving, Saved({ was : Str, now : Str, at : U64 }), Refused(Str)] -> Bool
+	refused_state = |s|
+		match s {
+			Refused(_) => Bool.True
+			_ => Bool.False
+		}
+
 	room_h : Shelf -> F32
 	room_h = |l| l.room.bottom - l.room.top
 
@@ -873,8 +903,10 @@ Settings :: [].{
 	off_of : Shelf -> U64
 	off_of = |l| l.off.min(Scroll.last_offset(heights(l), room_h(l)))
 
+	# the blocks a list shows: every whole one that fits from its offset,
+	# and never a card's heading without the row under it
 	shown_of : Shelf -> U64
-	shown_of = |l| Scroll.shown(heights(l), off_of(l), room_h(l))
+	shown_of = |l| Scroll.shown_headed(heights(l), off_of(l), room_h(l), Scroll.heads_of(List.map(l.frames, |f| f.group), |_| Bool.True))
 
 	# each shown block with the top it is drawn at and its card's group
 	placed_blocks : Shelf -> List({ block : Block, top : F32, frame : Frame })
@@ -905,16 +937,15 @@ Settings :: [].{
 		)
 
 	# The cards of a list run its column's full height, so the two columns'
-	# cards share a bottom edge: the last card shown ends at the column's
-	# foot, and while rows are hidden above, the first starts at its top.
+	# cards share a bottom edge: the first card shown starts at the column's
+	# top and the last ends at its foot.
 	reach : Shelf, List({ group : U64, box : Labels.Rect }) -> List({ group : U64, box : Labels.Rect })
 	reach = |l, rs| {
-		h = Scroll.hidden(off_of(l), shown_of(l), List.len(l.blocks))
 		n = List.len(rs)
 		List.map_with_index(
 			rs,
 			|r, i| {
-				top = if (h.above > 0 and i == 0) l.panel.y else r.box.y
+				top = if (i == 0) l.panel.y else r.box.y
 				bottom = if (i + 1 == n) l.panel.y + l.panel.h else r.box.y + r.box.h
 				{ ..r, box: { ..r.box, y: top, h: bottom - top } }
 			},
@@ -944,12 +975,25 @@ Settings :: [].{
 	}
 
 	scroll_at : Shelf -> { x : F32, top : F32, bottom : F32, hint_x : F32 }
-	scroll_at = |l| Scroll.card_at(l.panel, l.room.top, l.room.bottom)
+	scroll_at = |l|
+		match List.last(runs(l)) {
+			Ok(r) => Scroll.card_at(r.box, F32.max(l.room.top, r.box.y + Theme.card_pad), F32.min(l.room.bottom, r.box.y + r.box.h - Theme.card_pad))
+			Err(_) => Scroll.card_at(l.panel, l.room.top, l.room.bottom)
+		}
 
 	# the counts' places: the scrollbar's, the count below under the last
 	# block shown
 	counts_at : Shelf -> { x : F32, top : F32, bottom : F32, hint_x : F32 }
-	counts_at = |l| { ..scroll_at(l), bottom: List.fold(placed_blocks(l), l.room.top, |a, pb| F32.max(a, pb.top + pb.block.h)) }
+	counts_at = |l| { x: l.panel.x + l.panel.w, top: l.room.top, bottom: List.fold(placed_blocks(l), l.room.top, |a, pb| F32.max(a, pb.top + pb.block.h)), hint_x: l.panel.x + Theme.card_pad }
+
+	# the cards a list's counts are written in: the one at its top for the
+	# count above, the one at its foot for the count below, its panel where
+	# it draws no card of its own
+	top_card : Shelf -> Labels.Rect
+	top_card = |l| ((List.first(runs(l))).map_ok(|r| r.box)) ?? l.panel
+
+	foot_card : Shelf -> Labels.Rect
+	foot_card = |l| ((List.last(runs(l))).map_ok(|r| r.box)) ?? l.panel
 
 	# ── input ──────────────────────────────────────────────────────────────
 	# what a click at (x, y) lands on: the last hit that holds it, so a
@@ -1071,7 +1115,7 @@ Settings :: [].{
 		foot = Chrome.foot(model, measure, hint_text)
 		body = List.join(List.map(lay.placed, |p| block_labels(measure, p)))
 		segs = List.join(List.map(controls_of(ps), |c| Segmented.texts(c, measure, [])))
-		hints = List.join(List.map(lay.shelves, |l| Scroll.hints(measure, counts_at(l), off_of(l), shown_of(l), List.len(l.blocks), l.panel)))
+		hints = List.join(List.map(lay.shelves, |l| Scroll.hints_in(measure, counts_at(l), off_of(l), shown_of(l), List.len(l.blocks), top_card(l), foot_card(l))))
 		List.join([lead, body, segs, hints, foot])
 	}
 

@@ -18,10 +18,12 @@
 # for the handle, so nothing a view draws crosses into the coach's side. On
 # the map's three modes (routes, heat, play) the routes, the pixels drawn in
 # a strong colour, must also sit inside the map's rectangle (Map.rect: 36
-# points in from the views' sides, 96 below the top, 48 above the bottom),
-# centred across it and clear of its bottom edge, so a picture laid back at
-# the wrong size or place fails here. The scale is read from the capture:
-# the views' panel starts 16 points in from the window's left edge (Pane.edge).
+# points in from the views' sides, 48 above the bottom, and read from 100
+# below the top, where the map starts unless the modes' titles take a row
+# of their own above it), centred across it and clear of its bottom edge,
+# so a picture laid back at the wrong size or place fails here. The scale
+# is read from the capture: the views' panel starts 16 points in from the
+# window's left edge (Pane.edge).
 #
 # Every view's wordmark, the bright ink of the title row's first word, must
 # measure the same pixels wide and high beside the open panel, at both
@@ -124,14 +126,20 @@ check() {
   [ "$dirty" = 0 ] || fail "$tag view $view: $dirty pixels of the divider are not the window's ground, so something crosses into the coach's side"
   case "$view" in 10|11|12) ;; *) return ;; esac
   # the map's rectangle, in the capture's pixels; s pixels to a point
-  set -- $(awk -v left="$left" -v gl="$gap_l" -v h="$h" 'BEGIN { s = left / 16; printf "%d %d %d %d\n", 36 * s, gl - 20 * s, 96 * s, h - 48 * s }')
+  set -- $(awk -v left="$left" -v gl="$gap_l" -v h="$h" 'BEGIN { s = left / 16; printf "%d %d %d %d\n", 36 * s, gl - 24 * s, 100 * s, h - 48 * s }')
   mx0="$1"; mx1="$2"; my0="$3"; my1="$4"
-  # the routes: strongly coloured pixels inside the map, but for the
-  # legend's swatches in its bottom left corner
+  # the routes: strongly coloured pixels inside the map, and the faint ink
+  # playback paints the routes not yet travelled in (the design tokens'
+  # color.ink.faint, read to within 8 of each channel, which the street
+  # names' paler ink stays outside), but for the legend's swatches in its
+  # bottom left corner
+  faint="$(jq -r '.color.ink.faint."$value"' assets/design/tokens.json | sed 's/^#//')"
   set -- $(pixels "$png" "$((mx1 - mx0))" "$((my1 - my0))" "$mx0" "$my0" |
-    awk -v lw="$((left * 19))" -v lh="$((left * 4))" -v mh="$((my1 - my0))" '
+    awk -v lw="$((left * 19))" -v lh="$((left * 4))" -v mh="$((my1 - my0))" \
+      -v fr="$(printf %d "0x${faint%????}")" -v fg="$(printf %d "0x$(printf %s "$faint" | cut -c3-4)")" -v fb="$(printf %d "0x${faint#????}")" '
       { hi = $3; lo = $3; if ($4 > hi) hi = $4; if ($5 > hi) hi = $5; if ($4 < lo) lo = $4; if ($5 < lo) lo = $5 }
-      hi - lo > 60 && !($1 < lw && $2 > mh - lh) { if (n == 0 || $1 < x0) x0 = $1; if ($1 > x1) x1 = $1; if (n == 0 || $2 < y0) y0 = $2; if ($2 > y1) y1 = $2; n++ }
+      { inked = ($3 - fr) ^ 2 <= 64 && ($4 - fg) ^ 2 <= 64 && ($5 - fb) ^ 2 <= 64 }
+      (hi - lo > 60 || inked) && !($1 < lw && $2 > mh - lh) { if (n == 0 || $1 < x0) x0 = $1; if ($1 > x1) x1 = $1; if (n == 0 || $2 < y0) y0 = $2; if ($2 > y1) y1 = $2; n++ }
       END { print n + 0, x0 + 0, x1 + 0, y0 + 0, y1 + 0 }')
   n="$1"; rx0="$2"; rx1="$3"; ry0="$4"; ry1="$5"
   [ "$n" -gt 100 ] || { fail "$tag view $view: the map draws no routes"; return; }
@@ -175,7 +183,12 @@ for tag in split-0.5 split-0 closed; do
       answer="$(q "SELECT status || '|' || COALESCE(result, '') FROM viz_directives WHERE id = $id AND status <> 'pending'")"
     done
     file="${answer#*|}"
-    [ "${answer%%|*}" = applied ] && [ -f "$file" ] || { echo "viz-pane: $tag view $v closed as '$answer'" >&2; exit 1; }
+    if [ "${answer%%|*}" != applied ] || [ ! -f "$file" ]; then
+      # the window's own reason for a directive it did not apply whole
+      why="$(q "SELECT COALESCE(error, '') FROM viz_directives WHERE id = $id" || true)"
+      echo "viz-pane: $tag view $v closed as '$answer': ${why:-no error recorded}" >&2
+      exit 1
+    fi
     cp "$file" "$out/$tag/$v.png"
     [ "$open" = 0 ] || check "$out/$tag/$v.png" "$v" "$tag"
   done

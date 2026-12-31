@@ -250,7 +250,8 @@ Heat :: [].{
 	# the key's first words on a card with room for them, else "less"
 	less_of : Ui.Model, Scene.Measure -> Str
 	less_of = |model, measure| {
-		long = key_x(model) + measure(less_text, key_size, Data) + Theme.key_gap + U64.to_f32(List.len(levels) + 1) * (Theme.swatch + Theme.stack_gap) + Theme.key_gap + measure("more", key_size, Data)
+		run = Marks.run_box(Marks.swatch_run(Marks.key_after(key_x(model) + measure(less_text, key_size, Data)), key_y(model), key_size, List.len(levels) + 1))
+		long = Marks.label_x(run) + measure("more", key_size, Data)
 		if (long <= Theme.right_edge(model.win.w) - Theme.card_pad) less_text else "less"
 	}
 
@@ -263,10 +264,33 @@ Heat :: [].{
 	unscored_text : Str
 	unscored_text = "session, no load yet"
 
-	# the outlined day's swatch, after "more", while one is on screen
+	# the outlined day's swatch, while one is on screen: after "more" when
+	# the swatch and its words fit before the card's inner right edge, else
+	# at the key's left on a row of its own under the key's row
 	unscored_swatch : Ui.Model, Scene.Measure -> Try(Labels.Rect, [NoneShown])
 	unscored_swatch = |model, measure|
-		if (List.any((layout(model)).cells, |c| unscored(model, c.h))) Ok(Marks.swatch_box(Marks.label_x(key_box(model, measure)) + measure("more", key_size, Data) + Theme.key_gap + 4.0, key_y(model), key_size)) else Err(NoneShown)
+		if List.any((layout(model)).cells, |c| unscored(model, c.h)) {
+			inline = Marks.swatch_box(Marks.key_after(Marks.label_x(key_box(model, measure)) + measure("more", key_size, Data)) + 4.0, key_y(model), key_size)
+			if (Marks.label_x(inline) + measure(unscored_text, key_size, Data) <= Theme.right_edge(model.win.w) - Theme.card_pad) Ok(inline) else Ok(Marks.swatch_box(key_left(model), unscored_row_y(model), key_size))
+		} else {
+			Err(NoneShown)
+		}
+
+	# the row under the key's row that the outlined day's swatch moves to
+	unscored_row_y : Ui.Model -> F32
+	unscored_row_y = |model| key_y(model) + key_size + 7.0
+
+	# the words' row of a swatch the key draws
+	row_of_swatch : Ui.Model, Labels.Rect -> F32
+	row_of_swatch = |model, sw| if (sw.y < unscored_row_y(model)) key_y(model) else unscored_row_y(model)
+
+	# the key's lowest row: the outlined day's own row once it moves there
+	key_bottom : Ui.Model, Scene.Measure -> F32
+	key_bottom = |model, measure|
+		match unscored_swatch(model, measure) {
+			Ok(sw) => row_of_swatch(model, sw) + key_size
+			Err(_) => key_y(model) + key_size
+		}
 
 	# a cell's square: a day's step of the ramp, or the outlined socket
 	cell_shapes : Labels.Rect, Bool, Color.Rgba -> List(Marks.Shape)
@@ -359,7 +383,7 @@ Heat :: [].{
 			Ok(c) => {
 				line = tip_text(c.h, model.day_notes)
 				short = if (Str.count_utf8_bytes(line) > 70) (Str.concat(Str.from_utf8_lossy(List.take_first(Str.to_utf8(line), 68)), "..")) else line
-				box = { x: grid_x, y: key_y(model) + key_size + 10.0, w: model.win.w - grid_x - right_margin, h: 26.0 }
+				box = { x: grid_x, y: key_bottom(model, measure) + 10.0, w: model.win.w - grid_x - right_margin, h: 26.0 }
 				# a box too narrow for the line, as on a Narrow view, cuts it with dots
 				room = box.x + box.w - 108.0 - 6.0
 				fitted = if (measure(short, 12.0, Data) <= room) short else Str.join_with(Wrap.fit(line, Wrap.cols_for(room, 7.4), 1), "")
@@ -382,7 +406,7 @@ Heat :: [].{
 	# the grid's line while no day is scored: the first run while no activity
 	# exists, else the analyze that scores the ones on record
 	empty_text : Ui.Model -> Str
-	empty_text = |model| Chrome.empty_line(model, Chrome.no_scored_text(model.coach.on))
+	empty_text = |model| Chrome.empty_line(model, Chrome.no_scored_text(Chrome.answers(model)))
 
 	texts : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
 	texts = |model, measure| {
@@ -418,7 +442,7 @@ Heat :: [].{
 				List.concat(
 					[fix(Scene.data(less_of(model, measure), key_size, ink_faint), kx, key_y(model), Left), fix(Scene.data("more", key_size, ink_faint), Marks.label_x(key_box(model, measure)), key_y(model), Left)],
 					match unscored_swatch(model, measure) {
-						Ok(sw) => [fix(Scene.data(unscored_text, key_size, ink_faint), Marks.label_x(sw), key_y(model), Left)]
+						Ok(sw) => [fix(Scene.data(unscored_text, key_size, ink_faint), Marks.label_x(sw), row_of_swatch(model, sw), Left)]
 						Err(_) => []
 					},
 				)

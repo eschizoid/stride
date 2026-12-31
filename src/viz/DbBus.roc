@@ -379,6 +379,10 @@ DbBus :: [].{
 			}
 		}
 
+	# a YYYY-MM-DD day as month-day, any other text as it is
+	month_day : Str -> Str
+	month_day = |day| if (Str.count_utf8_bytes(day) == 10) Str.from_utf8_lossy(List.drop_first(Str.to_utf8(day), 5)) else day
+
 	# one directive told as the corner tells it: the view it opened, by the
 	# name its tab carries, the days it showed and the day it put the cursor
 	# on, and when it was written. View -1 and range -1 are absent fields; a
@@ -389,7 +393,8 @@ DbBus :: [].{
 		v = d.view
 		vn = if (v == 0) "form" else if (v == 1) "power" else if (v == 2) "trace" else if (v == 3) "the plan's log" else if (v == 4) "plan" else if (v == 5) "the plan's year" else if (v == 6) "weeks" else if (v == 7) "weeks' load" else if (v == 8) "career" else if (v == 9) "lifts" else if (v == 10) "map" else if (v == 11) "the map's heat" else if (v == 12) "the map's play" else if (v == 14) "health" else if (v == 15) "settings" else ""
 		range = if (d.range > 0) " over ${I64.to_str(d.range)} days" else ""
-		cursor = if (d.cursor_day != "") " at ${d.cursor_day}" else ""
+		# the day the coach pointed at, month-day as the line's own day reads
+		cursor = if (d.cursor_day != "") " for ${month_day(d.cursor_day)}" else ""
 		what =
 			if (vn != "") "opened ${vn}${range}${cursor}"
 			else if (v >= 0) "asked for view ${I64.to_str(v)}, which the window does not draw"
@@ -398,12 +403,13 @@ DbBus :: [].{
 	}
 
 	# the coach corner: the newest directive (consumed or not), with its
-	# local time and, where it is not today, its day
-	load_bus_note! : Sqlite.Database => BusNote
-	load_bus_note! = |db| {
+	# time in the athlete's zone (DbKit.today_mod!) and, where it is not the
+	# athlete's today, its day
+	load_bus_note! : Sqlite.Database, Str => BusNote
+	load_bus_note! = |db, today_mod| {
 		ensure_bus!(db)
 		bus_note_from(
-			db.query!("SELECT CAST(CASE WHEN date(created_at, 'localtime') = date('now', 'localtime') THEN '' ELSE COALESCE(strftime('%m-%d', created_at, 'localtime'), '') END AS TEXT) AS dy, CAST(COALESCE(strftime('%H:%M', created_at, 'localtime'), '') AS TEXT) AS tm, CAST(COALESCE(view, -1) AS INTEGER) AS v, CAST(COALESCE(range, -1) AS INTEGER) AS rg, CAST(COALESCE(cursor_day, '') AS TEXT) AS cd FROM viz_directives ORDER BY id DESC LIMIT 1", []),
+			db.query!("SELECT CAST(CASE WHEN date(created_at, '${today_mod}') = date('now', '${today_mod}') THEN '' ELSE COALESCE(strftime('%m-%d', created_at, '${today_mod}'), '') END AS TEXT) AS dy, CAST(COALESCE(strftime('%H:%M', created_at, '${today_mod}'), '') AS TEXT) AS tm, CAST(COALESCE(view, -1) AS INTEGER) AS v, CAST(COALESCE(range, -1) AS INTEGER) AS rg, CAST(COALESCE(cursor_day, '') AS TEXT) AS cd FROM viz_directives ORDER BY id DESC LIMIT 1", []),
 			|r| {
 				day = match r.str("dy") {
 					Ok(x) => x
@@ -466,7 +472,7 @@ expect DbBus.bus_note_from(Ok(["newest", "older"]), |r| { what: r, day: "", time
 # absent field drops out, a view the window does not draw is said as such,
 # and a directive naming no view steered the window
 expect DbBus.directive_text({ day: "11-12", time: "08:14", view: 4, range: 30, cursor_day: "" }) == { what: "opened plan over 30 days", day: "11-12", time: "08:14" }
-expect (DbBus.directive_text({ day: "", time: "08:14", view: 0, range: -1, cursor_day: "2026-11-10" })).what == "opened form at 2026-11-10"
+expect (DbBus.directive_text({ day: "", time: "08:14", view: 0, range: -1, cursor_day: "2026-11-10" })).what == "opened form for 11-10"
 expect (DbBus.directive_text({ day: "", time: "08:14", view: 42, range: -1, cursor_day: "" })).what == "asked for view 42, which the window does not draw"
 expect (DbBus.directive_text({ day: "", time: "", view: -1, range: -1, cursor_day: "" })).what == "steered the window"
 

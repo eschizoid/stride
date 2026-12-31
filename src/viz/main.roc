@@ -741,14 +741,15 @@ detail_task! = |acc, units, day|
 # directive that arrived last rather than the one read at launch. `last_id`
 # is the directive the window last applied: a row polled again before its
 # acknowledgement landed carries that id, and is not applied again, so it
-# needs no picker read.
-poll_task! : Load.Access, I64 => Msg
-poll_task! = |acc, last_id|
+# needs no picker read. `today_mod` is the athlete's zone the last load
+# read (StatePlan.day_mod), so a poll runs no zone lookup of its own.
+poll_task! : Load.Access, I64, Str => Msg
+poll_task! = |acc, last_id, today_mod|
 	if (acc.dir == "") DirectiveNone
 	else match Load.open_db!(acc) {
 		Err(_) => DirectiveNone
 		Ok(db) => {
-			note = Db.load_bus_note!(db)
+			note = Db.load_bus_note!(db, today_mod)
 			match Db.poll_directive!(db) {
 				Some(dv) => {
 					# one picker read, only when a session is named - 'none'
@@ -977,7 +978,7 @@ Msg : [
 	SyncDone({ outcome : Sync.Outcome, last : I64 }),
 	# the search of the PATH for a coaching agent, whether it found one
 	# (Agent.found!)
-	AgentsSearched(Bool),
+	AgentsSearched(Agent.Found),
 	# the coach terminal's start, a session or why there is none, the line
 	# that says which agent runs when the panel has not said it before, the
 	# next frame its helper sent, and whether a write to it went out (Term)
@@ -1088,7 +1089,7 @@ update! = |model0, program_input, io| {
 				LayersStored => acc
 				PaneStored(r) => { ..acc, pane_save: { ..acc.pane_save, busy: Bool.False, err: save_why(r) } }
 				Published(pb) => { ..acc, publish: Sync.answered(acc.publish, pb.started, pb.why, acc.tick, Frame.ticks_per_second), coach: (if (pb.why == "") { ..acc.coach, published: Published(pb.coach) } else acc.coach) }
-				AgentsSearched(found) => { ..acc, coach: StateCoach.searched(acc.coach, found) }
+				AgentsSearched(found) => { ..acc, coach: StateCoach.searched_for(acc.coach, found) }
 				Polled(note) => { ..acc, bus_note: note }
 				# a write that landed clears the header chip's failure
 				FocusWritten => { ..acc, focus_err: Sync.focus_answer(acc.focus_err, Landed, acc.now_secs) }
@@ -1670,7 +1671,7 @@ update! = |model0, program_input, io| {
 		# setting the window wrote, so an agent installed meanwhile is found;
 		# never a frame's work, and a frame never waits on it.
 		_ = if (model.booting and program_input.time.cycle_count == 0) or d.is_key_pressed(KeyR) or setting_changed(program_input.messages) {
-			Task.spawn!(program_input, || AgentsSearched(Agent.any(Agent.found!(io, (Platform.system!(io)).system))))
+			Task.spawn!(program_input, || AgentsSearched(Agent.found!(io, (Platform.system!(io)).system)))
 		}
 		# R is the full reload: every table, for an athlete who just synced,
 		# and a sync that changed them runs it too. A chip is a curve change,
@@ -1697,7 +1698,7 @@ update! = |model0, program_input, io| {
 		}
 		# per-chip, not one wide band: the gaps between chips are not
 		# clickable and must not claim the pointer
-		over_chip = (view2 == 0 and Segmented.hit(Board.range_control(model), m.x, m.y).is_ok()) or m.y >= Theme.chip_top and m.y <= Theme.chip_bottom and (((view2 == 1 and (Curve.range_at(model, m.x, m.y).is_ok() or (view2 == 1 and Curve.family_at(Curve.row_of(model), m.x, m.y) != "")))) or (view2 == 8 and Career.kind_chip_at(Career.kind_chips(model), m.x, m.y).is_ok()) or (Days.is_day(view2) and Days.mode_at(m.x, m.y) >= 0) or (Weeks.is_week(view2) and Weeks.mode_at(m.x, m.y) >= 0) or (Map.is_map(view2) and (Map.mode_at(m.x, m.y) >= 0 or Map.place_at(model, m.x, m.y) >= 0)))
+		over_chip = (view2 == 0 and Segmented.hit(Board.range_control(model), m.x, m.y).is_ok()) or (view2 == 1 and (Curve.range_at(model, m.x, m.y).is_ok() or Curve.family_at(Curve.row_of(model), m.x, m.y) != "")) or m.y >= Theme.chip_top and m.y <= Theme.chip_bottom and ((view2 == 8 and Career.kind_chip_at(Career.kind_chips(model), m.x, m.y).is_ok()) or (Days.is_day(view2) and Days.mode_at(m.x, m.y) >= 0) or (Weeks.is_week(view2) and Weeks.mode_at(m.x, m.y) >= 0) or (Map.is_map(view2) and (Map.mode_at(m.x, m.y) >= 0 or Map.place_at(model, m.x, m.y) >= 0)))
 		over_row = view2 == 3 and m.x >= 36.0 and m.x < Table.table_edge(win.w, detail_day2) and (
 			match Table.row_at(Table.page_for(model, cursor2), m.y) {
 				Row(_) => Bool.True
@@ -1748,7 +1749,7 @@ update! = |model0, program_input, io| {
 		# the map's camera and open place, ahead of the focus row that names it
 		{ map_drag2, map_cam2, map_moved2, map_place2, map_shown, map_rest, map_glide2, map_swipe2 } = UpdateMap.camera_step({ model, d, ctrl, win, m, layout, view2, tick, wheel, map_step, pane2, pick: map_pick, glides: UpdateMap.glides_on({ still: model.still, directive: directive.has_d, capture: Captures.capture_is_pending(model.pending_capture) }) })
 		map_rests = Map.glide_rests(map_glide2, tick)
-		map_jumped = Map.is_map(view2) and UpdateMap.jump_paints({ landed: landing.landed, glide: map_glide2, tick, painted: model.map.painted, shown: map_shown, r: Map.rect(win) })
+		map_jumped = Map.is_map(view2) and UpdateMap.jump_paints({ landed: landing.landed, glide: map_glide2, tick, painted: model.map.painted, shown: map_shown, r: Map.rect_of({ ..model, win }) })
 		seen9 = if (view2 == 9) UpdateDemo.seen(lifts2.demo) else { exercise: "", mistake: "", form: "", muscle: "", why: "" }
 		focus_now = {
 			view: focus_view_code(view2),
@@ -1877,7 +1878,8 @@ update! = |model0, program_input, io| {
 		_ = if bus_polls {
 			accp = { io, dir: model.stride_dir }
 			lastp = model.last_directive.id
-			Task.spawn!(program_input, || poll_task!(accp, lastp))
+			tmodp = model.plan.day_mod
+			Task.spawn!(program_input, || poll_task!(accp, lastp, tmodp))
 		}
 		# every other directive is marked by this frame, the one that applied it
 		_ = if directive.has_d and directive.id >= 0 and model.stride_dir != "" and !cap_ok {

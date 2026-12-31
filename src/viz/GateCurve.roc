@@ -1,8 +1,10 @@
+import Chrome
 import "fixtures/doctor-told.json" as doctor_told : Str
 import "fixtures/doctor-unjudged.json" as doctor_unjudged : Str
 import core.Sports
 import core.Bus
 import core.Say
+import Chrome
 import BestsNote
 import Chart
 import Curve
@@ -22,6 +24,20 @@ GateCurve :: [].{
 
 	pace_rungs : List({ rung : Str, secs : I64, share : F32 })
 	pace_rungs = [{ rung: "5min", secs: 300, share: 1.06 }, { rung: "10min", secs: 600, share: 1.03 }, { rung: "20min", secs: 1200, share: 1.0 }]
+
+	# The engine's answer that a test is due for a curve's threshold, with
+	# its reason and the step it names for the curve's sport (Health.test_due
+	# in the engine), as `stride power-curve` and `pace-curve` give it
+	due_of : Str, Str -> Db.Due
+	due_of = |key, reason| {
+		verb = Curve.effort_verb(key)
+		noun = if (verb == "go") "session" else verb
+		next =
+			if (verb == "swim") "a 400 m and a 200 m swum flat out set a new one"
+			else if (Curve.is_pace(key)) "a 20-minute ${noun} as hard as you can hold, without stopping, sets a new threshold pace"
+			else "a 20-minute ${noun} as hard as you can hold sets a new FTP"
+		{ due: Bool.True, code: "no_hard_effort", reason, next }
+	}
 
 	# One power view per curve key and range. The range picks the story: 30
 	# days gained on the window before with a usable fit, so no test is due;
@@ -43,18 +59,22 @@ GateCurve :: [].{
 		prs = List.map(ladder, |r| { secs: r.secs, w: GateKit.round_i(rec(r)) })
 		now_share = |i| if (days == 30) (if (i + 2 >= n) 1.0 else 0.9) else if (days == 60) (if (i < 4) 0.86 - 0.01 * U64.to_f32(i) else 0.85) else if (i % 2 == 0) 0.93 else 0.97
 		prev_share = |i| if (days == 30) 0.88 else if (days == 60) 0.95 else if (i % 3 == 0) 0.99 else 0.94
-		pt = |r, share| { dur_s: r.secs, watts: I64.to_f32(GateKit.round_i(rec(r) * share)) }
+		# a best as the curve carries it: whole watts, or the fixture's whole
+		# millimetres per second as the speed in m/s
+		pt = |r, share| { dur_s: r.secs, watts: I64.to_f64(GateKit.round_i(rec(r) * share)) / (if (pace) 1000.0 else 1.0) }
 		curve = List.map_with_index(ladder, |r, i| pt(r, now_share(place(r, i))))
 		prev = List.map_with_index(ladder, |r, i| pt(r, prev_share(place(r, i))))
 		r20 = rec({ rung: "20min", secs: 1200, share: 1.0 })
 		fit =
 			if days == 30 {
 				band = Curve.d_prime_band(Str.drop_prefix(Bus.curve_base(key), "pace:"))
-				{ cp: if (pace) r20 * 0.96 / 1000.0 else r20 * 0.96, w_prime: if (pace) (band.lo + band.hi) / 2.0 else 15000.0, r2: 0.95, points: 4.0, ok: Bool.True }
+				{ cp: F32.to_f64(if (pace) r20 * 0.96 / 1000.0 else r20 * 0.96), w_prime: if (pace) (band.lo + band.hi) / 2.0 else 15000.0, r2: 0.95, points: 4.0, ok: Bool.True }
 			} else {
-				{ cp: if (pace) r20 * 0.9 / 1000.0 else r20 * 0.9, w_prime: if (pace) 2.0 else 2980.0, r2: 0.84, points: 3.0, ok: Bool.True }
+				{ cp: F32.to_f64(if (pace) r20 * 0.9 / 1000.0 else r20 * 0.9), w_prime: if (pace) 2.0 else 2980.0, r2: 0.84, points: 3.0, ok: Bool.True }
 			}
 		test = if (days == 90) { value: if (pace) r20 * 0.95 / 1000.0 else r20 * 0.95, kind: "cp3-12", date: "2026-10-27" } else { value: 0.0, kind: "none", date: "none" }
+		# the engine's answer for a weak fit with no test in force: due
+		due = if (days == 60) due_of(key, "your 5, 10 and 20-minute bests of the last 90 days were not flat out by heart rate") else Db.no_due
 		{
 			..base,
 			view: 1,
@@ -69,7 +89,7 @@ GateCurve :: [].{
 				prs,
 				pts: curve,
 				prev: prev,
-				info: { fit, test, thr: if (pace) r20 * 0.95 / 1000.0 else r20 * 0.95, thr_known: Bool.True, from_test: days == 90, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0, told: Bool.False, told_words: [], tell: Bool.False, unjudged: Bool.False, due: Db.no_due },
+				info: { fit, test, thr: F32.to_f64(if (pace) r20 * 0.95 / 1000.0 else r20 * 0.95), thr_known: Bool.True, from_test: days == 90, why: "", next: "", eff: Db.no_eff, bests: "compare", easy_only: Bool.False, span_note: "", other_place: 0, told: Bool.False, told_words: [], tell: Bool.False, unjudged: Bool.False, due },
 			},
 		}
 	}
@@ -165,12 +185,14 @@ GateCurve :: [].{
 						Ok(q) => q.watts
 						Err(_) => 0.0
 					}
-					level = List.map(m.curve.pts, |p| if (p.dur_s == 300 and prev5 > 0.0) { ..p, watts: prev5 + 1.0 } else p)
+					# a whole watt, or a millimetre per second, above the best before
+					step = if (Str.starts_with(m.curve.family, "pace:")) 0.001 else 1.0
+					level = List.map(m.curve.pts, |p| if (p.dur_s == 300 and prev5 > 0.0) { ..p, watts: prev5 + step } else p)
 					[
 						{ name: "${c.name} new athlete", model: { ..m, curve: { ..m.curve, prs: List.map(m.curve.prs, |pr| if (pr.secs <= 300) pr else { ..pr, w: 0 }), pts: keep5(m.curve.pts), prev: [], owed: List.keep_if([Curve.told_sport(m.curve.shown.fam)], |s| s != ""), info: { ..m.curve.info, thr: 0.0, test: { value: 0.0, kind: "none", date: "none" }, from_test: Bool.False } } } },
 						{ name: "${c.name} mixed rows", model: { ..m, curve: { ..m.curve, pts: List.keep_if(level, |p| p.dur_s != 600), prev: List.keep_if(m.curve.prev, |p| p.dur_s != 1200) } } },
-						{ name: "${c.name} too few for a fit", model: { ..m, curve: { ..m.curve, pts: List.keep_if(m.curve.pts, |p| p.dur_s < 1200), prev: List.keep_if(m.curve.prev, |p| p.dur_s < 1200), info: { ..m.curve.info, fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 1.0, ok: Bool.True }, test: { value: 0.0, kind: "none", date: "none" }, from_test: Bool.False } } } },
-						{ name: "${c.name} test under the derivation", model: { ..m, curve: { ..m.curve, info: { ..m.curve.info, test: { ..m.curve.info.test, value: m.curve.info.thr * 0.9 }, from_test: Bool.False } } } },
+						{ name: "${c.name} too few for a fit", model: { ..m, curve: { ..m.curve, pts: List.keep_if(m.curve.pts, |p| p.dur_s < 1200), prev: List.keep_if(m.curve.prev, |p| p.dur_s < 1200), info: { ..m.curve.info, fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 1.0, ok: Bool.True }, test: { value: 0.0, kind: "none", date: "none" }, from_test: Bool.False, due: GateCurve.due_of(c.model.curve.family, "stride has fewer than two of your 5, 10 and 20-minute bests from the last 90 days, so it can't check your ${if (Curve.is_pace(c.model.curve.family)) "threshold pace" else "FTP"} yet") } } } },
+						{ name: "${c.name} test under the derivation", model: { ..m, curve: { ..m.curve, info: { ..m.curve.info, test: { ..m.curve.info.test, value: F64.to_f32_wrap(m.curve.info.thr * 0.9) }, from_test: Bool.False } } } },
 						{ name: "${c.name} threshold unread", model: { ..m, curve: { ..m.curve, info: { ..m.curve.info, thr_known: Bool.False } } } },
 						{ name: "${c.name} engine reason", model: reasoned(m) },
 						{ name: "${c.name} engine reason scrolled", model: curved(reasoned(m), |t| { ..t, bests_off: 4 }) },
@@ -183,10 +205,11 @@ GateCurve :: [].{
 
 # the power view's gate: every curve and range of every athlete, sports
 # under long Strava names, and the story fixtures' other strings, at every
-# size, in the brand faces and in the built-in face; no text over a chip,
-# a card it does not belong to, a labelled dot or a key's sample
+# size, in the brand faces and in the built-in face, each model in the
+# face it is measured in; no text over a chip, a card it does not belong
+# to, a labelled dot or a key's sample
 expect GateKit.failures(|m| GateKit.judge(Curve.owned(m, GateKit.measure), Curve.marks(m, GateKit.measure)), List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models])) == []
-expect GateKit.failures(|m| GateKit.judge(Curve.owned(m, GateKit.builtin_measure), Curve.marks(m, GateKit.builtin_measure)), List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models])) == []
+expect GateKit.failures(|m| GateKit.judge(Curve.owned(m, GateKit.builtin_measure), Curve.marks(m, GateKit.builtin_measure)), List.map(List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models]), |f| { ..f, model: GateKit.builtin_model(f.model) })) == []
 
 # the gate above judges the strings it claims to: a run's two ways to a
 # threshold, both test-due lines (bests not flat out, too few to fit), a
@@ -205,10 +228,10 @@ expect {
 	all = List.map(models, words)
 	shows = |s| List.any(all, |t| Str.contains(t, s))
 	shows("No threshold pace yet") and shows("Run 20 minutes without stopping twice within 60 days")
-		and shows("Test due: FTP now ") and shows("Your 5, 10 and 20-minute bests of the last 60 days were not flat out.") and shows("Too few hard 5 to 20-minute efforts in the last 90 days")
+		and shows("Test due: FTP now ") and shows("Your 5, 10 and 20-minute bests of the last 90 days were not flat out by heart rate.") and shows("Stride has fewer than two of your 5, 10 and 20-minute bests from the last 90 days")
 		and shows("Set by your test on 10-27.")
 		and shows("no test due") and shows("Critical power ")
-		and shows("a marked test in a terminal: stride mark <id> 5k") and shows("a marked test in a terminal: stride mark <id> ftp20") and shows("Your recordings have few points, so these bests are measured over 5:13")
+		and shows("a 5K test you mark - in a terminal: stride mark <id> 5k") and shows("a 20-minute test you mark - in a terminal: stride mark <id> ftp20") and shows("Your recordings have few points, so these bests are measured over 5:13")
 		and shows("the 90 days before: no runs with a recorded pace")
 		and List.any(models, |f| List.any(Curve.scene(f.model, GateKit.measure), |p| p.item.text == "same"))
 		and (shows(" is where it was.") or shows(" are where they were.") or shows(" held at ")) and shows(" is down") and shows(" is up") and shows(" is faster")
@@ -225,12 +248,14 @@ expect {
 # and each stands under its rung, the threshold's level lies inside the
 # plot, every value label carries its unit, the table's cells sit
 # right-aligned on the columns every row shares, and the table's notes end
-# inside their card.
+# inside their card; each part judged where the view draws it, the chart
+# and the card each giving way on a window too short for both (the
+# expect on Curve.hidden_line holds the line in their place).
 expect {
 	models = List.keep_if(List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models]), |f| Curve.has_records(f.model))
-	ok = |measure|
+	ok = |measure, fs|
 		List.all(
-			models,
+			fs,
 			|f| {
 				s = Curve.story(f.model, measure)
 				p = s.plot
@@ -248,10 +273,12 @@ expect {
 				cols = List.all(s.rows, |r| at(r.now, s.cols.now_x, r.y) and at(r.prev, s.cols.prev_x, r.y) and at(r.change.text, s.cols.chg_x, r.y))
 				foot = s.side.y + s.side.h
 				notes = List.all(s.advice, |a| a.y + Curve.note_pitch <= foot + 0.01) and List.all(s.note, |n| n.y + n.row.h <= foot + 0.01) and List.all(s.rules, |y| y <= foot)
-				lines and order and level and units and cols and notes and p.w > 0.0 and p.h > 0.0
+				chart = if (s.hidden == Drawn) lines and order and level and units and p.w > 0.0 and p.h > 0.0 else Bool.True
+				card = if (s.hidden == Both) Bool.True else cols and notes
+				chart and card
 			},
 		)
-	ok(GateKit.measure) and ok(GateKit.builtin_measure)
+	ok(GateKit.measure, models) and ok(GateKit.builtin_measure, List.map(models, |f| { ..f, model: GateKit.builtin_model(f.model) }))
 }
 
 # A curve asked for but not loaded yet (a chip clicked, 1/2/3 pressed or a
@@ -298,9 +325,9 @@ expect {
 #   the hairline.
 expect {
 	models = List.keep_if(List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models]), |f| Curve.has_records(f.model))
-	ok = |measure|
+	ok = |measure, fs|
 		List.all(
-			models,
+			fs,
 			|f| {
 				m = f.model
 				s = Curve.story(m, measure)
@@ -317,7 +344,7 @@ expect {
 				reach =
 					List.len(Curve.table_rows(Curve.model_bests(m))) == List.len(List.keep_if(s.xs, |x| x.secs != Curve.card_skips))
 						and !(List.any(s.rows, |r| r.name == Curve.row_name(Curve.card_skips)))
-						and s.scroll.shown >= 1
+						and (s.hidden == Both or s.scroll.shown >= 1)
 						and (
 							if s.scroll.shown == s.scroll.total and s.scroll.off == 0 {
 								Bool.True
@@ -334,7 +361,7 @@ expect {
 				whole and lead and arranged and (s.stacked == (s.side.x == s.chart.x)) and reach and plain and dot and under and List.len(s.said.bullets) <= 2
 			},
 		)
-	ok(GateKit.measure) and ok(GateKit.builtin_measure)
+	ok(GateKit.measure, models) and ok(GateKit.builtin_measure, List.map(models, |f| { ..f, model: GateKit.builtin_model(f.model) }))
 }
 
 # Beside the coach panel the pair stays side by side: in the canvas's C2
@@ -356,15 +383,15 @@ expect {
 	)
 	models = List.join(List.map(sizes, |sz| List.map(picks, |p| GateCurve.curve_model(GateKit.athlete_model(p.a, sz), p.a, p.key, 90))))
 	status = |s| List.any(s.note, |n| List.any(n.row.dots, |d| d.r > 2.0))
-	ok = |measure, shows|
+	ok = |measure, shows, ms|
 		List.all(
-			models,
+			ms,
 			|m| {
 				s = Curve.story(m, measure)
 				!(s.stacked) and (!(shows) or status(s))
 			},
 		)
-	!(List.is_empty(models)) and ok(GateKit.measure, Bool.True) and ok(GateKit.builtin_measure, Bool.False)
+	!(List.is_empty(models)) and ok(GateKit.measure, Bool.True, models) and ok(GateKit.builtin_measure, Bool.False, List.map(models, GateKit.builtin_model))
 }
 
 # A threshold a told effort sets (ADR 0032) is named "told" in the key and
@@ -429,13 +456,13 @@ expect {
 expect {
 	fresh = List.keep_if(GateCurve.story_models, |f| Str.ends_with(f.name, " new athlete") and Curve.has_records(f.model))
 	said = |f| (Curve.story(f.model, GateKit.measure)).said.bullets
-	tells = |f| List.any(said(f), |b| Str.starts_with(b, "Tell stride one recent best effort"))
+	tells = |f| List.any(said(f), |b| Str.starts_with(b, "Tell stride one recent race or best time"))
 	sport = |f| Curve.told_sport(f.model.curve.shown.fam)
 	asked = |f| { ..f, model: { ..f.model, curve: { ..f.model.curve, owed: [] } } }
 	reasons = List.keep_if(GateCurve.story_models, |f| Str.ends_with(f.name, " engine reason") and Curve.has_records(f.model))
 	!(List.is_empty(fresh))
 		and List.any(fresh, |f| sport(f) != "")
-		and List.all(fresh, |f| if (sport(f) == "") !(tells(f)) else List.len(said(f)) == 2 and List.last(said(f)) == Ok(BestsNote.sentence(Say.step_marked(f.model.coach.on, Curve.tell_words(sport(f))))))
+		and List.all(fresh, |f| if (sport(f) == "") !(tells(f)) else List.len(said(f)) == 2 and List.last(said(f)) == Ok(BestsNote.sentence(Say.step_marked(Chrome.answers(f.model), Curve.tell_words(sport(f))))))
 		and List.all(fresh, |f| !(tells(asked(f))))
 		and !(List.is_empty(reasons)) and List.all(reasons, |f| !(tells(f)))
 }
@@ -460,9 +487,83 @@ expect {
 expect {
 	d = Db.parse_health(doctor_unjudged)
 	words = Curve.unjudged_words_of("pace:Run", d)
-	List.len(words) == 3
-		and List.first(words).map_ok(|w| Str.starts_with(w, "from your best 20 minutes in 60 days") and Str.ends_with(w, "none of them judged by heart rate")) == Ok(Bool.True)
+	List.len(words) == 2
+		and List.first(words).map_ok(|w| Str.starts_with(w, "from your best 20 minutes in 60 days") and Str.ends_with(w, "on runs with too little heart rate to judge them")) == Ok(Bool.True)
 		and List.any(words, |w| Str.contains(w, "stride tell run"))
 		and Curve.unjudged_words_of("Ride", d) == []
 		and Curve.unjudged_words_of("pace:Run", Unasked) == []
+}
+
+# Where the stacked chart and the bests card do not both fit, the chart
+# gives way: one line takes its place and the card keeps a row and its
+# count; where the card cannot either, the line counts the bests and the
+# card is not drawn. Neither card is drawn in part, in both faces, and the
+# built-in face at the smallest share beside the panel meets it.
+expect {
+	ok = |measure, fs|
+		List.all(
+			List.keep_if(fs, |f| Curve.has_records(f.model)),
+			|f| {
+				s = Curve.story(f.model, measure)
+				texts = List.map(Curve.scene(f.model, measure), |p| p.item.text)
+				keys = List.map(Curve.marks(f.model, measure), |k| k.key)
+				line = Curve.hidden_line(s.hidden, List.len(Curve.table_rows(Curve.model_bests(f.model))))
+				match s.hidden {
+					Drawn => List.contains(keys, "the chart card") and List.contains(keys, "the table card")
+					Curve => List.contains(texts, line) and !(List.contains(keys, "the chart card")) and List.contains(keys, "the table card") and s.scroll.shown >= 1
+					Both => List.contains(texts, line) and !(List.contains(keys, "the chart card")) and !(List.contains(keys, "the table card"))
+				}
+			},
+		)
+	all = List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models])
+	built = List.map(all, |f| { ..f, model: GateKit.builtin_model(f.model) })
+	ok(GateKit.measure, all) and ok(GateKit.builtin_measure, built)
+		and List.any(built, |f| Curve.has_records(f.model) and (Curve.story(f.model, GateKit.builtin_measure)).hidden != Drawn)
+}
+
+# At the default split and on every larger window, the bests card shows
+# at least three rows, or all it has, without a scroll.
+expect {
+	keep = List.keep_if(List.join([GateCurve.curve_models, GateCurve.story_models]), |f| Curve.has_records(f.model) and Chrome.keeps_charts(f.model.win))
+	!(List.is_empty(keep)) and List.all(
+		keep,
+		|f| {
+			s = Curve.story(f.model, GateKit.measure)
+			s.scroll.shown >= U64.min(3, s.scroll.total)
+		},
+	)
+}
+
+# At the default split and on every larger window, the chart keeps a plot
+# of at least 100 points under its key.
+expect {
+	keep = List.keep_if(List.join([GateCurve.curve_models, GateCurve.story_models]), |f| Curve.has_records(f.model) and Chrome.keeps_charts(f.model.win))
+	!(List.is_empty(keep)) and GateKit.all_named(keep, |f| (Curve.story(f.model, GateKit.measure)).plot.h >= 100.0 - 0.5)
+}
+
+# Every row of a scrolling bests card can be read: from each offset the
+# card takes, at the views' shares beside the coach panel, it shows at
+# least one whole row, a note's tall one too, unless the card has given way
+expect {
+	beside = List.map(
+		List.keep_if(List.concat(GateCurve.curve_models, GateCurve.story_models), |f| f.model.win.w <= 500.0 and f.model.curve.shown.days == 90 and Curve.has_records(f.model)),
+		|f| f,
+	)
+	blank = List.keep_if(
+		beside,
+		|f| {
+			s = Curve.story(f.model, GateKit.measure)
+			s.hidden != Both
+				and List.any(
+					List.map_with_index(List.repeat({}, s.scroll.total), |_, i| i),
+					|i| (Curve.story({ ..f.model, curve: { ..f.model.curve, bests_off: i } }, GateKit.measure)).scroll.shown == 0,
+				)
+		},
+	)
+	if List.is_empty(blank) {
+		!(List.is_empty(beside))
+	} else {
+		dbg List.map(List.take_first(blank, 20), |f| f.name)
+		Bool.False
+	}
 }

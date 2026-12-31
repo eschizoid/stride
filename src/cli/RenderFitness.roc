@@ -106,7 +106,24 @@ RenderFitness :: [].{
 				spans = and_of(List.map(ps, |p| Render.mmss(p.span_s)))
 				mins = and_of(List.map(ps, |p| ((p.dur_s) // 60).to_str()))
 				one = List.len(ps) == 1
-				["${lead}, so ${if (one) "this best is" else "these bests are"} measured over ${spans} of moving time rather than exactly ${mins} ${if (one and mins == "1") "minute" else "minutes"}."]
+				# bests inside one longer stretch, said once, so a 10-minute best
+				# over 29:35 reads as the lap it sits in
+				shared = List.fold(
+					ps,
+					Err(None),
+					|acc, p| match acc {
+						Ok(_) => acc
+						Err(_) => {
+							same = List.keep_if(ps, |q| q.span_s == p.span_s)
+							if (List.len(same) >= 2) Ok(same) else acc
+						}
+					},
+				)
+				inside = match shared {
+					Ok(same) => "; the ${and_of(List.map(same, |q| ((q.dur_s) // 60).to_str()))}-minute bests ${if (List.len(same) == 2) "both" else "all"} sit inside one ${Render.mmss((List.first(same) ?? { dur_s: 0, speed: 0.0, span_s: 0, laps: Bool.False }).span_s)} stretch"
+					Err(_) => ""
+				}
+				["${lead}, so ${if (one) "this best is" else "these bests are"} measured over ${spans} of moving time rather than exactly ${mins} ${if (one and mins == "1") "minute" else "minutes"}${inside}."]
 			}
 		Str.join_with(
 			List.concat(
@@ -1698,7 +1715,7 @@ expect {
 	both = [{ dur_s: 300, speed: 1.16, span_s: 300, laps: Bool.True }, { dur_s: 600, speed: 1.1, span_s: 606, laps: Bool.False }, { dur_s: 1200, speed: 1.07, span_s: 1775, laps: Bool.True }]
 	RenderFitness.span_note(exact) == ""
 		and RenderFitness.span_note(long) == "Your recordings have few points, so these bests are measured over 10:07 and 20:06 of moving time rather than exactly 10 and 20 minutes."
-		and RenderFitness.span_note(lapped) == "Swims record only each lap's average, so these bests are measured over 5:45, 29:35 and 29:35 of moving time rather than exactly 5, 10 and 20 minutes."
+		and RenderFitness.span_note(lapped) == "Swims record only each lap's average, so these bests are measured over 5:45, 29:35 and 29:35 of moving time rather than exactly 5, 10 and 20 minutes; the 10 and 20-minute bests both sit inside one 29:35 stretch."
 		and RenderFitness.span_note(both) == "Your recordings have few points, so this best is measured over 10:06 of moving time rather than exactly 10 minutes. Swims record only each lap's average, so this best is measured over 29:35 of moving time rather than exactly 20 minutes."
 		and !(Metrics.has_coaching_language(RenderFitness.span_note(long)))
 		and !(Metrics.has_coaching_language(RenderFitness.span_note(lapped)))

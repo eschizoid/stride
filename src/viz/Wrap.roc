@@ -146,6 +146,12 @@ Wrap :: [].{
 	items : Scene.Measure, List(Str), F32, Scene.Face, F32 -> List(Str)
 	items = |measure, xs, size, face, room| {
 		n = List.len(xs)
+		if (n == 0) [] else items_of(measure, xs, size, face, room)
+	}
+
+	items_of : Scene.Measure, List(Str), F32, Scene.Face, F32 -> List(Str)
+	items_of = |measure, xs, size, face, room| {
+		n = List.len(xs)
 		ps = List.map_with_index(xs, |x, i| if (i + 1 < n) "${x}," else x)
 		whole = Str.join_with(ps, " ")
 		if (measure(whole, size, face) <= room) [whole] else wrap_phrases(measure, ps, size, face, room)
@@ -155,10 +161,12 @@ Wrap :: [].{
 	# line as a date is
 	keeping : Scene.Measure, Str, F32, Scene.Face, F32, List(Str) -> List(Str)
 	keeping = |measure, s, size, face, room, units|
-		if measure(s, size, face) <= room {
+		if Str.is_empty(s) {
+			[]
+		} else if measure(s, size, face) <= room {
 			[s]
 		} else {
-			wrap_phrases(measure, kept_together(phrases(s), List.map(units, |u| List.keep_if(Str.split_on(u, " "), |w| w != ""))), size, face, room)
+			wrap_phrases(measure, joined(kept_together(List.keep_if(Str.split_on(s, " "), |w| w != ""), List.map(units, |u| List.keep_if(Str.split_on(u, " "), |w| w != "")))), size, face, room)
 		}
 
 	# phrases with every run that spells one of `units` joined into one
@@ -206,8 +214,8 @@ Wrap :: [].{
 
 	fitting : Scene.Measure, List(U8), U64, F32, Scene.Face, F32 -> U64
 	fitting = |measure, b, n, size, face, room|
-		if n <= 1 {
-			1
+		if n <= first_point_len(b) {
+			first_point_len(b)
 		} else {
 			match Str.from_utf8(List.take_first(b, n)) {
 				Ok(t) if measure(t, size, face) <= room => n
@@ -216,10 +224,13 @@ Wrap :: [].{
 		}
 
 	# a text's words, a date's weekday, day, month and year joined into one
-	# phrase so it never breaks across lines
+	# phrase so it never breaks across lines, and a number with its unit
 	phrases : Str -> List(Str)
-	phrases = |s| {
-		words = List.keep_if(Str.split_on(s, " "), |w| w != "")
+	phrases = |s| joined(List.keep_if(Str.split_on(s, " "), |w| w != ""))
+
+	# pieces with each that continues the one before it (joins) joined to it
+	joined : List(Str) -> List(Str)
+	joined = |words| {
 		List.fold(
 			words,
 			[],
@@ -234,7 +245,8 @@ Wrap :: [].{
 	# whether a word continues the phrase before it: a date (a day of the
 	# month after a weekday, a month after a day, a year after a month), or a
 	# number's unit (a unit word or a slash after a number, a word after a
-	# slash that follows one)
+	# slash that follows one), or a word that opens with a stop or a closing
+	# bracket, which never starts a line
 	joins : Str, Str -> Bool
 	joins = |p, w| {
 		last = (List.last(Str.split_on(p, " "))) ?? ""
@@ -249,12 +261,13 @@ Wrap :: [].{
 		before = if (List.len(ps) >= 2) ((List.get(ps, List.len(ps) - 2)) ?? "") else ""
 		unit = number(last) and (List.contains(unit_words, Str.drop_suffix(Str.drop_suffix(Str.drop_suffix(bare, "."), ";"), ":")) or Str.starts_with(w, "/"))
 		after_slash = last == "/" and number(before)
-		(weekday and is_day(bare)) or (is_day(last) and month) or (last_month and is_year(bare)) or unit or after_slash
+		stop = List.any([",", ";", ":", ")"], |c| Str.starts_with(w, c)) and p != ""
+		(weekday and is_day(bare)) or (is_day(last) and month) or (last_month and is_year(bare)) or unit or after_slash or stop
 	}
 
 	# the words a number keeps beside it
 	unit_words : List(Str)
-	unit_words = List.concat([Units.dist_unit(Metric), Units.dist_unit(Imperial)], ["kg", "lb", "m", "s", "min", "h", "W", "bpm", "rpm", "spm", "%", "t", "kJ", "kcal", "reps", "sets", "sessions", "session", "days", "day", "weeks", "week", "minutes", "seconds", "hours", "x"])
+	unit_words = List.concat([Units.dist_unit(Metric), Units.dist_unit(Imperial)], ["kg", "lb", "m", "s", "min", "h", "W", "bpm", "rpm", "spm", "%", "t", "kJ", "kcal", "load"])
 }
 
 expect Wrap.wrap("", 10) == []
@@ -293,3 +306,25 @@ expect {
 		and Wrap.items(m, ["a", "b"], 11.0, Data, 200.0) == ["a, b"]
 		and Wrap.to_room(m, "short", 11.0, Data, 200.0) == ["short"]
 }
+
+# Every wrap holds at its edges: an empty text and an empty list give no
+# line, one word that fits is one line, a word wider than the room breaks
+# at a code point and never inside one, and a list of one item is that item
+expect {
+	m = |t, _size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * 6.0
+	Wrap.to_room(m, "", 11.0, Data, 100.0) == []
+		and Wrap.items(m, [], 11.0, Data, 100.0) == []
+		and Wrap.items(m, ["only"], 11.0, Data, 100.0) == ["only"]
+		and Wrap.to_room(m, "one", 11.0, Data, 100.0) == ["one"]
+		and Wrap.to_room(m, "abcdefgh", 11.0, Data, 30.0) == ["abcde", "fgh"]
+		and Wrap.to_room(m, "\u(E9)\u(E9)\u(E9)", 11.0, Data, 1.0) == ["\u(E9)", "\u(E9)", "\u(E9)"]
+		and Wrap.keeping(m, "", 11.0, Data, 100.0, ["press U"]) == []
+}
+
+# a load stays with its number, as a plan's row writes it
+expect List.contains(Wrap.phrases("Ride - 45 min, 60 load"), "60 load") and List.contains(Wrap.phrases("Ride - 45 min, 60 load"), "45 min,")
+
+# a word that opens with a stop or a closing bracket stays on the line of
+# the word before it, so no line starts with one
+expect Wrap.phrases("your age of 40 , = 180 bpm ; zone 4 ) next") == ["your", "age", "of", "40 ,", "=", "180 bpm ;", "zone", "4 )", "next"]
+expect Wrap.phrases(", first") == [",", "first"]

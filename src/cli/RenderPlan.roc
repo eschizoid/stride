@@ -396,16 +396,16 @@ check_broken = Projection.check_failed("a stored planned session or recorded day
 # the error of no change beside each, and the sources of the days the
 # line's distance checked; with nothing checked it is the one line saying
 # so, and a check that could not run says why and nothing more
-expect RenderPlan.check_lines("\n  ", check_none) == "\n  too little history yet to check the forecast at 2 weeks out"
+expect RenderPlan.check_lines("\n  ", check_none) == "\n  too little history yet to check forecasts 2 weeks ahead"
 expect
 	RenderPlan.check_lines("\n  ", check_some)
-		== "\n  8 weeks to 11-08, 2 weeks out: fitness forecast off by 0.7 on average, 1.0 if fitness stayed put\n    1 week out, forecast minus recorded: fitness off by 0.6 on average (0.9 if it stayed put), 1.2 at most, mean -0.4; form off by 1.1 on average (1.6 if it stayed put), 1.8 at most, mean -0.4\n    2 weeks out, forecast minus recorded: fitness off by 0.7 on average (1.0 if it stayed put), 1.4 at most, mean -0.3; form off by 1.2 on average (1.7 if it stayed put), 2.1 at most, mean -0.4\n    4 weeks out: too little history yet\n    days checked 2 weeks out: 1 from a target, 2 estimated from your history, 109 from your recent training"
+		== "\n  past forecasts 2 weeks ahead were off by 0.7 fitness on average over the 8 weeks to 11-08; guessing no change was off by 1.0\n    1 week ahead, forecast minus recorded: fitness off by 0.6 on average (0.9 if it stayed put), 1.2 at most, mean -0.4; form off by 1.1 on average (1.6 if it stayed put), 1.8 at most, mean -0.4\n    2 weeks ahead, forecast minus recorded: fitness off by 0.7 on average (1.0 if it stayed put), 1.4 at most, mean -0.3; form off by 1.2 on average (1.7 if it stayed put), 2.1 at most, mean -0.4\n    4 weeks ahead: too little history yet\n    days checked 2 weeks ahead: 1 from a target, 2 estimated from your history, 109 from your recent training"
 expect RenderPlan.check_lines("\n  ", check_broken) == "\n  the forecast could not be checked: a stored planned session or recorded day could not be read (UnexpectedType(String))"
-expect RenderPlan.check_line(check_some) == "8 weeks to 11-08, 2 weeks out: fitness forecast off by 0.7 on average, 1.0 if fitness stayed put" and RenderPlan.check_line({ ..check_none, horizons: [] }) == "too little history yet to check the forecast at 2 weeks out"
+expect RenderPlan.check_line(check_some) == "past forecasts 2 weeks ahead were off by 0.7 fitness on average over the 8 weeks to 11-08; guessing no change was off by 1.0" and RenderPlan.check_line({ ..check_none, horizons: [] }) == "too little history yet to check forecasts 2 weeks ahead"
 
 # a plan written without targets: the projection's days say they were
 # estimated from the athlete's history, and the untargeted sessions are not
 # listed one by one; a target its inputs cannot price is named with why
 expect
 	RenderPlan.project_screen({ target_date: "2026-12-27", days_away: 31, projected_from: "2026-11-26", baseline_known: True, ftp_known: True, plan_source: "recorded", ctl: 37.1, atl: 39.0, tsb: -1.9, sessions_considered: 32, sessions_projected: 0, unprojected: [{ date: "2026-11-27", target_literal: "", reason_code: "no_target" }, { date: "2026-11-28", target_literal: "1x1:00:00@HR125-147", reason_code: "no_hr_zones" }], hypothetical: [], load_sources: { target: 0, estimate: 30, habit: 0, rest: 1, none: 0 }, forecast_check: check_none })
-		== "projected to 2026-12-27 (in 31d) from 2026-11-26, over the recorded plan\n  2026-12-27: fitness 37.1, form -1.9 (fatigue 39.0), after that day's training\n  31 projected days: 30 estimated from your history, 1 rest\n  not from its target: 2026-11-28 1x1:00:00@HR125-147: no heart-rate zones set\n  too little history yet to check the forecast at 2 weeks out"
+		== "projected to 2026-12-27 (in 31d) from 2026-11-26, over the recorded plan\n  2026-12-27: fitness 37.1, form -1.9 (fatigue 39.0), after that day's training\n  31 projected days: 30 estimated from your history, 1 rest\n  not from its target: 2026-11-28 1x1:00:00@HR125-147: no heart-rate zones set\n  too little history yet to check forecasts 2 weeks ahead"

@@ -744,7 +744,7 @@ Report :: [].{
 	# Health.work_share judges the athlete by.
 	Markers : { efficiency : Health.Efficiency, durability : Health.Durability, zone_check : Health.ZoneCheck, work_share : Health.WorkShare }
 
-	markers! : Str, I64 => Try(Markers, _)
+	markers! : Str, I64 => Try({ emitted : Markers, unjudged_sports : List(Str) }, _)
 	markers! = |path, today| {
 		cutoff = Dates.days_to_date_str(today - Health.marker_days)
 		dated = steady_sessions!(path, cutoff, { frag: "", binds: [] })?
@@ -831,10 +831,13 @@ Report :: [].{
 		})?
 		basis = Health.zone_basis(bounds, { lthr: zi.lthr, age: zi.age })
 		Ok({
-			efficiency: Health.efficiency_marker(Health.efficiency(steady, today), census),
-			durability: Health.durability_marker(Health.durability(drifts), census),
-			zone_check: Health.zone_check({ bounds, basis, maxima, sessions_in_z4: in_z4, age: zi.age }),
-			work_share: Health.work_share(work_sessions, today),
+			emitted: {
+				efficiency: Health.efficiency_marker(Health.efficiency(steady, today), census),
+				durability: Health.durability_marker(Health.durability(drifts), census),
+				zone_check: Health.zone_check({ bounds, basis, maxima, sessions_in_z4: in_z4, age: zi.age }),
+				work_share: Health.work_share(work_sessions, today),
+			},
+			unjudged_sports: Health.unjudged_sports(census),
 		})
 	}
 
@@ -1372,7 +1375,7 @@ Report :: [].{
 		thr_inputs = threshold_inputs!(path, today)?
 		thr_rows = threshold_rows(Metric, thr_inputs)
 		due_rows = List.map_try!(thr_rows, |r| Ok(Health.with_test_due(r, due!(path, today, r)?)))?
-		marks = markers!(path, today)?
+		marks = (markers!(path, today)?).emitted
 		asks = ask_effort!(path, today)?
 		planned = Sql.query_many!({
 			path: Path.utf8(path),
@@ -1781,6 +1784,28 @@ Report :: [].{
 			match signal {
 				Power => "(${Thresholds.all_out_sql("${rung}_w_z5_s", rung_s.to_str())} OR ${test})"
 				Speed => "(${Thresholds.all_out_sql("${rung}_speed_z5_s", "${rung}_speed_wall_s")} OR ${test})"
+				Swim => "(${twenty} OR ${test})"
+			}
+		}
+	}
+
+	# Whether heart rate judged a session's best at one rung of a critical
+	# power or speed fit, over the columns fit_hard_at_sql reads: the heart
+	# rate of the best's own window for the 5- and 10-minute rungs, the
+	# session's best 20 minutes for the 20-minute rung and a swim's, each
+	# recorded (NULL where the session carries too little heart rate to
+	# judge); a marked test is judged by being one.
+	fit_judged_at_sql : U64, [Power, Speed, Swim] -> Str
+	fit_judged_at_sql = |rung_s, signal| {
+		test = "t.activity_id IS NOT NULL"
+		twenty = "m.best_20min_z4_s IS NOT NULL"
+		rung = "m.best_${rung_s.to_str()}s"
+		if rung_s >= 1200 {
+			"(${twenty} OR ${test})"
+		} else {
+			match signal {
+				Power => "(${rung}_w_z5_s IS NOT NULL OR ${test})"
+				Speed => "(${rung}_speed_z5_s IS NOT NULL OR ${test})"
 				Swim => "(${twenty} OR ${test})"
 			}
 		}

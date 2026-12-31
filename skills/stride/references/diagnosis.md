@@ -124,19 +124,21 @@ is never read as running more efficiently. `markers.zone_check.finding` is `reco
 maximum (an age formula, or one heart rate through setup) have been passed by the athlete's recorded maximum, and
 `zone4_never_reached` when no session in 90 days reached zone 4, which the data cannot tell from an athlete who has not
 trained hard: do not blame the zones for it. `measured` (zones from a marked test) and `unjudged` (zones set by hand)
-are never judged against the recorded maximum. `basis` says where the zones came from (`age_formula` is Tanaka's 208 -
-0.7 x age, from config `age`). `summary.easy_only` is true with endurance time, no hard session in 28 days and no
-threshold set: her missing zone 5 time is how she trains, not a gap, so never read it as one. `summary.zones_estimated`
-is true when heart rate split sessions under zones from an age formula or one heart rate given at setup, read sport by
-sport as analyze split them; `summary.zones_estimate.sports` names the sports whose boundary that is (`all` when every
-one; `partial` when only their zone 2 ceiling came from the formula, the rest set by hand), since a sport with zones of
-its own set by hand is not an estimate. The easy/moderate boundary is then an estimate for those sports, so a week just
-under 80% easy because of time near the top of zone 3 is not a polarization problem until a `tt30` test measures the
-zones. `power-curve` and `pace-curve` carry `bests_reading`, how hard the sessions behind each window's bests were
-(`bests_effort` holds the counts): with `easy` the bests are easy riding, not a gain in what she can do, and with
-`hard_now_only` or `hard_before_only` the two windows do not compare; in either case report `efficiency`, the named
-sport's power or speed per heartbeat on steady sessions, the window against the window before. For an athlete who never
-trains hard, build easy volume first and suggest the test only once `markers.durability.held` is true.
+are never judged against the recorded maximum. ZONES' zone-check item with `reason_code` `zones_unreadable` means the
+config holds zones analyze cannot read: DATA's config item names the fix, so set that key again rather than proposing
+new zones. `basis` says where the zones came from (`age_formula` is Tanaka's 208 - 0.7 x age, from config `age`).
+`summary.easy_only` is true with endurance time, no hard session in 28 days and no threshold set: her missing zone 5
+time is how she trains, not a gap, so never read it as one. `summary.zones_estimated` is true when heart rate split
+sessions under zones from an age formula or one heart rate given at setup, read sport by sport as analyze split them;
+`summary.zones_estimate.sports` names the sports whose boundary that is (`all` when every one; `partial` when only their
+zone 2 ceiling came from the formula, the rest set by hand), since a sport with zones of its own set by hand is not an
+estimate. The easy/moderate boundary is then an estimate for those sports, so a week just under 80% easy because of time
+near the top of zone 3 is not a polarization problem until a `tt30` test measures the zones. `power-curve` and
+`pace-curve` carry `bests_reading`, how hard the sessions behind each window's bests were (`bests_effort` holds the
+counts): with `easy` the bests are easy riding, not a gain in what she can do, and with `hard_now_only` or
+`hard_before_only` the two windows do not compare; in either case report `efficiency`, the named sport's power or speed
+per heartbeat on steady sessions, the window against the window before. For an athlete who never trains hard, build easy
+volume first and suggest the test only once `markers.durability.held` is true.
 
 Common causes, and what to tell the athlete:
 

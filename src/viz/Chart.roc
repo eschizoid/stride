@@ -522,6 +522,8 @@ Chart :: [].{
 		RunningBars({ boxes : List(Labels.Rect), role : Role }),
 		# bars for what is planned, outlined and unfilled
 		Planned({ boxes : List(Labels.Rect), role : Role }),
+		# bars projected past the last measured day, a dashed outline
+		Projected({ boxes : List(Labels.Rect), role : Role }),
 		Stacked({ box : Labels.Rect, parts : List({ len : F32, role : Role }), dir : [Up, Right] }),
 		Dots({ pts : List(Pt), size : DotSize, role : Role }),
 		# a value missing or partial: a hollow ring of the Changed size
@@ -631,6 +633,7 @@ Chart :: [].{
 			Steps(st) => Marks.line(stepped(st.pts), color(st.role))
 			Bars(b) => Marks.batched(List.join(List.map(b.boxes, |x| Marks.bar(x, bar_color(b.role), Up))))
 			Planned(b) => Marks.batched(List.join(List.map(b.boxes, |x| Marks.bar_outline(x, Color.with_alpha(color(b.role), Theme.a_dim)))))
+			Projected(b) => Marks.batched(List.join(List.map(b.boxes, |x| Marks.dashed_outline(x, Color.with_alpha(color(b.role), Theme.a_dim)))))
 			Stacked(st) => Marks.stack(st.box, List.map(st.parts, |p| { len: p.len, color: color(p.role) }), st.dir)
 			Dots(d) => List.join(List.map(d.pts, |p| Marks.dot(p, dot_size(d.size), color(d.role))))
 			Hollow(h) => List.join(List.map(h.pts, |p| Marks.hollow(p, color(h.role))))
@@ -749,13 +752,13 @@ Chart :: [].{
 	kind_word : Kind -> Str
 	kind_word = |k|
 		match k {
-			Peak => "peak"
+			Peak => "highest"
 			Now => "now"
 			Best => "best"
 			End => ""
 		}
 
-	# A value's words: "peak 38", "now 32", "best 271 W"; an end value is
+	# A value's words: "highest 38", "now 32", "best 271 W"; an end value is
 	# its number alone.
 	words : Kind, Str -> Str
 	words = |k, v| if (kind_word(k) == "") v else "${kind_word(k)} ${v}"
@@ -775,7 +778,7 @@ Chart :: [].{
 
 	# Values at one point state ONE label and draw one dot: two values at
 	# the same point with the same number read as the first's words and the
-	# second's kind, "peak 13, now"; the dot is the highlight when any of
+	# second's kind, "highest 13, now"; the dot is the highlight when any of
 	# them is a best, else gold when any is a peak. Values at different
 	# points, or at one point with different numbers, keep their own labels.
 	stated : List(Value) -> List(Stated)
@@ -833,8 +836,9 @@ Chart :: [].{
 	value_texts = |measure, ss, segs, prio, region| value_texts_with(measure, ss, |_s| [], segs, prio, region)
 
 	# The value labels as value_texts places them, each with the spots
-	# `more` gives it after value_spots' own, weighed by the same rule: a
-	# chart whose line leaves a dot's height offers the room the line leaves.
+	# `more` gives it tried before value_spots' own, weighed by the same
+	# rule: a chart whose line leaves a dot's height offers the room the line
+	# leaves, first over the line.
 	value_texts_with : Scene.Measure, List(Stated), (Stated -> List(Scene.Anchor)), List(Labels.Seg), U64, Labels.Rect -> List(Labels.Label(Scene.Item))
 	value_texts_with = |measure, ss, more, segs, prio, region|
 		List.keep_oks(
@@ -843,7 +847,7 @@ Chart :: [].{
 				it = value_item(s.text)
 				w = Scene.width(measure, it)
 				box_at = |a| { x: Labels.left_of(a.x, w, a.align), y: a.y, w, h: it.size }
-				all = List.concat(value_spots(s.at), more(s))
+				all = List.concat(more(s), value_spots(s.at))
 				crossed = |a| List.any(segs, |sg| Labels.crosses(box_at(a), sg))
 				r = Marks.dot_r(Mid) + Theme.label_gap
 				beside = [{ x: s.at.x + r, y: s.at.y - it.size / 2.0, align: Left }, { x: s.at.x - r, y: s.at.y - it.size / 2.0, align: Right }]
@@ -1066,9 +1070,9 @@ expect {
 	one = Chart.stated([{ kind: Peak, at: p, value: "13", role: Fitness }, { kind: Now, at: p, value: "13", role: Fitness }])
 	two = Chart.stated([{ kind: Peak, at: p, value: "38", role: Fitness }, { kind: Now, at: q, value: "32", role: Fitness }])
 	split = Chart.stated([{ kind: End, at: p, value: "12.0", role: Fitness }, { kind: End, at: p, value: "-3.0", role: Form }])
-	List.map(one, |s| s.text) == ["peak 13, now"] and List.map(one, |s| s.dot) == [Theme.gold_c]
+	List.map(one, |s| s.text) == ["highest 13, now"] and List.map(one, |s| s.dot) == [Theme.gold_c]
 		and List.len(Chart.value_dots(one)) == 1
-		and List.map(two, |s| s.text) == ["peak 38", "now 32"] and List.map(two, |s| s.dot) == [Theme.gold_c, Theme.ctl_c]
+		and List.map(two, |s| s.text) == ["highest 38", "now 32"] and List.map(two, |s| s.dot) == [Theme.gold_c, Theme.ctl_c]
 		and List.map(split, |s| s.text) == ["12.0", "-3.0"]
 		and Chart.words(Best, "271 W") == "best 271 W"
 }

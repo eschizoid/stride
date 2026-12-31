@@ -1,4 +1,5 @@
 import rr.Text
+import core.Say
 import core.Weather
 import core.Sports
 import Curve
@@ -280,22 +281,29 @@ GateDays :: [].{
 # event days, for every athlete at every size
 expect {
 	bad = GateKit.failures(|m| GateKit.judge(Plan.owned(m, GateKit.measure), Plan.marks(m)), GateDays.plan_models)
-	dbg List.take_first(bad, 3)
 	bad == []
 }
 expect {
 	bad = GateKit.failures(|m| GateKit.judge(Table.owned(m, GateKit.measure), Table.marks(m)), GateDays.table_models)
-	dbg List.take_first(bad, 4)
 	bad == []
 }
-expect GateKit.failures(|m| GateKit.judge(Heat.owned(m, GateKit.measure), Heat.marks(m, GateKit.measure)), GateDays.heat_models) == []
+expect {
+	bad = GateKit.failures(|m| GateKit.judge(Heat.owned(m, GateKit.measure), Heat.marks(m, GateKit.measure)), GateDays.heat_models)
+	bad == []
+}
 
 # the same three in the built-in face, which runs wider than the brand
 # faces, and the heat tab's hover card in both faces
-expect GateKit.failures(|m| GateKit.judge(Plan.owned(m, GateKit.builtin_measure), Plan.marks(m)), GateDays.plan_models) == []
+expect {
+	bad = GateKit.failures(|m| GateKit.judge(Plan.owned(m, GateKit.builtin_measure), Plan.marks(m)), GateDays.plan_models)
+	bad == []
+}
 expect GateKit.failures(|m| GateKit.judge(Table.owned(m, GateKit.builtin_measure), Table.marks(m)), GateDays.table_models) == []
 expect GateKit.failures(|m| GateKit.judge(Heat.owned(m, GateKit.builtin_measure), Heat.marks(m, GateKit.builtin_measure)), GateDays.heat_models) == []
-expect GateKit.failures(|m| GateDays.tip_judge(m, GateKit.measure), GateDays.heat_models) == []
+expect {
+	bad = GateKit.failures(|m| GateDays.tip_judge(m, GateKit.measure), GateDays.heat_models)
+	bad == []
+}
 expect GateKit.failures(|m| GateDays.tip_judge(m, GateKit.builtin_measure), GateDays.heat_models) == []
 
 # the weather column's cells: a day gone by is blank; a covered day reads
@@ -322,8 +330,8 @@ expect Plan.cell({ ..GateDays.plan_forecast, days: [{ date: "2026-11-13", day: {
 
 # a forecast the window could not read says so on every day from today on,
 # even before it knows today, and a day gone by stays blank
-expect Plan.cell({ ..GateDays.plan_forecast, readable: Bool.False }, Metric, "2026-11-13") == Absent("could not read the forecast - run stride sync")
-expect Plan.cell({ ..Db.no_forecast, readable: Bool.False }, Metric, "2026-11-13") == Absent("could not read the forecast - run stride sync")
+expect Plan.cell({ ..GateDays.plan_forecast, readable: Bool.False }, Metric, "2026-11-13") == Absent(Plan.unreadable_text)
+expect Plan.cell({ ..Db.no_forecast, readable: Bool.False }, Metric, "2026-11-13") == Absent(Plan.unreadable_text)
 expect Plan.cell({ ..GateDays.plan_forecast, readable: Bool.False }, Metric, "2026-11-11") == Blank
 
 # A reason that holds for every day (no place set, a forecast fetched for
@@ -350,7 +358,7 @@ expect {
 	List.len(place) > 0
 		and List.all(place, |e| once(e, Plan.no_place_text))
 		and List.all(other, |e| once(e, "forecast is for another place"))
-		and List.all(unread, |e| List.is_empty(Plan.wx_rows(e.model, (Plan.shown_rows(e.model)).rows)) and Plan.weather_focus(e.model) == "could not read the forecast - run stride sync")
+		and List.all(unread, |e| List.is_empty(Plan.wx_rows(e.model, (Plan.shown_rows(e.model)).rows)) and Plan.weather_focus(e.model) == Plan.unreadable_said(e.model))
 		and List.all(own, |e| List.len(Plan.wx_rows(at_today(e.model), (Plan.shown_rows(at_today(e.model))).rows)) > 0 or !(Plan.wx_shown(e.model)))
 }
 
@@ -359,7 +367,7 @@ expect {
 expect {
 	m = { ..GateKit.with_plan(GateKit.athlete_model(GateKit.first_athlete, { w: 1280.0, h: 800.0 }), |t| { ..t, rows: GateDays.plan_rows(GateKit.first_athlete), wx: GateDays.plan_forecast }), view: 4 }
 	Plan.weather_focus(m) == "rain, 12° / 4° C, 60% rain, 25 km/h"
-		and Plan.weather_focus({ ..m, plan: { ..m.plan, wx: { ..GateDays.plan_forecast, readable: Bool.False } } }) == "could not read the forecast - run stride sync"
+		and Plan.weather_focus({ ..m, plan: { ..m.plan, wx: { ..GateDays.plan_forecast, readable: Bool.False } } }) == Plan.unreadable_said(m)
 		and Plan.weather_focus({ ..m, plan: { ..m.plan, wx: { ..GateDays.plan_forecast, place_known: Bool.False } } }) == Plan.no_place_text
 		and Plan.weather_focus({ ..m, plan: { ..m.plan, wx: Db.no_forecast } }) == ""
 }
@@ -372,7 +380,7 @@ expect {
 expect List.all(
 	List.keep_if(GateDays.plan_models, |e| Str.contains(e.name, "scrolled to today") and Plan.wx_shown(e.model)),
 	|e| {
-		card = Plan.card_box(e.model.win.w, (Plan.today_card(e.model)).h)
+		card = Plan.card_box(e.model, (Plan.today_card(e.model)).h)
 		shown = Plan.whole_rows(e.model)
 		skies = Plan.sky_marks(e.model, shown)
 		ahead = List.fold(shown, [], |acc, r| if (r.p.past or List.contains(acc, r.p.day)) acc else List.append(acc, r.p.day))
@@ -392,14 +400,16 @@ expect List.all(
 
 # The prescription never reaches the weather block: in both faces at every
 # size, every line of a row from today on ends short of the block's left
-# edge, and a day gone by, which has no block, runs no further than the
-# status column.
+# edge where the block is drawn, and every other line ends short of the
+# status column, or of the card's inner right edge in a view that drops
+# the words under the status (Plan.text_end).
 expect List.all(
 	GateDays.plan_models,
 	|e| {
 		m = e.model
 		ends = |measure, r| List.fold(Plan.row_lines(r.p, r.cols), 0.0, |acc, ln| acc.max(Plan.text_at(m.win.w) + measure(ln, 12.0, Data)))
-		fits = |measure| List.all(Plan.whole_rows(m), |r| ends(measure, r) <= (if (r.p.past or !(Plan.wx_shown(m))) Plan.status_x(m) else Plan.wx_x(m)) - 8.0)
+		edge = |r| if (!(r.p.past) and Plan.wx_shown(m)) Plan.wx_x(m) - 8.0 else if (Plan.narrow(m.win.w)) Plan.inner_right(m.win.w) else Plan.status_x(m) - 8.0
+		fits = |measure| List.all(Plan.whole_rows(m), |r| ends(measure, r) <= edge(r))
 		fits(GateKit.measure) and fits(GateKit.builtin_measure)
 	},
 )
@@ -564,8 +574,8 @@ expect {
 					Ok(r) if r.i > 0 => Table.row_h_at(m.day_notes, (List.get(m.days, r.i - 1)) ?? "", m.win.w)
 					_ => 0.0
 				}
-				fills = older == 0.0 or used + older > Table.rows_avail(m.win.h)
-				aligned and fills and (Table.rows_avail(m.win.h) - ((Marks.room(Table.card_box(m.win.w, m.win.h, m.plan.detail_day))).y + (Marks.room(Table.card_box(m.win.w, m.win.h, m.plan.detail_day))).h - Table.rows_top)).abs() < 0.01
+				fills = older == 0.0 or used + older > Table.rows_avail(m.win.w, m.win.h)
+				aligned and fills and (Table.rows_avail(m.win.w, m.win.h) - ((Marks.room(Table.card_box(m.win.w, m.win.h, m.plan.detail_day))).y + (Marks.room(Table.card_box(m.win.w, m.win.h, m.plan.detail_day))).h - Table.rows_top_at(m.win.w))).abs() < 0.01
 			},
 		)
 	ok(GateKit.measure) and ok(GateKit.builtin_measure)
@@ -589,19 +599,33 @@ expect {
 # the rain chance and the wind share a line, a middle dot between them
 expect List.contains(List.map(Plan.block_lines(Plan.cell(GateDays.plan_forecast, Metric, "2026-11-12")), |l| l.text), "60% rain · 25 km/h")
 
-# The ladder fills the window's height: its room runs from under today's
-# card to the `more below` line over the load strip at every size, and
-# when the rows outrun it the rows it shows reach its bottom edge, the
-# last cut there rather than leaving the room empty.
+# The ladder's room runs from under today's card to the `more below` line
+# over the load strip, which may take two lines, at every size. The list
+# draws only rows that show whole, inside the room, and counts every other
+# row above or below them; while rows are hidden below, the next would not
+# fit. The card hugs the rows it draws: the count, when rows are hidden
+# below, more_gap under the last of them, the total line strip_gap under
+# that, and the card's foot card_pad under the total line, and a list not
+# scrolled starts card_pad under the card's top.
 expect List.all(
 	GateDays.plan_models,
 	|e| {
-		l = Plan.ladder(e.model)
-		s = Plan.shown_rows(e.model)
-		reach = List.fold(s.rows, 0.0, |acc, r| acc.max(r.top + r.h))
-		(l.top + l.room - (e.model.win.h - Plan.list_foot)).abs() < 0.01
-			and (Scroll.px_last(l.heights, l.room) <= 0.0 or reach >= l.top + l.room - 0.01)
-			and List.all(s.rows, |r| r.top < l.top + l.room and r.top + r.h > l.top)
+		m = e.model
+		l = Plan.ladder(m)
+		ws = Plan.whole_rows(m)
+		hid = Plan.hidden_rows(m)
+		w = Plan.shown_whole(m)
+		lb = Plan.ladder_box(m)
+		next_h = List.get(l.heights, hid.above + List.len(ws)) ?? 0.0
+		count = if (hid.below > 0) Scroll.more_room else 0.0
+		foot = w.bottom + count + Plan.strip_gap + 13.0 + Plan.strip_more(m) + Theme.card_pad
+		(l.top + l.room - (m.win.h - Plan.list_foot - Plan.strip_more(m))).abs() < 0.01
+			and List.all(ws, |r| r.top >= l.top - 0.5 and r.top + r.h <= l.top + l.room + 0.5)
+			and hid.above + List.len(ws) + hid.below == List.len(l.heights)
+			and (hid.below == 0 or w.bottom + next_h > l.top + l.room)
+			and ((lb.y + lb.h - foot).abs() < 0.01 or (lb.y + lb.h - (m.win.h - Plan.card_foot)).abs() < 0.01)
+			and ((Plan.strip_top(m) - (w.bottom + count + Plan.strip_gap)).abs() < 0.01 or lb.y + lb.h < foot - 0.01)
+			and (Plan.resolved_off(m) > 0.5 or List.is_empty(ws) or ((List.first(ws)).map_ok(|r| (r.top - (lb.y + Theme.card_pad)).abs() < 0.01) ?? Bool.False))
 	},
 )
 
@@ -616,14 +640,14 @@ expect List.all(
 	},
 )
 
-# a ladder a few pixels into its rows draws the row the offset cuts at the
-# top, and the gate judges only the rows shown whole
+# a ladder a few pixels into its rows draws none of the row the offset
+# cuts at the top: that row goes into the `more above` count
 expect {
 	e = (List.first(List.keep_if(GateDays.plan_models, |x| Str.contains(x.name, "week at")))) ?? { name: "", model: GateKit.empty_model({ w: 1280.0, h: 800.0 }) }
 	m = { ..e.model, plan: { ..e.model.plan, week_off: 9.0 } }
 	s = Plan.shown_rows(m)
 	match List.first(s.rows) {
-		Ok(r) => !(r.whole) and r.top < s.at.top and List.len(Plan.whole_rows(m)) < List.len(s.rows)
+		Ok(r) => !(r.whole) and r.top < s.at.top and List.len(Plan.whole_rows(m)) < List.len(s.rows) and (Plan.hidden_rows(m)).above >= 1
 		Err(_) => Bool.False
 	}
 }
@@ -692,9 +716,24 @@ expect {
 		and (Heat.key_left(m) - lay.x0).abs() < 0.01
 }
 
+# the week opens on today's row with the days gone by counted above it, a
+# rest day that passed without load among them, while the list outruns its
+# room; a scroll moves it from there
+expect {
+	m0 = { ..GateKit.empty_model({ w: 632.0, h: 520.0 }), view: 4 }
+	done = { ..Plan.blank_row, past: Bool.True, status: "done", act_name: "Run", act_secs: 1800, act_load: 30 }
+	today = { ..Plan.blank_row, today: Bool.True, status: "open", typ: "endurance", detail: "easy spin" }
+	ahead = { ..Plan.blank_row, status: "open", typ: "rest", detail: "rest day" }
+	rested = { ..Plan.blank_row, past: Bool.True, typ: "rest", status: "open", day_load_known: Bool.True, day_load: 0.0 }
+	m1 = GateKit.with_plan(m0, |t| { ..t, rows: [done, done, rested, today, ahead, ahead, ahead, ahead] })
+	m = { ..m1, plan: { ..m1.plan, week_off: Plan.at_today } }
+	opened = (List.first(Plan.whole_rows(m))).map_ok(|r| r.p.today) == Ok(Bool.True) and (Plan.hidden_rows(m)).above == 3
+	scrolled = (List.first(Plan.whole_rows({ ..m, plan: { ..m.plan, week_off: 0.0 } }))).map_ok(|r| r.p.past) == Ok(Bool.True)
+	opened and scrolled
+}
+
 # a week of one row draws a card that hugs it, its total line 16 under the
-# row, never a column of empty card; a week whose rows scroll keeps the card
-# to the window's foot
+# row, never a column of empty card
 expect {
 	m0 = { ..GateKit.empty_model({ w: 1280.0, h: 800.0 }), view: 4 }
 	one = GateKit.with_plan(m0, |t| { ..t, rows: [{ ..Plan.blank_row, past: Bool.True, status: "done", act_name: "Run", act_secs: 1800, act_load: 30 }] })
@@ -705,10 +744,29 @@ expect {
 		and lb.y + lb.h < 800.0 - Plan.card_foot - 1.0
 }
 
+# the log's title is written whole at its 15-point size at every width,
+# beside the mode control or on its own row under it, the card below it;
+# a Narrow view takes the row under the control
+expect {
+	whole = |e| List.any(Table.scene(e.model, GateKit.measure), |p| p.item.text == Table.title_text and p.item.size == 15.0 and p.box.y + p.box.h <= (Table.card_box(e.model.win.w, e.model.win.h, e.model.plan.detail_day)).y)
+	List.all(GateDays.table_models, whole) and !(Table.title_beside(432.0)) and Table.title_beside(1280.0)
+}
+
+# the week's title and its quest label are written at every size, beside
+# the pips or on the row under the control, and never dropped
+expect {
+	planned = List.keep_if(GateDays.plan_models, |e| (Plan.week_count(e.model)).total > 0)
+	written = |e| {
+		ks = List.map(Plan.owned(e.model, GateKit.measure), |o| o.key)
+		List.contains(ks, "'${Plan.title_text}'") and List.contains(ks, "'${Plan.quest_label((Plan.week_count(e.model)).done, (Plan.week_count(e.model)).total)}'")
+	}
+	!(List.is_empty(planned)) and List.all(planned, written)
+}
+
 # a planned week names each pip's weekday under it, Monday first
 expect {
 	m0 = { ..GateKit.empty_model({ w: 1280.0, h: 800.0 }), view: 4 }
-	m = GateKit.with_plan(m0, |t| { ..t, week: { done: 0, total: 4 } })
+	m = GateKit.with_plan(m0, |t| { ..t, week: { done: 0, total: 4 }, rows: List.map([0, 1, 2, 3], |i| { ..Plan.blank_row, wi: i }) })
 	texts = List.map(Plan.scene(m, GateKit.measure), |p| p.item.text)
 	List.count_if(texts, |t| t == "M" or t == "T" or t == "W" or t == "F" or t == "S") == 7
 		and List.contains(texts, "0 of 4 planned done")
@@ -739,4 +797,41 @@ expect {
 expect {
 	m = { ..GateKit.empty_model({ w: 1280.0, h: 800.0 }), view: 4 }
 	(Plan.shown_rows(m)).at.hint_x == Theme.edge_l + Theme.card_pad
+}
+
+# the pip under the pointer names its day and its shade's meaning in the
+# quest label's place, and no pip under it leaves the label as it was
+expect {
+	m0 = { ..GateKit.empty_model({ w: 1280.0, h: 800.0 }), view: 4 }
+	rows = [{ ..Plan.blank_row, wi: 2, status: "done", act_name: "Ride", act_secs: 3600, act_load: 60 }]
+	m = GateKit.with_plan(m0, |t| { ..t, rows, week: { done: 1, total: 4 } })
+	b = Plan.pip_box(1280.0, 2)
+	over = { ..m, mouse_x: b.x + 2.0, mouse_y: b.y + 2.0 }
+	Plan.pip_said(over) == Ok("Wed: done") and Plan.pip_said({ ..m, mouse_x: 0.0, mouse_y: 0.0 }) == Err(NoPip)
+}
+
+# a total line too long for one line wraps onto a second, never cut
+expect {
+	m0 = { ..GateKit.empty_model({ w: 632.0, h: 600.0 }), view: 4 }
+	m = GateKit.with_plan(m0, |t| { ..t, rows: [{ ..Plan.blank_row, past: Bool.True, status: "done", act_name: "Run", act_secs: 1800, act_load: 0, act_load_known: Bool.False }], week_tss: { ..Db.no_week_load, last: 55, sessions: 1, unscored: 1 } })
+	Plan.strip_lines_n(m) == 2
+}
+
+# A step the plan owes the engine reads as the window takes it: U where
+# Strava is connected, the coach's words beside a coach agent, and the
+# terminal's step with neither; today's card says a forecast that could not
+# be read in that form, and the week strip a week not yet analyzed.
+expect {
+	base = (List.first(List.keep_if(GateDays.plan_models, |e| Str.contains(e.name, "forecast could not be read")))) ?? { name: "", model: GateKit.empty_model({ w: 980.0, h: 600.0 }) }
+	m0 = { ..base.model, plan: { ..base.model.plan, week_tss: { ..base.model.plan.week_tss, analyzed: Bool.False } } }
+	linked = { ..m0, settings: { ..m0.settings, stored: { ..m0.settings.stored, connected: Bool.True } } }
+	coached = { ..m0, coach: { ..m0.coach, on: Bool.True, found: Bool.True, agents: { claude: Bool.True, codex: Bool.False, agy: Bool.False } } }
+	alone = { ..m0, coach: { ..m0.coach, on: Bool.False } }
+	card = |m| Plan.card_cell(m) == Absent(Plan.unreadable_said(m))
+	Plan.unreadable_said(linked) == "could not read the weather forecast - press U to update"
+		and Plan.unreadable_said(coached) == "could not read the weather forecast - ask the coach to connect Strava, then press U to update"
+		and Plan.unreadable_said(alone) == "could not read the weather forecast - in a terminal: stride setup, then press U to update"
+		and Plan.strip_said(linked) == "this week's load is not scored yet - press U to update"
+		and !(Say.names_command(Plan.strip_said(coached))) and Say.names_command(Plan.strip_said(alone))
+		and card(linked) and card(coached) and card(alone)
 }

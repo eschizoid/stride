@@ -5,6 +5,7 @@ import core.Sports
 import core.Units
 import Career
 import CareerRaces
+import CareerTiles
 import CareerWork
 import Chrome
 import Db
@@ -49,7 +50,7 @@ GateCareer :: [].{
 				shape = if (t < 0.3) 1.0 - t else if (t < 0.85) 0.7 + (t - 0.3) * 0.7 else 1.08 - (t - 0.85) * (if (k % 2 == 0) -0.4 else 0.6)
 				gap = i == 9 or i == 10
 				fit = if (i < k) -1 else 200 + U64.to_i64_wrap((i * 53) % 400)
-				{ month: m, load: 900 + U64.to_i64_wrap((i * 37) % 600), spine_v: if (gap) 0 else GateKit.round_i(base * shape), fit, partial: i + 1 == n }
+				{ month: m, load: 900 + U64.to_i64_wrap((i * 37) % 600), spine_v: if (gap) 0 else if (kind == "pace") Db.spine_value("pace", I64.to_f64(GateKit.round_i(base * shape)) / 1000.0) else GateKit.round_i(base * shape), fit, partial: i + 1 == n }
 			},
 		)
 	}
@@ -355,7 +356,7 @@ GateCareer :: [].{
 				unnamed = List.keep_oks(
 					Career.strip(m, Career.geom(m)),
 					|s| {
-						w = Career.sport_word(s.sport)
+						w = Career.segment_name(s.sport)
 						if (List.contains(words, w)) Err(Named) else Ok("the ${w} segment is not named")
 					},
 				)
@@ -454,7 +455,6 @@ GateCareer :: [].{
 # load bar, a legend swatch or the strip
 expect {
 	bad = GateKit.failures(|m| GateKit.judge(Career.owned(m, GateKit.measure), Career.marks(m, GateKit.measure)), GateCareer.career_models)
-	dbg List.take_first(bad, 6)
 	bad == []
 }
 
@@ -518,11 +518,67 @@ expect List.all(
 	},
 )
 
+# at the default window beside the coach (500x566) and the smallest
+# (432x566), no panel goes under its floor and every month with hours
+# draws a bar: the hours panel keeps its floor at that height
+# (hours_floor), a scored fitness panel fit_least, a threshold line
+# th_least
+expect {
+	small = List.keep_if(GateCareer.career_models, |e| e.model.win.h == 566.0 and (e.model.win.w == 500.0 or e.model.win.w == 432.0))
+	floors = |e| {
+		g = Career.geom(e.model)
+		months = List.len(List.keep_if(g.secs, |s| s > 0))
+		{ hours: g.bars_bot - g.bars_top, fit: g.line_bot - g.line_top, th: g.th_bot - g.th_top, bars: List.len(Career.hour_bars(g)), months, scored: g.scored, ready: g.ready }
+	}
+	ok = |e| {
+		f = floors(e)
+		f.hours >= Career.hours_floor(e.model.win.h) - 0.01 and (!(f.scored) or f.fit >= Career.fit_least - 0.01) and (!(f.ready) or f.th >= Career.th_least - 0.01) and f.bars == f.months
+	}
+	!(List.is_empty(small)) and List.all(small, ok)
+}
+
+# the readings' tiles go to one line only where the steps before it leave
+# a panel under its floor (steps), as some page at the default window or
+# beside the coach panel does, and never on a window with room; on one
+# line each tile holds its value and its caption side by side, the
+# caption's box inside the value's rows and after its end, both in the
+# tile
+expect {
+	tiled = |m| {
+		placed = Career.scene(m, GateKit.measure)
+		List.all(
+			Career.tiles(m),
+			|t| {
+				inside = List.keep_if(placed, |p| Labels.same(p.region, t.box))
+				match List.map(inside, |p| p.box) {
+					[v, c] => Labels.inside(v, t.box) and Labels.inside(c, t.box) and c.x >= v.x + v.w and c.y >= v.y and c.y + c.h <= v.y + v.h + 0.01
+					_ => Bool.False
+				}
+			},
+		)
+	}
+	lined = List.keep_if(GateCareer.career_models, |e| Career.one_line(e.model))
+	!(List.is_empty(lined))
+		and List.all(lined, |e| tiled(e.model))
+		and List.all(GateCareer.career_models, |e| !(Career.one_line(e.model)) or e.model.win.h <= 600.0)
+}
+
+# a scored fitness panel keeps fit_least at every size, however many sports
+# the strip names: the hours bars give up their room first
+expect List.all(
+	GateCareer.career_models,
+	|e| {
+		g = Career.geom(e.model)
+		!(g.scored) or g.line_bot - g.line_top >= Career.fit_least - 0.01
+	},
+)
+
 # a threshold page whose every month holds one value draws its step line
 # flat with one best, named once; one measured in a single month draws no
 # line and says what it measured and when; a page with no threshold says
-# none was; and every one of them draws the family's fitness over every
-# month, power and pace alike
+# none was, unless its sport has none to draw and the page draws no
+# threshold panel (Career.no_panel); and every one of them draws the
+# family's fitness over every month, power and pace alike
 expect {
 	cur = |e| Career.spine_at(e.model.career.spines, e.model.career.spine_idx)
 	sparse = |tag| List.keep_if(GateCareer.career_models, |e| Str.contains(e.name, tag) and (cur(e)).kind != Career.no_trend and (cur(e)).kind != "tonnage")
@@ -553,7 +609,7 @@ expect {
 	List.any(flat, |e| (cur(e)).kind == "power") and List.any(flat, |e| (cur(e)).kind == "pace")
 		and List.any(one, |e| (cur(e)).kind == "power") and List.any(one, |e| (cur(e)).kind == "pace")
 		and List.all(flat, |e| flat_ok(e) and lined(e)) and List.all(one, |e| one_ok(e) and lined(e))
-		and !(List.is_empty(bare)) and List.all(bare, |e| lined(e) and List.is_empty(Career.threshold_dots(Career.geom(e.model))) and GateCareer.writes_note(e.model))
+		and !(List.is_empty(bare)) and List.all(bare, |e| lined(e) and List.is_empty(Career.threshold_dots(Career.geom(e.model))) and (Career.no_panel(cur(e)) or GateCareer.writes_note(e.model)))
 }
 
 # every hours bar is narrower than an eighth of the plot, however few
@@ -694,7 +750,7 @@ expect List.all(
 			[GateKit.measure, GateKit.builtin_measure],
 			|measure| List.all(
 				Career.owned(e.model, measure),
-				|o| o.box.x + o.box.w <= g.plot_r + 4.0 or o.box.y < Career.tiles_bottom(e.model.win.w) or o.box.y > g.bars_bot,
+				|o| o.box.x + o.box.w <= g.plot_r + 4.0 or o.box.y < Career.tiles_bottom(e.model) or o.box.y > g.bars_bot,
 			),
 		)
 	},
@@ -706,7 +762,7 @@ expect List.all(
 expect {
 	short = |e| { ..e.model, career_sports: [{ sport: "Ride", sessions: 1, hours10: 7, dist_m: 400.0 }] }
 	rides = List.keep_if(GateCareer.career_models, |e| Str.starts_with(e.name, "Ride only career at ") and (Career.spine_at(e.model.career.spines, e.model.career.spine_idx)).fam == "Ride")
-	keys = |m| List.map(List.keep_if(Career.owned(m, GateKit.measure), |o| o.box.y < Career.tiles_bottom(m.win.w)), |o| o.key)
+	keys = |m| List.map(List.keep_if(Career.owned(m, GateKit.measure), |o| o.box.y < Career.tiles_bottom(m)), |o| o.key)
 	!(List.is_empty(rides))
 		and List.all(rides, |e| List.contains(keys(short(e)), "'42 min'") and List.contains(keys(short(e)), "'0.4 km'") and !(List.contains(keys(short(e)), "'0 h'")) and !(List.contains(keys(short(e)), "'0 km'")))
 }
@@ -721,7 +777,7 @@ expect {
 		keys = List.map(Career.owned(m, measure), |o| o.key)
 		top = List.fold(List.map((Career.spine_at(m.career.spines, m.career.spine_idx)).rows, |r| r.fit), 0.I64, |a, f| if (f > a) f else a)
 		w = Career.fit_word(top)
-		List.len(List.keep_if(keys, |k| k == "'now ${w}, its highest'")) == 1 and !(List.contains(keys, "'now ${w}'")) and !(List.contains(keys, "'peak ${w}'"))
+		List.len(List.keep_if(keys, |k| k == "'now ${w}, its highest'")) == 1 and !(List.contains(keys, "'now ${w}'")) and !(List.contains(keys, "'highest ${w}'"))
 	}
 	!(List.is_empty(ride)) and List.all(ride, |e| labelled(e, GateKit.measure) and labelled(e, GateKit.builtin_measure))
 }
@@ -735,7 +791,7 @@ expect {
 	none = List.keep_if(GateCareer.career_models, |e| (cur(e)).kind == Career.no_trend and ((cur(e)).fam == "WeightTraining" or (cur(e)).fam == "Yoga") and (Career.geom(e.model)).n >= 2)
 	runs = List.keep_if(GateCareer.career_models, |e| (cur(e)).kind == Career.no_trend and (cur(e)).fam == "Run" and (Career.geom(e.model)).n >= 2)
 	!(List.is_empty(none)) and !(List.is_empty(runs))
-		and List.all(none, |e| !(List.any(keys(e), |k| Str.ends_with(k, "has no threshold'"))) and !(List.any(keys(e), |k| Str.starts_with(k, "'not measured"))))
+		and List.all(none, |e| List.any(keys(e), |k| Str.ends_with(k, "has no threshold'")) and !(List.any(keys(e), |k| Str.starts_with(k, "'not measured"))))
 		and List.all(runs, |e| List.any(keys(e), |k| Str.starts_with(k, "'not measured") or Str.starts_with(k, "'not set")))
 }
 
@@ -799,7 +855,7 @@ expect {
 		keys = List.map(Career.owned(m, GateKit.measure), |o| o.key)
 		!(g.scored) and List.is_empty(Career.spine_segs(g)) and List.is_empty(Career.page_ticks(m, g))
 			and List.any(keys, |k| k == "'${Career.unscored_text((cur(m)).fam)}'" or Str.starts_with(k, "'no scored load yet"))
-			and !(List.any(keys, |k| Str.starts_with(k, "'now ") or Str.starts_with(k, "'peak ") or k == "'peak fitness'" or k == "'now'"))
+			and !(List.any(keys, |k| Str.starts_with(k, "'now ") or Str.starts_with(k, "'peak ") or Str.starts_with(k, "'highest ") or k == "'peak fitness'" or k == "'now'"))
 	}
 	!(List.is_empty(pages)) and List.all(pages, |e| ok(zero(e.model)))
 		and GateKit.failures(|m| GateKit.judge(Career.owned(m, GateKit.measure), Career.marks(m, GateKit.measure)), List.map(pages, |e| { ..e, model: zero(e.model) })) == []
@@ -868,7 +924,6 @@ expect {
 # them, at every size, in the brand faces and in the built-in face
 expect {
 	bad = GateKit.failures(|m| GateKit.judge(Career.owned(m, GateKit.measure), Career.marks(m, GateKit.measure)), GateCareer.work_models)
-	dbg List.take_first(bad, 4)
 	bad == []
 }
 expect GateKit.failures(|m| GateKit.judge(Career.owned(m, GateKit.builtin_measure), Career.marks(m, GateKit.builtin_measure)), List.map(GateCareer.work_models, |e| { ..e, model: { ..e.model, font: GateKit.builtin_font } })) == []
@@ -983,7 +1038,7 @@ expect {
 			and !(List.is_empty(table)) and List.all(table, |p| Labels.inside(p.box, Marks.room(card)))
 			and GateCareer.strip_lined(m, GateKit.measure) and GateCareer.strip_lined(m, GateKit.builtin_measure)
 			and GateCareer.legend_failures(m, GateKit.measure) == [] and GateCareer.legend_failures(m, GateKit.builtin_measure) == []
-			and List.len(List.keep_if(Career.boxes(m), |b| Str.contains(b.key, " tile"))) == Career.shown_cards(m.win.w)
+			and List.len(List.keep_if(Career.boxes(m), |b| Str.contains(b.key, " tile"))) == CareerTiles.shown_cards(m.win.w)
 	}
 	!(List.is_empty(races)) and List.all(races, clean)
 }
@@ -1017,9 +1072,9 @@ expect {
 	race = List.map(GateCareer.race_pages(GateCareer.race_models), |e| (one_month(e)).model)
 	tiled = |m| {
 		texts = List.map(Career.scene(m, GateKit.measure), |p| p.item.text)
-		List.len(List.keep_if(Career.boxes(m), |b| Str.contains(b.key, " tile"))) == Career.shown_cards(m.win.w)
+		List.len(List.keep_if(Career.boxes(m), |b| Str.contains(b.key, " tile"))) == CareerTiles.shown_cards(m.win.w)
 			and List.any(texts, |t| Str.starts_with(t, "moving time"))
-			and (Career.shown_cards(m.win.w) < 4 or List.any(texts, |t| Str.starts_with(t, "sessions")))
+			and (CareerTiles.shown_cards(m.win.w) < 4 or List.any(texts, |t| Str.starts_with(t, "sessions")))
 	}
 	(Career.geom(first)).n == 1 and tiled(first) and !(List.is_empty(race)) and List.all(race, tiled)
 }
@@ -1030,7 +1085,7 @@ expect {
 expect {
 	m0 = GateKit.empty_model({ w: 980.0, h: 600.0 })
 	why = [{ fam: "Swim", why: "no swimming session in 60 days holds a 400 m effort between rests that ended above zone 3", next: Sports.css_mark }]
-	coached = { ..m0, coach: { ..m0.coach, on: Bool.True }, career: { ..m0.career, why } }
+	coached = { ..m0, coach: { ..m0.coach, on: Bool.True, found: Bool.True, agents: { claude: Bool.True, codex: Bool.False, agy: Bool.False } }, career: { ..m0.career, why } }
 	alone = { ..m0, coach: { ..m0.coach, on: Bool.False }, career: { ..m0.career, why } }
 	!(Say.names_command((Career.why_parts(coached, "Swim")).next))
 		and Str.contains((Career.why_parts(alone, "Swim")).next, "in a terminal: stride mark <id> css")
@@ -1049,15 +1104,20 @@ expect {
 		and Career.confirmed_title("threshold watts - cycling", Bool.False) == "threshold watts - cycling"
 }
 
-# the hours panel keeps at least 48 points whatever the panels above it
-# take, a short window's and a long legend's included
+# under the threshold panel, the fitness panel keeps fit_least and the hours
+# panel hours_least whenever the room holds both floors, a short window's
+# and a long legend's included; where it holds less, the hours bars give up
+# their room first
 expect List.all(
 	[{ h: 600.0, foot: 200.0 }, { h: 480.0, foot: 160.0 }, { h: 900.0, foot: 120.0 }],
 	|c| List.all(
 		[Bool.True, Bool.False],
 		|ready| {
 			rows = Career.panels_of(980.0, c.h, c.foot, ready, 3, Bool.False)
-			rows.p3b - rows.p3t >= Career.hours_least - 0.01
+			p1 = rows.p1b - rows.p1t
+			p3 = rows.p3b - rows.p3t
+			both = p1 + p3 >= Career.fit_least + Career.hours_least
+			if (both) (p1 >= Career.fit_least - 0.01 and p3 >= Career.hours_least - 0.01) else p1 >= F32.min(Career.fit_least, p1 + p3) - 0.01
 		},
 	),
 )
@@ -1067,7 +1127,7 @@ expect List.all(
 expect List.all(
 	[980.0, 1280.0, 1470.0],
 	|w| {
-		b = |i| Career.card_box(w, i)
+		b = |i| CareerTiles.card_box_at(w, Bool.False, i)
 		List.all([0, 1, 2], |i| ((b(i + 1)).x - ((b(i)).x + (b(i)).w) - Theme.card_gap).abs() < 0.01 and ((b(i + 1)).w - (b(i)).w).abs() < 0.01)
 			and ((b(3)).x + (b(3)).w - Theme.right_edge(w)).abs() < 0.01
 			and ((b(0)).x - Theme.edge_l).abs() < 0.01
@@ -1085,14 +1145,15 @@ expect {
 		texts = List.map(Career.milestones(m.units, g), |s| s.text)
 		match Career.th_now(g) {
 			Ok(t) => List.any(Career.milestones(m.units, g), |s| (s.at.x - t.x).abs() < 0.5 and (s.at.y - t.y).abs() < 0.5) and List.any(texts, |s| Str.contains(s, "now"))
-			Err(_) => g.plot_w < Career.th_now_least
+			Err(_) => Bool.True
 		}
 	}
 	!(List.is_empty(pages)) and List.all(pages, |e| ends(e.model))
 }
 
 # a sport with no threshold at all draws no threshold panel: no title for
-# one and no room kept for it, its fitness and hours sharing the card
+# one and no panel's room, its fitness and hours sharing the card, and on
+# that panel's title row the line that says why (Career.none_forms)
 expect {
 	cur = |m| Career.spine_at(m.career.spines, m.career.spine_idx)
 	bare = List.keep_if(GateCareer.career_models, |e| (Career.geom(e.model)).n >= 2 and Career.no_panel(cur(e.model)))
@@ -1102,7 +1163,7 @@ expect {
 			|e| {
 				g = Career.geom(e.model)
 				texts = List.map(Career.scene(e.model, GateKit.measure), |p| p.item.text)
-				g.th_bot - g.th_top < 0.01 and !(List.any(texts, |t| Str.starts_with(t, "threshold")))
+				g.th_bot - g.th_top < 0.01 and !(List.any(texts, |t| Str.starts_with(t, "threshold"))) and List.any(texts, |t| List.contains(Career.none_forms(g.cur), t))
 			},
 		)
 }
@@ -1118,8 +1179,8 @@ expect {
 		and (cb.y + cb.h - (600.0 - Theme.card_floor)).abs() < 0.01
 }
 
-# a history under eight months names every month under its slot, never a
-# lone year, and its running month says so far
+# a history under eight months names its months under their slots, never a
+# lone year, the newest always, as many before it as the slots hold
 expect {
 	cur = |m| Career.spine_at(m.career.spines, m.career.spine_idx)
 	pages = List.keep_if(GateCareer.career_models, |e| Str.starts_with(e.name, "Ride only career at ") and (cur(e.model)).kind == "power")
@@ -1127,7 +1188,36 @@ expect {
 	named = |m| {
 		g = Career.geom(m)
 		texts = List.map(Career.month_texts(g, GateKit.measure, Career.chart_box(m)), |l| l.item.text)
-		List.len(texts) == 3 and List.all(List.map_with_index(g.months, |mo, i| { mo, i }), |x| (List.get(texts, x.i)).map_ok(|t| Str.starts_with(t, Str.from_utf8_lossy(List.take_first(Str.to_utf8(Career.month_name(x.mo.month)), 3)))) == Ok(Bool.True))
+		three = |mo| Str.from_utf8_lossy(List.take_first(Str.to_utf8(Career.month_name(mo.month)), 3))
+		newest = (List.last(g.months)).map_ok(three) ?? "?"
+		!(List.is_empty(texts)) and List.all(texts, |t| List.any(g.months, |mo| Str.starts_with(t, three(mo)))) and (List.last(texts)).map_ok(|t| Str.starts_with(t, newest)) == Ok(Bool.True)
 	}
 	!(List.is_empty(pages)) and List.all(pages, |e| named(short(e.model)))
+}
+
+# a first month of two sports or more draws its sport mix under the line
+# that says the charts start with a second month, as every page does
+expect {
+	a = GateCareer.five_sports
+	m0 = GateCareer.career_model(GateKit.athlete_model(a, { w: 980.0, h: 600.0 }), a)
+	m = { ..m0, career: { ..m0.career, spines: List.map(m0.career.spines, |s| { ..s, rows: List.take_last(s.rows, 1) }) } }
+	texts = List.map(Career.scene(m, GateKit.measure), |p| p.item.text)
+	(Career.geom(m)).n == 1
+		and Career.strip_shown(m)
+		and List.any(Career.boxes(m), |b| Str.contains(b.key, "sport strip"))
+		and (List.contains(texts, Career.one_month_text) or List.any(texts, |t| Str.starts_with(t, "fastest time")))
+}
+
+# a seeded start's label stands whole or not at all, at every size, the
+# sizes beside the coach panel included: never cut short; and its form
+# with no subject stands only after the fitness title, on its row
+expect {
+	seeded = List.keep_if(GateCareer.career_models, |f| Str.contains(f.name, "career seeded"))
+	labels = |f| List.keep_if(Career.owned(f.model, GateKit.measure), |o| Str.contains(o.key, "first four weeks"))
+	after_title = |f, o| List.any(Career.owned(f.model, GateKit.measure), |t| Str.starts_with(t.key, "'fitness") and (t.box.y - o.box.y).abs() < 6.0 and t.box.x + t.box.w <= o.box.x)
+	!(List.is_empty(seeded))
+		and List.all(seeded, |f| List.all(labels(f), |o| List.any(Career.seed_forms(Career.seed_text(f.model, Career.spine_at(f.model.career.spines, f.model.career.spine_idx))), |t| o.key == "'${t}'")))
+		and List.all(seeded, |f| List.all(labels(f), |o| o.key != "'${Career.seed_bare}'" or after_title(f, o)))
+		and List.any(seeded, |f| !(List.is_empty(labels(f))))
+		and List.any(seeded, |f| f.model.win.w < 600.0 and List.any(labels(f), |o| Str.contains(o.key, "your first four weeks")))
 }

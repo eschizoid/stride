@@ -179,9 +179,27 @@ Weeks :: [].{
 	stress : Str, Str, I64 -> Chart.Stress
 	stress = |wk, focus, days| if (wk == focus) Focus else if (partial(days)) Running else Plain
 
+	# The load mode's weeks on screen: all twelve where each slot holds a
+	# week's date with a label's gap, else the last few_weeks, each with
+	# its date, value and load (few_caption says so). Six weeks still hold
+	# the four-week window a fast build is read over and the last full week.
+	ramp_shown : Ui.Model -> List(Db.RampWeek)
+	ramp_shown = |model| if (ramp_all(model.win.w, List.len(model.weeks.ramp))) model.weeks.ramp else List.take_last(model.weeks.ramp, few_weeks)
+
+	# whether every week's date fits its slot, at an advance per character
+	# no data face exceeds
+	ramp_all : F32, U64 -> Bool
+	ramp_all = |win_w, n| n <= few_weeks or slot_w_in(span(7, win_w), n) >= 5.0 * 10.0 * 0.64 + 6.0
+
+	few_weeks : U64
+	few_weeks = 6
+
+	few_caption : Str
+	few_caption = "last 6 weeks - make the window wider for 12"
+
 	# the week a mode's bars are keyed by, for each slot
 	weeks_of : Ui.Model -> List(Str)
-	weeks_of = |model| if (model.view == 7) (List.map(model.weeks.ramp, |w| w.wk)) else List.map(model.weeks.zones, |w| w.wk)
+	weeks_of = |model| if (model.view == 7) (List.map(ramp_shown(model), |w| w.wk)) else List.map(model.weeks.zones, |w| w.wk)
 
 	hovered_week : Ui.Model -> Str
 	hovered_week = |model| {

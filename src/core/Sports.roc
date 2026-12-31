@@ -500,18 +500,22 @@ Sports :: [].{
 	run_threshold_how = "a hard 20 minutes or a 5K test (`stride mark <id> 5k`) sets the threshold"
 
 	# What sets a threshold from the athlete's own words (ADR 0032), as
-	# setup's step for it says it: one recent best effort told to stride, by
-	# the word `stride tell` takes for the sport (run, ride, row or
-	# swim), or `<sport>` for any of them.
+	# setup's step for it says it: one recent race or best time told to
+	# stride, by the word `stride tell` takes for the sport (run, ride, row or
+	# swim) with an effort of that sport as its example, or `<sport>` for any
+	# of them.
 	tell_effort_how : Str -> Str
-	tell_effort_how = |sport| "Tell stride one recent best effort for each sport you train, so your history is scored from today: `stride setup`, or `stride tell ${sport} <effort>`"
+	tell_effort_how = |sport| {
+		effort = if (sport == "run") "5k/25:00" else if (sport == "ride") "20min/210W" else if (sport == "row") "5000m/21:40" else if (sport == "swim") "400m/8:10,200m/3:50" else "<effort>"
+		"Tell stride one recent race or best time for each sport you train, and it scores your sessions from today - ${if (effort == "<effort>") "" else "with your own numbers: "}`stride tell ${sport} ${effort}`"
+	}
 
 	# The same step in the coach's words, which the window shows beside a
 	# coach agent (core Say.coach_or).
 	tell_effort_coach : Str
 	tell_effort_coach = "Tell the coach one recent race or best time for each sport you train, and stride scores your sessions from today."
 
-	expect tell_effort_how("<sport>") == "Tell stride one recent best effort for each sport you train, so your history is scored from today: `stride setup`, or `stride tell <sport> <effort>`" and Str.contains(tell_effort_how("ride"), "`stride tell ride <effort>`")
+	expect tell_effort_how("<sport>") == "Tell stride one recent race or best time for each sport you train, and it scores your sessions from today - `stride tell <sport> <effort>`" and Str.contains(tell_effort_how("run"), "with your own numbers: `stride tell run 5k/25:00`")
 
 	# The sports a told effort could set a threshold for, by the word
 	# `stride tell` takes (run, ride, row on an erg, swim), that the
