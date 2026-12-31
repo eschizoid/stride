@@ -2,6 +2,7 @@ import rr.Text
 import core.Load
 import Board
 import Chart
+import Chrome
 import Db
 import GateKit
 import Labels
@@ -130,6 +131,7 @@ GateBoard :: [].{
 				kpis: List.map([0.U8, 1, 2], |sel| { v: p, cap: p, sel }),
 				ev_tile_name: List.map(name.lines, |l| txt(l, name.size)),
 				ev_tile_sub: txt(if (ev == 0) "in 100d, ${long_day}" else if (ev == 2) "in 7d, 2026-11-19" else "today, 2026-11-12", 11.0),
+				ev_short: Board.ev_short_of(if (ev == 0) long_day else if (ev == 2) "2026-11-19" else "2026-11-12", event, if (ev == 0) 100 else if (ev == 2) 7 else 0, event, 3),
 				ev_tile_proj: if (ev == 0) List.map(Board.tile_lines(long_day, "2027-03-12", projection, to_event), |l| txt(l, 10.0)) else if (ev == 2) List.map(Board.tile_lines("2026-11-19", "2026-11-19", projection, projection), |l| txt(l, 10.0)) else [],
 				proj: proj,
 				proj_keys: List.map([30.U64, 60, 90], |r| { r, t: txt(Board.key_text(plan_end, Board.drawn(proj, r)), 11.0) }),
@@ -844,4 +846,34 @@ expect {
 			Bool.True
 		}
 	GateKit.all_named(GateBoard.board_models, ok) and List.any(GateBoard.board_models, |f| Board.plot_gone(f.model))
+}
+
+# At the default split and on every larger window the board's tiles stand
+# in one row, four of them with the event card, and its key in one row in
+# the brand face; at Full the key reads its lines' full names, and beside
+# the panel it reads only the bar kinds the range draws.
+expect {
+	kept = List.keep_if(GateBoard.board_models, |f| Board.plot_drawn(f.model) and Chrome.keeps_charts(f.model.win))
+	one_row = |f| {
+		ks = Board.legend_keys(f.model)
+		y0 = (List.first(ks)).map_ok(|e| e.k.y) ?? 0.0
+		tops = List.map(Board.tiles_shown(f.model), |i| (Board.tile_box(f.model, i)).y)
+		List.all(ks, |e| e.k.y == y0) and List.len(tops) == 4 and List.all(tops, |y| y == (List.first(tops) ?? 0.0))
+	}
+	names = |f| List.map(Board.legend_keys(f.model), |e| e.k.name)
+	full = List.keep_if(kept, |f| Theme.full(f.model.win.w))
+	!(List.is_empty(full)) and List.any(kept, |f| !(Theme.full(f.model.win.w)))
+		and GateKit.all_named(kept, one_row)
+		and GateKit.all_named(full, |f| List.take_first(names(f), 3) == ["Fitness", "Fatigue", "Form (above 0 = fresh)"])
+		and GateKit.all_named(kept, |f| List.contains(names(f), "planned") == (Board.bar_kinds(f.model)).planned)
+}
+
+# A board's compact event card reads the days to its event over "to" and
+# the name, the name whole on at most two lines for the fixture's long one
+expect {
+	small = List.keep_if(GateBoard.board_models, |f| Board.plot_drawn(f.model) and Board.compact(f.model) and Str.contains(f.name, "event=2"))
+	!(List.is_empty(small)) and GateKit.all_named(
+		small,
+		|f| f.model.board.ev_short.lead == "7 days" and Str.starts_with(f.model.board.ev_short.name, "to ") and List.len(Board.ev_compact_lines(f.model)) <= 2 and Str.join_with(Board.ev_compact_lines(f.model), " ") == f.model.board.ev_short.name,
+	)
 }

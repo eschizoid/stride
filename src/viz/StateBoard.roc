@@ -26,6 +26,8 @@ StateBoard :: [].{
 		ev_tile_name : List(Txt),
 		ev_tile_proj : List(Txt),
 		ev_tile_sub : Txt,
+		# the compact event card's days and name (Board.ev_short_of)
+		ev_short : { lead : Str, name : Str },
 		# the note that the series is behind today, and whether it is
 		stale : Text.Prepared,
 		stale_found : Bool,
