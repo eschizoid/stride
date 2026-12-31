@@ -1068,7 +1068,7 @@ expect {
 expect {
 	m0 = GateKit.empty_model({ w: 980.0, h: 600.0 })
 	why = [{ fam: "Swim", why: "no swimming session in 60 days holds a 400 m effort between rests that ended above zone 3", next: Sports.css_mark }]
-	coached = { ..m0, coach: { ..m0.coach, on: Bool.True, found: Bool.True }, career: { ..m0.career, why } }
+	coached = { ..m0, coach: { ..m0.coach, on: Bool.True, found: Bool.True, agents: { claude: Bool.True, codex: Bool.False, agy: Bool.False } }, career: { ..m0.career, why } }
 	alone = { ..m0, coach: { ..m0.coach, on: Bool.False }, career: { ..m0.career, why } }
 	!(Say.names_command((Career.why_parts(coached, "Swim")).next))
 		and Str.contains((Career.why_parts(alone, "Swim")).next, "in a terminal: stride mark <id> css")

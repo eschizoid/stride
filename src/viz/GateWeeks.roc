@@ -511,7 +511,7 @@ expect {
 	base = { wk: "2026-11-02", days: 7, z1: 0, z2: 9000, z3: 0, z4: 0, z5: 0, easy: 9000, moderate: 0, hard: 0, sessions: 2, easy_sessions: 2, secs: 9000, no_hr_s: 0, unjudged_s: 0, lift_s: 0 }
 	m0 = { ..GateKit.empty_model({ w: 632.0, h: 600.0 }), view: 6 }
 	weeks = [base, { ..base, wk: "2026-11-09" }, { ..base, wk: "2026-11-16", unjudged_s: 3600, secs: 12600 }]
-	m = { ..m0, coach: { ..m0.coach, on: Bool.True, found: Bool.True }, weeks: { ..m0.weeks, zones: weeks, basis: { ..Db.no_basis, unjudged: 1, unjudged_sports: ["Rowing"] } } }
+	m = { ..m0, coach: { ..m0.coach, on: Bool.True, found: Bool.True, agents: { claude: Bool.True, codex: Bool.False, agy: Bool.False } }, weeks: { ..m0.weeks, zones: weeks, basis: { ..Db.no_basis, unjudged: 1, unjudged_sports: ["Rowing"] } } }
 	empty = { ..m0, weeks: { ..m0.weeks, zones: [{ ..base, easy: 0, z2: 0, unjudged_s: 3600, secs: 3600 }] } }
 	List.all(Zones.headlines(m), |h| Str.contains(h, "Tell the coach one recent rowing race or best time"))
 		and (Zones.empty_face(empty)).face == Prose
