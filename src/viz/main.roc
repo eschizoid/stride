@@ -1335,7 +1335,7 @@ update! = |model0, program_input, io| {
 	# the field typed in is held the same way while a steer waits
 	# (UpdateLifts.steer_held, Directive.steers), and its row says why, so a
 	# coach waiting on it, or reading it gone stale, knows to send it again.
-	typing_held = directive0.has_d and !is_redelivery and steer_hold and Directive.steers(directive0, model.view)
+	typing_held = directive0.has_d and !is_redelivery and steer_hold and Directive.steers(directive0, U8.to_i64(model.view))
 	held = directive0.has_d and !is_redelivery and (UpdateDemo.holds(model.lifts.demo.catalog, { mistake: directive0.mistake, form: directive0.form, muscle: directive0.muscle }) or typing_held)
 	_ = if typing_held and directive0.id >= 0 and model.stride_dir != "" {
 		acch = { io, dir: model.stride_dir }
