@@ -52,6 +52,23 @@ Scroll :: [].{
 		)
 	}
 
+	# the offset that keeps row `i` in view: the one asked while it shows
+	# the row, else the nearest that does, so a list follows its selection
+	follow : List(F32), U64, F32, U64 -> U64
+	follow = |heights, off, room, i|
+		if i < off {
+			i
+		} else {
+			(
+				List.fold(
+					List.repeat({}, i - off + 1),
+					{ o: off, done: Bool.False },
+					|acc, _k|
+						if (acc.done or i < acc.o + shown(heights, acc.o, room)) { ..acc, done: Bool.True } else { o: acc.o + 1, done: Bool.False },
+				)
+			).o
+		}
+
 	# how many rows starting at `off` fit in `room`, at least one when any remain
 	shown : List(F32), U64, F32 -> U64
 	shown = |heights, off, room| {
@@ -379,3 +396,9 @@ expect {
 		and Scroll.shown_headed([30, 40, 40, 30, 40, 40], 3, 35, heads) == 0
 		and Scroll.shown_headed([30, 40, 40, 30, 40, 40], 3, 80, heads) == 2
 }
+
+# a list follows its selection: a row above the offset brings it up, a
+# row below what shows brings it down until it shows, one in view keeps it
+expect Scroll.follow([30, 30, 30, 30, 30], 3, 70, 1) == 1
+	and Scroll.follow([30, 30, 30, 30, 30], 0, 70, 1) == 0
+	and Scroll.follow([30, 30, 30, 30, 30], 0, 70, 4) == 3

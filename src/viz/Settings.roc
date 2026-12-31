@@ -830,10 +830,11 @@ Settings :: [].{
 		ww = model.win.w
 		top = lists_top(model, measure)
 		bottom = model.win.h - Theme.card_floor
-		shelf = |key, x, w, groups, off| {
+		shelf = |key, x, w, groups, off_asked| {
 			p = { x, y: top, w, h: bottom - top }
 			rw = p.w - bar_room - 2.0 * Theme.card_pad
 			f = framed(List.join(List.map(groups, |g| List.map(group_blocks(model, measure, g, rw), |b| { group: g, block: b }))))
+			off = keep_in_view(model, f.blocks, off_asked, p.h - 2.0 * Scroll.more_room - Theme.card_pad)
 			# A card's first line stands card_pad under its top (framed). A list
 			# that outruns its room keeps a line under its last whole row for the
 			# count of the rows it hides, and a line above its first while it is
@@ -857,6 +858,32 @@ Settings :: [].{
 
 	heights : Shelf -> List(F32)
 	heights = |l| List.map(l.blocks, |b| b.h)
+
+	# The offset a list opens at: the one asked, or where the selected row a
+	# save refused, else the row being typed in, would sit outside it, the
+	# nearest that shows that row, so its words are on the page.
+	keep_in_view : Ui.Model, List(Block), U64, F32 -> U64
+	keep_in_view = |model, blocks, off, room| {
+		ui = model.settings.ui
+		refused = List.any(ui.outcomes, |o| o.key == ui.sel and refused_state(o.state))
+		typed =
+			match ui.edit {
+				Typing(t) => t.key
+				Idle => ""
+			}
+		want = if (refused) ui.sel else typed
+		match List.find_first_index(blocks, |b| want != "" and List.contains(b.keys, want)) {
+			Ok(i) => Scroll.follow(List.map(blocks, |b| b.h), off, room, i)
+			Err(_) => off
+		}
+	}
+
+	refused_state : [Saving, Saved({ was : Str, now : Str, at : U64 }), Refused(Str)] -> Bool
+	refused_state = |s|
+		match s {
+			Refused(_) => Bool.True
+			_ => Bool.False
+		}
 
 	room_h : Shelf -> F32
 	room_h = |l| l.room.bottom - l.room.top

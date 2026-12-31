@@ -236,7 +236,7 @@ Board :: [].{
 	# the legend names the lines the board draws, so a board that draws no
 	# plot carries none
 	legend_shown : Ui.Model -> Bool
-	legend_shown = |model| drawn(model)
+	legend_shown = |model| plot_drawn(model)
 
 	legend_keys : Ui.Model -> List(Marks.KeyItem)
 	legend_keys = |model| {
@@ -631,8 +631,8 @@ Board :: [].{
 	plot_gone = |model| plotted(model) and plot_h_for(model, key_rows(model), compact(model)) < plot_least
 
 	# whether the board draws its plot
-	drawn : Ui.Model -> Bool
-	drawn = |model| plotted(model) and !(plot_gone(model))
+	plot_drawn : Ui.Model -> Bool
+	plot_drawn = |model| plotted(model) and !(plot_gone(model))
 
 	gone_text : Str
 	gone_text = "the chart is hidden - make the window taller"
@@ -1334,7 +1334,7 @@ Board :: [].{
 	obstacles : Ui.Model, Scene.Measure -> Labels.Obstacles
 	obstacles = |model, measure| {
 		shapes = List.join([Chrome.boxes(model, measure), List.map((range_of(model)).segs, |s| s.hit), [verdict_box(model)], List.map(tiles_shown(model), |i| tile_box(model, i))])
-		if drawn(model) {
+		if plot_drawn(model) {
 			g = geom(model)
 			{ boxes: List.join([shapes, List.map(bars(g), |b| b.box), List.map(end_values(g), Chart.dot_box)]), segs: series_segs(g) }
 		} else {
@@ -1352,7 +1352,7 @@ Board :: [].{
 			if (List.is_empty(model.data)) [] else [{ key: "the form chip", box: verdict_box(model) }],
 			boxes(model),
 		])
-		if (drawn(model)) List.concat(shapes, List.map(bars(geom(model)), |b| { key: if (b.planned) "the planned load bar on ${b.day}" else "the load bar on ${b.day}", box: b.box })) else shapes
+		if (plot_drawn(model)) List.concat(shapes, List.map(bars(geom(model)), |b| { key: if (b.planned) "the planned load bar on ${b.day}" else "the load bar on ${b.day}", box: b.box })) else shapes
 	}
 
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
@@ -1363,7 +1363,7 @@ Board :: [].{
 		Scene.draw!(frame, model, placed)
 		# hover OR arrow-cursor: the selected day gets a crosshair and dots,
 		# and its values print in a card over everything
-		if drawn(model) {
+		if plot_drawn(model) {
 			g = geom(model)
 			match hovered(model, g) {
 				Ok(i) =>
@@ -1415,7 +1415,7 @@ Board :: [].{
 		}
 		kpi_dots = if (List.is_empty(model.data)) [] else Chart.shapes(List.map_with_index(model.board.kpis, |k, i| Dots({ pts: [kpi_dot(model, i)], size: Event, role: sel_role(k.sel) })))
 		chips = Segmented.shapes(range_of(model), model.mouse_x, model.mouse_y)
-		List.join([verdict, Marks.boxes(boxes(model)), legend_marks(model), kpi_dots, chips, if (drawn(model)) plot_shapes(model, geom(model)) else []])
+		List.join([verdict, Marks.boxes(boxes(model)), legend_marks(model), kpi_dots, chips, if (plot_drawn(model)) plot_shapes(model, geom(model)) else []])
 	}
 
 	# The plot as the chart module draws it: the grid at the ticks, the zero
