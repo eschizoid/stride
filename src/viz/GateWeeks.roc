@@ -443,14 +443,17 @@ expect {
 
 # Beside the coach panel, where not every week can carry its labels, a
 # week's change is labelled on the bars whose date and load are, so no value
-# reads as a neighbour's; and both readings' tiles stand, two in a row
+# reads as a neighbour's, the last two weeks always among them; and both
+# readings' tiles stand, two in a row
 expect {
 	m0 = { ..GateKit.empty_model({ w: 632.0, h: 600.0 }), view: 7 }
 	m = { ..m0, weeks: { ..m0.weeks, ramp: Ramp.real_weeks } }
 	named = Ramp.named_cxs(m, GateKit.measure)
 	chips = List.map(Ramp.chipped(m, GateKit.measure), |b| b.cx)
 	drawn = List.map(List.keep_if(Ramp.drawn_bars(m), |b| List.contains(named, b.cx)), |b| b.cx)
+	last_two = List.map(List.take_last(Ramp.bars(m), 2), |b| b.cx)
 	List.len(named) < List.len(Ramp.real_weeks) and chips == drawn and List.len(Ramp.readings(m)) == 2
+		and List.all(last_two, |cx| List.contains(named, cx))
 }
 
 # The note row in the coach's words: what split the weeks, then what gold

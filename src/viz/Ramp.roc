@@ -324,8 +324,8 @@ Ramp :: [].{
 	so_far_room = |model, measure| measure("so far", 10.0, Data) <= Weeks.slot_w_in(span(model.win.w), List.len(model.weeks.ramp)) - 4.0
 
 	# The slots whose labels have room: a week's date and load under it and
-	# its change at its bar's end, with "so far" over the running week, judged
-	# by the widest of them, from the newest week back, so a plot too narrow
+	# its change at its bar's end, judged by the widest of them ("so far" over
+	# the running week keeps its own room, so_far_room), from the newest week back, so a plot too narrow
 	# for every week labels every other, its values on the same bars as its
 	# dates and never on a neighbour's.
 	named_cxs : Ui.Model, Scene.Measure -> List(F32)
@@ -333,7 +333,7 @@ Ramp :: [].{
 		width = |b| {
 			under = F32.max(measure(Weeks.load_text(b.w), 10.0, Data), measure(Weeks.week_label(b.w.wk), 10.0, Data))
 			chip = if (b.drawn) (chip_box(b, measure)).w else 0.0
-			F32.max(under, F32.max(chip, if (b.running) measure("so far", 10.0, Data) else 0.0))
+			F32.max(under, chip)
 		}
 		(
 			List.fold_rev(
