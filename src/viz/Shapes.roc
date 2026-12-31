@@ -36,12 +36,14 @@ import Db
 import GateBoard
 import GateCareer
 import GateCurve
+import GateDays
 import GateEmpty
 import GateKit
 import GateLifts
 import GateLook
 import GateTrace
 import LiftFacts
+import Plan
 import GateWeeks
 import Health
 import Labels
@@ -707,6 +709,7 @@ Shapes :: [].{
 	owned_of : Ui.Model, Scene.Measure -> List(Labels.Owned)
 	owned_of = |m, face|
 		if (m.view == 14) Health.owned(m, face)
+		else if (m.view == 4) Plan.owned(m, face)
 		else if (m.view == Settings.view) Settings.owned(m, face)
 		else if (m.view == 0) Board.owned(m, face)
 		else if (m.view == 1) Curve.owned(m, face)
@@ -719,6 +722,7 @@ Shapes :: [].{
 	marks_of : Ui.Model, Scene.Measure -> List(Labels.Mark)
 	marks_of = |m, face|
 		if (m.view == 14) Health.marks(m, face)
+		else if (m.view == 4) Plan.marks(m)
 		else if (m.view == Settings.view) Settings.marks(m, face)
 		else if (m.view == 0) Board.marks(m)
 		else if (m.view == 1) Curve.marks(m, face)
@@ -729,7 +733,17 @@ Shapes :: [].{
 		else Strength.marks(m, face)
 
 	fixtures : List(Fixture)
-	fixtures = List.join([career_fixtures, board_fixtures, lifts_fixtures, weeks_fixtures(6), weeks_fixtures(7), power_fixtures, trace_fixtures, health_fixtures, settings_fixtures])
+	fixtures = List.join([career_fixtures, board_fixtures, lifts_fixtures, weeks_fixtures(6), weeks_fixtures(7), power_fixtures, trace_fixtures, health_fixtures, settings_fixtures, plan_fixtures])
+
+	# the plan's steps owed the engine: a forecast that could not be read
+	# and a week not yet analyzed, with Strava not connected, so a coach
+	# agent's words stand for the step
+	plan_fixtures : List(Fixture)
+	plan_fixtures = {
+		read = List.keep_if(GateDays.plan_models, |e| Str.contains(e.name, "forecast could not be read"))
+		unscored = |m| { ..m, plan: { ..m.plan, week_tss: { ..m.plan.week_tss, analyzed: Bool.False } } }
+		List.join(List.map(read, |e| [{ name: e.name, model: e.model, empty: "" }, { name: "${e.name}, its week not analyzed", model: unscored(e.model), empty: "" }]))
+	}
 
 	has_digit : Str -> Bool
 	has_digit = |s| List.any(Str.to_utf8(s), |b| b >= '0' and b <= '9')
