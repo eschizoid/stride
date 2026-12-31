@@ -806,7 +806,6 @@ Command := [
 				Ok(acc) =>
 					if (List.is_empty(acc.seen)) Err(BadDirective("a request names at least one field: ${Str.join_with(show_fields, "=, ")}="))
 					else if (Bus.form_refusal(acc.d.form, acc.d.mistake) != "") Err(BadDirective(Bus.form_refusal(acc.d.form, acc.d.mistake)))
-					else if (acc.d.lift != "" and acc.d.exercise != "") Err(BadDirective("give lift= for a lift on record or exercise= for one of the library, not both"))
 					else Ok(VizShow(acc.d))
 			}
 		}
@@ -1846,8 +1845,11 @@ expect match Command.parse(["viz", "show", "exercise=goblet squat"]) {
 	Err(BadDirective(why)) => why == "exercise goblet squat is no exercise of the library; `stride exercises` gives each one's id"
 	_ => Bool.False
 }
+# an exercise beside a lift is written as asked: the window, which shows
+# one or the other, refuses it by name (LiftPicks.refusal), as it refuses
+# every value only it can judge
 expect match Command.parse(["viz", "show", "exercise=push-up", "lift=Push Up"]) {
-	Err(BadDirective(why)) => why == "give lift= for a lift on record or exercise= for one of the library, not both"
+	Ok(VizShow(d)) => d.exercise == "push-up" and d.lift == "Push Up"
 	_ => Bool.False
 }
 
