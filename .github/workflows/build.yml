@@ -302,10 +302,13 @@ jobs:
   # The app window (src/viz/main.roc) uses the roc-ray platform on the engine's
   # compiler, and nothing in check-and-test imports it. This job checks it through
   # tools/roc-viz.sh, the wrapper that holds a test run to the expects the source
-  # declares. Its limit leaves room for a slow runner over the gate's usual run.
+  # declares. In its limit it type-checks the window, then runs every expect its
+  # modules declare, the gates that lay out every view's fixtures at each window
+  # size in both faces and judge their text among them, with room for a slow
+  # runner.
   viz-check:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
 
