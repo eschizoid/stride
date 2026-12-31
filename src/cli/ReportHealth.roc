@@ -50,7 +50,6 @@ import RenderWeather
 import pf.Stdout
 import pf.Path
 import pf.Sleep
-import pf.Stdin
 import Picks
 
 ReportHealth :: [].{
@@ -1642,22 +1641,13 @@ ReportHealth :: [].{
 	# no window.
 	# ── `viz picks <file|->`: the coach's picks for an ask, stored in place of
 	# the last set in the bus's coordination tables, so the window and the
-	# coach read the same set. The JSON comes from a file the coach wrote or
-	# from stdin, never through a shell's words. With a window running, the
-	# lifts tab is steered to the first pick; without one, the set waits for
-	# the tab to open.
-	viz_picks! : Str => Try({}, _)
-	viz_picks! = |src| {
+	# coach read the same set. The JSON is `text_in`, a file the coach wrote or
+	# stdin as Import.read_text! reads them, never a shell's words. With a
+	# window running, the lifts tab is steered to the first pick; without
+	# one, the set waits behind the lifts tab's suggested switch.
+	viz_picks! : Str, Try(Str, [UnreadableInput]) => Try({}, _)
+	viz_picks! = |src, text_in| {
 		path = Db.open_db!({})?
-		text_in =
-			if src == "-" {
-				match Stdin.read_to_end!() {
-					Ok(bytes) => Str.from_utf8(bytes).map_err(|_| Unreadable)
-					Err(_) => Err(Unreadable)
-				}
-			} else {
-				Path.read_utf8!(Path.utf8(src)).map_err(|_| Unreadable)
-			}
 		match text_in {
 			Err(_) => Output.err_out!("unreadable_file", "couldn't read ${if (src == "-") "stdin" else src} as text — write the picks to a file and pass its path, or `-` to read them from stdin")
 			Ok(text) =>

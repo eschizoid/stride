@@ -496,7 +496,7 @@ dispatch! = |cmd|
 		Command.Exercises(a) => ReportStrength.exercises!(a)
 		Command.VizCaps => ReportHealth.viz_caps!({})
 		Command.VizTick(t) => ReportHealth.viz_tick!(t)
-		Command.VizPicks(src) => ReportHealth.viz_picks!(src)
+		Command.VizPicks(src) => ReportHealth.viz_picks!(src, Import.read_text!(src))
 		Command.VizPicksRead => ReportHealth.viz_picks_read!({})
 		Command.VizShow(d) => ReportHealth.viz_show!(d, Command.given_fields(d))
 		# a machine calls this alongside schema_version to negotiate, so it
