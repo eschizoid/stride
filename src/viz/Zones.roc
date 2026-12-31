@@ -329,10 +329,9 @@ Zones :: [].{
 	note_line = |model| Str.join_with(Wrap.fit(shown_note(model), Wrap.cols_for(Theme.right_edge(model.win.w) - Theme.card_pad - inner_x, 6.2), 1), "")
 
 	# the note row's lines: the note wrapped between words to the card's
-	# room, two lines at most, never cut with three dots; the plot starts
-	# under the last
+	# room, every line of it, never cut; the plot starts under the last
 	note_lines : Ui.Model, Scene.Measure -> List(Str)
-	note_lines = |model, measure| List.take_first(Wrap.to_room(measure, shown_note(model), 10.0, Data, Theme.right_edge(model.win.w) - Theme.card_pad - inner_x), 2)
+	note_lines = |model, measure| Wrap.to_room(measure, shown_note(model), 10.0, Data, Theme.right_edge(model.win.w) - Theme.card_pad - inner_x)
 
 	note_pitch : F32
 	note_pitch = 14.0
