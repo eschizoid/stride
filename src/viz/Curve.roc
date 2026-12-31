@@ -1007,7 +1007,7 @@ Curve :: [].{
 		# the note's and the curve line's words, measured once for every width
 		# the card is weighed at
 		note_ws = BestsNote.measured(measure, said)
-		advice = { ws: List.map(List.keep_if(Str.split_on(split_advice(curve, units, days, bs, info), " "), |t| t != ""), |t| { text: t, face: Prose, w: measure(t, note_size, Prose) }), gap: BestsNote.space_w(measure, note_size) }
+		advice = { ws: List.map(Wrap.phrases(split_advice(curve, units, days, bs, info)), |t| { text: t, face: Prose, w: measure(t, note_size, Prose) }), gap: BestsNote.space_w(measure, note_size) }
 		# the key across either chart card, whose rows the chart's least height
 		# holds over its plot (chart_need)
 		thr = threshold(curve, units, info)
@@ -1619,7 +1619,8 @@ Curve :: [].{
 	short_day = |day| Str.from_utf8_lossy(List.drop_first(Str.to_utf8(day), 5))
 
 	# An Item in the lines a room holds: itself while it fits, else its
-	# words packed greedily into fresh lines no wider than the room.
+	# words packed greedily into fresh lines no wider than the room, a
+	# number kept with its unit (Wrap.phrases).
 	wrap_item : Scene.Measure, Scene.Item, F32 -> List(Scene.Item)
 	wrap_item = |measure, it, room|
 		if Scene.width(measure, it) <= room {
@@ -1627,7 +1628,7 @@ Curve :: [].{
 		} else {
 			fits = |s| measure(s, it.size, it.face) <= room
 			out = List.fold(
-				Str.split_on(it.text, " "),
+				Wrap.phrases(it.text),
 				{ lines: [], cur: "" },
 				|acc, word|
 					if (acc.cur == "") { lines: acc.lines, cur: word }

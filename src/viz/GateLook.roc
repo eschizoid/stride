@@ -64,7 +64,21 @@ GateLook :: [].{
 					tail = (List.last(Str.to_utf8(last))) ?? 0
 					tail >= '0' and tail <= '9'
 				}
-				above = List.any(placed, |q| (q.box.x - p.box.x).abs() < 0.5 and q.box.y < p.box.y and p.box.y - q.box.y <= 2.5 * p.item.size and ends_number(q.item.text))
+				# the line right above: the nearest one at its left edge
+				over = List.fold(
+					List.keep_if(placed, |q| (q.box.x - p.box.x).abs() < 0.5 and q.box.y < p.box.y and p.box.y - q.box.y <= 2.5 * p.item.size),
+					Err(NoLine),
+					|acc, q|
+						match acc {
+							Ok(b) if b.box.y >= q.box.y => acc
+							_ => Ok(q)
+						},
+				)
+				above =
+					match over {
+						Ok(q) => ends_number(q.item.text)
+						Err(_) => Bool.False
+					}
 				if (unit and above) Ok("'${p.item.text}' opens with a unit its number left behind") else Err(Kept)
 			},
 		)
@@ -170,6 +184,7 @@ expect {
 		and List.is_empty(GateLook.parted([at("3 sessions", 100.0, 100.0), at("sets logged", 100.0, 120.0)]))
 		and List.is_empty(GateLook.parted([at("in Sep", 100.0, 100.0), at("kg on 3 Nov", 100.0, 120.0)]))
 		and List.is_empty(GateLook.parted([at("kg", 100.0, 100.0), at("since 14 Aug", 100.0, 120.0)]))
+		and List.is_empty(GateLook.parted([at("fewer than 5", 100.0, 100.0), at("to fill its", 100.0, 112.0), at("load from", 100.0, 124.0)]))
 		and !(List.is_empty(GateLook.counts_out([at("3 more below", 500.0, 600.0)], [card("list", 36.0, 100.0, 200.0, 300.0)])))
 		and List.is_empty(GateLook.counts_out([at("3 more below", 52.0, 380.0)], [card("list", 36.0, 100.0, 200.0, 300.0)]))
 		and !(List.is_empty(GateLook.title_row(ww, [], [chip(800.0, 100.0), card("chart", 36.0, 100.0, 900.0, 300.0)])))

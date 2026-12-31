@@ -357,19 +357,25 @@ The parts every page has are drawn by one helper each, so the pages line up:
   below" is 11, faint, at the card's inside left, on a line of its own 8 under the last whole row, and "N more above"
   takes the first line the same way while the list is scrolled.
 - **A chart's key** (`Marks.key_row`, `Chrome.key_texts`). Prose 13, muted, each item its mark from Marks then its name;
-  every mark a chart draws has an item.
+  every mark a chart draws has an item, and an item names only what is drawn. A key is one row. When it does not fit,
+  kinds of the same mark join one group under its noun, the first kind shown by its swatch alone (load, its filled
+  square, then none yet and planned), then a long label shortens to its name and its meaning stays on the axis line it
+  explains ("Form (above 0 = fresh)" becomes "Form", the zero rule keeping its "fresh above"); a second row is the last
+  resort. On the form board a projected day's load bar is a dashed outline named planned, and a plain outline means only
+  no load yet.
 - **When a page does not fit** (a short narrow window, as 432 x 566 and 500 x 566 beside the coach panel). These go
   first, in this order. Notes after the first drop whole, from the end of their order, into "N more notes - make the
-  window taller"; the first note, the no-load note where there is one, never drops, it wraps. Secondary tiles drop: the
-  form board's event tile, and its tiles go to one row of three. A chart gives way once its plot cannot keep its least
-  height (140 points on form, 40 elsewhere); key and plot go together, and one line takes the chart's place: "the curve
-  is hidden - make the window taller", or "the chart is hidden - make the window taller" for bars. A card's rows go into
-  its count, whole rows only. A card that cannot show one row and its count is not drawn, and a line names what it
-  holds: "your bests, N durations - make the window taller". Never dropped: the title row with its controls, the lead,
-  the first note, a count line, a threshold's status with its next step, and on lifts in suggested mode the "left out:"
-  line, which wraps. At the default window with the coach open at the default split (views 500 x 566) and on anything
-  larger, no chart hides and no card gives way whole: the plot keeps 100 points there, 140 staying the goal at Full, and
-  hiding starts only below that size.
+  window taller"; the first note, the no-load note where there is one, never drops, it wraps. The form board's tiles
+  stand in one compact row of four, the event card reading the days to the event over "to" and its name ("59 days", "to
+  Spring ride"), the name wrapping at a word, never cut; the event's date and projection stay on the Full card. A chart
+  gives way once its plot cannot keep its least height (140 points on form, 40 elsewhere); key and plot go together, and
+  one line takes the chart's place: "the curve is hidden - make the window taller", or "the chart is hidden - make the
+  window taller" for bars. A card's rows go into its count, whole rows only. A card that cannot show one row and its
+  count is not drawn, and a line names what it holds: "your bests, N durations - make the window taller". Never dropped:
+  the title row with its controls, the lead, the first note, a count line, a threshold's status with its next step, and
+  on lifts in suggested mode the "left out:" line, which wraps. At the default window with the coach open at the default
+  split (views 500 x 566) and on anything larger, no chart hides and no card gives way whole: the plot keeps 100 points
+  there, 140 staying the goal at Full, and hiding starts only below that size.
 - **The right edge.** Every card, the map and every right-aligned title item ends at width − 40, and cards side by side
   share a bottom edge.
 
