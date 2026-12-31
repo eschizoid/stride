@@ -483,7 +483,8 @@ expect {
 # No fact leaves the card unsaid: in every lifting model, in both faces,
 # the facts whose labels the card does not write are exactly those of the
 # blocks it left out, and its last lines count what it left out in the
-# words more_lines gives, or stand only when it left something out.
+# words more_lines gives, or by the count alone where the first block
+# leaves no room for them, and stand only when it left something out.
 expect {
 	ok = |face|
 		List.all(
@@ -493,7 +494,7 @@ expect {
 				texts = List.map(c.lines, |l| l.text)
 				fs = GateLifts.facts_of(f.model)
 				unsaid = List.count_if(fs, |x| !(List.contains(texts, x.label)))
-				counted = if (c.left == 0) !(List.any(texts, |t| Str.contains(t, " more below"))) else List.all(LiftFacts.more_lines(face, c.left, (Marks.room(c.region)).w), |l| List.contains(texts, l))
+				counted = if (c.left == 0) !(List.any(texts, |t| Str.contains(t, " more below"))) else List.all(LiftFacts.more_lines(face, c.left, (Marks.room(c.region)).w), |l| List.contains(texts, l)) or List.contains(texts, "${U64.to_str(c.left)} more below")
 				unsaid == c.left_facts and counted
 			},
 		)

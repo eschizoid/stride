@@ -701,11 +701,15 @@ LiftFacts :: [].{
 					}
 				kept = kept_left.kept
 				left = kept_left.left
-				# the count stands a block gap under the last block kept, the gap
-				# that block keeps under itself counted in its height
+				# The count stands a block gap under the last block kept, the gap
+				# that block keeps under itself counted in its height, its words
+				# wrapped; where the card's first block, always kept, leaves no
+				# room for them, the count alone.
 				kept_h = List.fold(kept_left.kept, 0.0, |acc, b| acc + b.h)
-				more_y = F32.min(room.y + kept_h, room.y + room.h - U64.to_f32(List.len(more_lines(measure, left, room.w))) * small_pitch)
-				more = if (left == 0) [] else List.map_with_index(more_lines(measure, left, room.w), |t, i| line(t, room.x, more_y + U64.to_f32(i) * small_pitch, Left, small_size, Data, Theme.ink_faint))
+				wrapped = more_lines(measure, left, room.w)
+				said = if (kept_h + U64.to_f32(List.len(wrapped)) * small_pitch <= room.h + 0.01) wrapped else ["${U64.to_str(left)} more below"]
+				more_y = F32.min(room.y + kept_h, room.y + room.h - U64.to_f32(List.len(said)) * small_pitch)
+				more = if (left == 0) [] else List.map_with_index(said, |t, i| line(t, room.x, more_y + U64.to_f32(i) * small_pitch, Left, small_size, Data, Theme.ink_faint))
 				strip = (List.find_first(kept, |b| b.strip.is_ok())).map_ok(|b| b.strip) ?? Err(NoStrip)
 				{ ..base, lines: List.concat(List.join(List.map(kept, |b| b.lines)), more), strip, bars: List.join(List.map(kept, |b| b.bars)), left, left_facts: List.fold(bs, 0, |a, b| a + b.facts) - List.fold(kept, 0, |a, b| a + b.facts) }
 			}
