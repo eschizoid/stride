@@ -893,4 +893,5 @@ expect {
 	!(List.is_empty(bare))
 		and List.all(bare, |m| said(beside(m)) == "ask the coach to add a race")
 		and List.all(bare, |m| said(m) == "in a terminal: stride event add <date> <name>")
+		and List.all(bare, |m| List.len(Board.ev_compact_lines(m)) <= Board.ev_lines_most and List.len(Board.ev_compact_lines(beside(m))) <= Board.ev_lines_most)
 }
