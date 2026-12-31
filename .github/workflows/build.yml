@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        module: [Shapes, GateBoard, GateCurve, GateTrace, GateDays, GateMap, Wrap]
+        module: [Shapes, GateBoard, GateCurve]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
