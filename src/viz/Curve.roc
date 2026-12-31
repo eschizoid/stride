@@ -1447,7 +1447,10 @@ Curve :: [].{
 			r = Marks.dot_r(Mid) + Theme.label_gap
 			[{ x: q.at.x + r, y: q.at.y - Theme.value_size / 2.0, align: Left }, { x: q.at.x - r, y: q.at.y - Theme.value_size / 2.0, align: Right }]
 		}
-		points = List.map_with_index(s.points, |q, i| Scene.free(measure, Chart.value_item(q.text), List.join([edge_spot(q, i), Chart.value_spots(q.at), beside(q)]), 2, value_room))
+		# the values are placed from the longest duration back, since a point
+		# near the plot's right edge has the fewest spots inside it
+		last = List.len(s.points)
+		points = List.map_with_index(s.points, |q, i| Scene.free(measure, Chart.value_item(q.text), List.join([edge_spot(q, i), Chart.value_spots(q.at), beside(q)]), 2 + last - i, value_room))
 		c = s.cols
 		side = s.side
 		title = [fix(Scene.prose(col_head(curve, units, "your bests"), 15.0, Theme.ink), side.x + inset, side.y + 14.0, Left, side)]

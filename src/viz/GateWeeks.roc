@@ -497,8 +497,9 @@ expect {
 		and Ramp.unscored_note({ ..m, weeks: { ..m.weeks, ramp: [{ ..lift, tss: 40 }] } }) == ""
 }
 
-# the load view's note wraps between words onto a second line, never cut
-# with three dots, at every size
+# the load view's notes wrap between words onto a second line, never cut
+# with three dots, at every size: one line holds every note whole, or the
+# notes that fit it and a count of the rest, the no-load note first
 expect List.all(
 	GateKit.sizes,
 	|sz| {
@@ -509,7 +510,8 @@ expect List.all(
 		joined = Ramp.note_joined(m)
 		joined != "" and List.len(lines) >= 1 and List.len(lines) <= 2
 			and !(List.any(lines, |l| Str.ends_with(l, "...") or Str.ends_with(l, "…")))
-			and (List.len(lines) == 2 or Str.join_with(lines, " ") == joined)
+			and (List.len(lines) == 2 or Str.join_with(lines, " ") == joined or Str.contains(Str.join_with(lines, " "), " more note"))
+			and Str.starts_with(Str.join_with(lines, " "), "unscored weeks")
 	},
 )
 

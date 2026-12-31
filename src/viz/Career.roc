@@ -1362,42 +1362,26 @@ Career :: [].{
 		else leading_fit(said, k - 1, least, cols, room)
 
 	# A note in at most `room` lines of `cols`: whole when it fits; else
-	# without its last clauses, each after a "; ", as many as it takes, so a
-	# command the engine names is said whole or not at all; and when its
-	# first clause alone outruns the room, a shorter whole form of that
-	# clause (shorter_forms). No form ends in three dots.
+	# without its last clauses, each after a "; ", so a command the engine
+	# names is said whole or not at all; else the first of its first
+	# clause's shorter forms that fits, the shortest where none does.
 	note_fit : Str, U64, U64 -> List(Str)
 	note_fit = |text, cols, room| {
 		clauses = Str.split_on(text, "; ")
 		keep = clauses_fit(clauses, List.len(clauses), cols, room)
-		if (keep == 0) shorter_fit((List.first(clauses)) ?? text, cols, room) else Wrap.wrap(Str.join_with(List.take_first(clauses, keep), "; "), cols)
+		forms = shorter_forms((List.first(clauses)) ?? text)
+		short = (List.find_first(forms, |f| List.len(Wrap.wrap(f, cols)) <= room)) ?? ((List.last(forms)) ?? text)
+		Wrap.wrap(if (keep == 0) short else Str.join_with(List.take_first(clauses, keep), "; "), cols)
 	}
 
-	# the first of a clause's shorter forms that fits the room, wrapped; the
-	# shortest, wrapped whole, where none does
-	shorter_fit : Str, U64, U64 -> List(Str)
-	shorter_fit = |clause, cols, room| {
-		forms = shorter_forms(clause)
-		match List.find_first(forms, |f| List.len(Wrap.wrap(f, cols)) <= room) {
-			Ok(f) => Wrap.wrap(f, cols)
-			Err(_) => Wrap.wrap((List.last(forms)) ?? clause, cols)
-		}
-	}
-
-	# A clause's whole forms, longest first: itself; with the way a CSS is
-	# set said short (css_short); that up to its first " - ", what the
-	# panel lacks without what sets it; and that up to its first ": ".
+	# A clause's whole forms, longest first: itself, with the way a CSS is
+	# set said short, that up to its first " - ", then up to its first ": "
 	shorter_forms : Str -> List(Str)
 	shorter_forms = |clause| {
-		short = Str.join_with(Str.split_on(clause, Sports.css_how), css_short)
+		short = Str.join_with(Str.split_on(clause, Sports.css_how), "a CSS test sets one")
 		head = (List.first(Str.split_on(short, " - "))) ?? short
-		bare = (List.first(Str.split_on(head, ": "))) ?? head
-		List.fold([clause, short, head, bare], [], |acc, f| if (List.contains(acc, f)) acc else List.append(acc, f))
+		List.fold([clause, short, head, (List.first(Str.split_on(head, ": "))) ?? head], [], |acc, f| if (List.contains(acc, f)) acc else List.append(acc, f))
 	}
-
-	# how a swimmer sets a threshold pace, in the fewest words
-	css_short : Str
-	css_short = "a CSS test sets one"
 	# the most of a note's first clauses, up to `n`, whose lines fit the room
 	clauses_fit : List(Str), U64, U64, U64 -> U64
 	clauses_fit = |clauses, n, cols, room|
@@ -1810,11 +1794,6 @@ Career :: [].{
 	work_ticks : Ui.Model, Geom -> List(Chart.Tick)
 	work_ticks = |model, g|
 		if (CareerWork.is_work(g.cur.kind)) List.concat(CareerWork.share_ticks(g.line_top, g.line_bot), CareerWork.longest_ticks(g.th_top, g.th_bot, CareerWork.page_axis(work_sessions(model, g)))) else []
-
-	# the least room a work page's count of sessions with no share is
-	# written in: a count and the start of its reason
-	no_share_least : F32
-	no_share_least = 120.0
 
 	# a work page's rules at its marks and its sessions' dots in the sport's
 	# colour; nothing on any other page
