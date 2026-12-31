@@ -558,7 +558,6 @@ expect {
 		)
 	}
 	lined = List.keep_if(GateCareer.career_models, |e| Career.one_line(e.model))
-	dbg (List.len(lined), List.map(List.keep_if(lined, |e| !(short(e.model))), |e| e.name))
 	!(List.is_empty(lined))
 		and List.all(lined, |e| tiled(e.model))
 		and List.all(GateCareer.career_models, |e| !(Career.one_line(e.model)) or e.model.win.h <= 600.0)
