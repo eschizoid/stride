@@ -1026,7 +1026,9 @@ Curve :: [].{
 		strip_top = if (off0 > 0) body_top + Scroll.more_room else body_top
 		room = if (off0 > 0) below_room - Scroll.more_room else below_room
 		off = if (fits) 0 else U64.min(off0, Scroll.last_offset(heights, room))
-		shown = if (fits) List.len(ls) else Scroll.shown(heights, off, room)
+		# only whole rows: where not even one fits, none, and the count alone
+		first_n = Scroll.shown(heights, off, room)
+		shown = if (fits) List.len(ls) else if (Scroll.px_total(List.take_first(List.drop_first(heights, off), first_n)) > room) first_n - 1 else first_n
 		rows_h = Scroll.px_total(List.take_first(List.drop_first(heights, off), shown))
 		scroll = { off, shown, total: List.len(ls), hinted: !(fits), at: Scroll.card_at(side, strip_top, strip_top + room), rows_bottom: F32.min(strip_top + rows_h, side.y + side.h - card_foot - Scroll.more_room) }
 		placed = (

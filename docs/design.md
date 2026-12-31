@@ -347,8 +347,9 @@ The parts every page has are drawn by one helper each, so the pages line up:
   and the cards start that much lower.
 - **The footer** (`Chrome.foot`). Prose 13, faint, each hint its key and its words one space apart, 14 points apart from
   x 36, never past width − 40. A line too wide drops whole hints: the window's (resize, glow, record, screenshot,
-  update, reload, quit), then the TAB hint, then the view's own from the end, then the coach panel's. Its baseline
-  stands at least 6 above the pane's inside foot.
+  update, reload, quit), then the TAB hint, then the view's own from the end down to its first three, then the coach
+  panel's but its first, then those three, and the coach panel's first key last. Its baseline stands at least 6 above
+  the pane's inside foot.
 - **Notes** (`Wrap.to_room`, `Wrap.items`). A note wraps at a word and never ends in three dots; a date stays whole, a
   number stays with its unit, and a list wraps between its items.
 - **A scrolling card** (`Scroll.card_at`, `Scroll.hints`). The list scrolls inside its card, which runs its column's

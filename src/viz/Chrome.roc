@@ -850,13 +850,23 @@ Chrome :: [].{
 
 	# The order hints leave a footer too wide for its room: the window's,
 	# resizing first and quitting last (win_drops), then the view's TAB
-	# hint, then the view's own from the end, then the coach panel's from
-	# the end.
+	# hint, then the view's own from the end down to its first own_kept,
+	# then the coach panel's from the end down to its first, then those
+	# first own_kept from the end, and the coach panel's first key last. A
+	# view's first hints are the ones it is read by, so they outlast the
+	# panel's other keys; its first key moves between the panel and the
+	# views, so it outlasts every hint.
 	drop_order : List(Str), List(Str), List(Str) -> List(Str)
 	drop_order = |own, coach, win| {
 		tab = List.keep_if(own, |g| Str.starts_with(g, "TAB "))
-		List.join([List.keep_oks(win_drops, |d| List.find_first(win, |g| g == d)), tab, backwards(List.drop_if(own, |g| Str.starts_with(g, "TAB "))), backwards(coach)])
+		rest = List.drop_if(own, |g| Str.starts_with(g, "TAB "))
+		List.join([List.keep_oks(win_drops, |d| List.find_first(win, |g| g == d)), tab, backwards(List.drop_first(rest, own_kept)), backwards(List.drop_first(coach, 1)), backwards(List.take_first(rest, own_kept)), List.take_first(coach, 1)])
 	}
+
+	# how many of a view's first hints outlast the coach panel's keys but
+	# its first
+	own_kept : U64
+	own_kept = 3
 
 	backwards : List(Str) -> List(Str)
 	backwards = |xs| List.fold(xs, [], |acc, x| List.prepend(acc, x))
