@@ -1329,3 +1329,16 @@ expect {
 	models = List.join(List.map(List.keep_if(Shapes.lifts_fixtures, |f| f.empty == ""), |f| [f.model, GateLifts.moving(f.model, None), GateLifts.moving(f.model, Wrong("heels"))]))
 	List.all(models, |m| List.all([GateKit.measure, GateKit.builtin_measure], |face| List.all(Strength.scene(m, face), |p| !(Str.ends_with(p.item.text, "...")) and !(Str.ends_with(p.item.text, "…")))))
 }
+
+# At the default window with the coach panel open at the default split,
+# and on every larger window, no chart hides: form, power and the trace
+# draw their charts for every fixture athlete (Chrome.keeps_charts).
+expect {
+	big = List.keep_if(Shapes.fixtures, |f| Chrome.keeps_charts(f.model.win))
+	hides = |f|
+		if (f.model.view == 0) Board.plot_gone(f.model)
+		else if (f.model.view == 1) Curve.has_records(f.model) and (Curve.story(f.model, GateKit.measure)).hidden != Drawn
+		else if (f.model.view == 2) Trace.plot_gone(f.model, GateKit.measure)
+		else Bool.False
+	!(List.is_empty(big)) and List.any(big, |f| f.model.win.w == 500.0) and !(List.any(big, hides))
+}

@@ -367,7 +367,9 @@ The parts every page has are drawn by one helper each, so the pages line up:
   its count, whole rows only. A card that cannot show one row and its count is not drawn, and a line names what it
   holds: "your bests, N durations - make the window taller". Never dropped: the title row with its controls, the lead,
   the first note, a count line, a threshold's status with its next step, and on lifts in suggested mode the "left out:"
-  line, which wraps.
+  line, which wraps. At the default window with the coach open at the default split (views 500 x 566) and on anything
+  larger, no chart hides and no card gives way whole: the plot keeps 100 points there, 140 staying the goal at Full, and
+  hiding starts only below that size.
 - **The right edge.** Every card, the map and every right-aligned title item ends at width − 40, and cards side by side
   share a bottom edge.
 
@@ -375,7 +377,7 @@ The parts every page has are drawn by one helper each, so the pages line up:
 the views it holds, at every gate size and in both faces, no text stands past the content's edges, none ends in three
 dots, no line opens with a unit its number left behind, every count of hidden rows stands inside a card, the title row's
 controls end on the right edge and its lead starts on the left, and cards side by side share a bottom edge where both
-end their columns or both go on. Its own expects prove each check by a scene that breaks it.
+end their columns or both stand over one card. Its own expects prove each check by a scene that breaks it.
 
 ## Reference designs
 

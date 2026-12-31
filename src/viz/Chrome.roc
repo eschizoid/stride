@@ -892,6 +892,13 @@ Chrome :: [].{
 	}
 
 	# the footer's room: the content's width on the view's share
+	# Whether the views have at least the room of the default window with
+	# the coach panel open at the default split. There no chart hides and
+	# no card gives way whole: plots keep a smaller least height instead
+	# (hiding starts only on a smaller window).
+	keeps_charts : { w : F32, h : F32 } -> Bool
+	keeps_charts = |win| win.w >= 500.0 and win.h >= 566.0
+
 	foot_room : { w : F32, h : F32 } -> F32
 	foot_room = |win| Theme.right_edge(win.w) - Theme.edge_l
 

@@ -252,9 +252,9 @@ GateBoard :: [].{
 												} else {
 													List.join([
 														if (List.contains(texts, "'${day}'")) [] else ["the card does not name its day"],
-														# a plot too short for a line under the card's rows, as a Narrow
-														# view's may be, leaves the note out
-														if (Board.note_room(g) == 0 or List.any(texts, |t| t != "''" and Str.starts_with("'${note}'", Str.drop_suffix(t, "'")))) [] else ["the card does not carry the day's note"],
+														# a note the card cannot hold whole, under its rows on the plot it
+														# stands on, is left out
+														if (List.is_empty(Board.day_note_lines(g, note)) or List.any(texts, |t| t != "''" and Str.starts_with("'${note}'", Str.drop_suffix(t, "'")))) [] else ["the card does not carry the day's note"],
 													])
 												}
 											List.map(
@@ -831,15 +831,15 @@ expect {
 
 # A plot too short for plot_least once the notes and tiles have given way
 # gives way with its key: the chart's card says so in one line and draws
-# no load bar; every plot the board draws keeps plot_least; and the
-# smallest share beside the panel meets the first case.
+# no load bar; every plot the board draws keeps its floor (plot_floor);
+# and the smallest share beside the panel meets the first case.
 expect {
 	ok = |f|
 		if Board.plot_gone(f.model) {
 			texts = List.map(Board.owned(f.model, GateKit.measure), |o| o.key)
 			List.any(texts, |t| GateKit.opens(t, Board.gone_text)) and !(List.any(Board.marks(f.model), |k| Str.starts_with(k.key, "the load bar")))
 		} else if Board.plot_drawn(f.model) {
-			(Board.geom(f.model)).ph >= Board.plot_least - 0.5
+			(Board.geom(f.model)).ph >= Board.plot_floor(f.model) - 0.5
 		} else {
 			Bool.True
 		}

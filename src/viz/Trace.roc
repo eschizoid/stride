@@ -1573,7 +1573,7 @@ Trace :: [].{
 	# their room gives way with its axes: one line takes its place
 	# (gone_text), as on every page too short for its parts.
 	plot_gone : Ui.Model, Scene.Measure -> Bool
-	plot_gone = |model, measure| !(List.is_empty(model.trace.samples)) and (geom(model, measure)).ph < plot_least
+	plot_gone = |model, measure| !(List.is_empty(model.trace.samples)) and !(Chrome.keeps_charts(model.win)) and (geom(model, measure)).ph < plot_least
 
 	plot_least : F32
 	plot_least = 40
