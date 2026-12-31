@@ -992,22 +992,69 @@ ExerciseWords :: [].{
 			if (List.is_empty(nd.optional)) base else "${base}; ${Str.join_with(List.map(nd.optional, item_words), " or ")} optional"
 		}
 
-	# The catalogue exercise a logged name is: through stride's table of
-	# names (DemoNames), else the exercise whose own name it is, spelling
-	# folded; neither is a name the library does not hold. The engine's
-	# search and the window's lifts page read a logged lift by this rule.
+	# The catalogue exercise a logged name is, by the first of these that
+	# finds one:
+	# - stride's table of names (DemoNames.rows);
+	# - the exercise whose own name it is, spelling folded;
+	# - nothing, for a name no movement of the library is surely
+	#   (DemoNames.unsure);
+	# - the one exercise written with the same words in another order;
+	# - the one exercise that is the name with its weight said (weighted).
+	# The engine's search and the window's lifts page read a logged lift by
+	# this rule.
 	catalogue_id : Str -> Try(Str, [NotInCatalogue])
-	catalogue_id = |lift|
+	catalogue_id = |lift| {
+		ws = DemoNames.words(lift)
+		k = Str.join_with(ws, "")
+		own = List.find_first(folded, |e| e.key == k)
 		match DemoNames.exercise_for(lift) {
 			Ok(id) => Ok(id)
-			Err(_) => {
-				k = DemoNames.key(lift)
-				match List.find_first(ExerciseCatalog.entries, |e| DemoNames.key(e.name) == k) {
-					Ok(e) => Ok(e.id)
-					Err(_) => Err(NotInCatalogue)
+			Err(_) =>
+				if (own.is_ok()) own.map_ok(|e| e.id).map_err(|_| NotInCatalogue)
+				else if (DemoNames.is_unsure(lift)) Err(NotInCatalogue)
+				else match lone(List.keep_if(folded, |e| same_words(e.ws, ws))) {
+					Ok(id) => Ok(id)
+					Err(_) => weighted(ws)
 				}
-			}
 		}
+	}
+
+	# The exercise a name that says no weight is, where one alone is that name
+	# with a barbell, a dumbbell or a kettlebell added: "Gorilla Row" is
+	# "Kettlebell Gorilla Row". It takes two words, since a lone one
+	# ("Kickback") names more than one movement, and no second exercise with
+	# any other equipment under those words. A push-up or a push press is not
+	# looked for, since most push-ups hold nothing.
+	weighted : List(Str) -> Try(Str, [NotInCatalogue])
+	weighted = |ws| {
+		bare = |xs| List.keep_if(xs, |w| !(List.contains(weights, w) or List.contains(machines, w)))
+		fits = List.keep_if(folded, |e| same_words(bare(e.ws), ws))
+		if (List.len(ws) < 2 or List.len(bare(ws)) != List.len(ws) or List.contains(ws, "push") or !(List.all(fits, |e| List.any(e.ws, |w| List.contains(weights, w))))) Err(NotInCatalogue) else lone(fits)
+	}
+
+	# the exercise found, where it is the only one
+	lone : List({ id : Str, key : Str, ws : List(Str) }) -> Try(Str, [NotInCatalogue])
+	lone = |found|
+		match found {
+			[e] => Ok(e.id)
+			_ => Err(NotInCatalogue)
+		}
+
+	# every exercise with its name folded, worked out when stride is built
+	folded : List({ id : Str, key : Str, ws : List(Str) })
+	folded = List.map(ExerciseCatalog.entries, |e| { id: e.id, key: DemoNames.key(e.name), ws: DemoNames.words(e.name) })
+
+	# what a lifter holds and may leave out of a name, and the equipment
+	# that makes another movement of the same words
+	weights : List(Str)
+	weights = ["barbell", "dumbbell", "kettlebell"]
+
+	machines : List(Str)
+	machines = ["band", "backpack", "bodyweight", "cable", "ez", "bar", "landmine", "lever", "machine", "plate", "smith", "suspension", "towel"]
+
+	# the same words, each as often, in any order
+	same_words : List(Str), List(Str) -> Bool
+	same_words = |a, b| List.len(a) == List.len(b) and List.all(a, |w| List.count_if(a, |x| x == w) == List.count_if(b, |x| x == w))
 
 	# how a reading is named in the payload
 	read_kind : Reading -> Str
@@ -1220,3 +1267,15 @@ expect ExerciseWords.not_name_reason("pull ups") == "its name does not hold \"pu
 # a logged name is its catalogue exercise through the name table, else by
 # the exercise's own name in any spelling, else none
 expect ExerciseWords.catalogue_id("Goblet Squat") == Ok("dumbbell-goblet-squat") and ExerciseWords.catalogue_id("arnold presses") == Ok("arnold-press") and ExerciseWords.catalogue_id("Dumbbell Row") == Err(NotInCatalogue)
+
+# the same words in another order are one lift, and a weight left out of a
+# name is found where one movement alone fits it
+expect ExerciseWords.catalogue_id("Dumbbell Single Arm Overhead Press") == Ok("single-arm-dumbbell-overhead-press")
+expect ExerciseWords.catalogue_id("Gorilla Row") == ExerciseWords.catalogue_id("Kettlebell Gorilla Row") and ExerciseWords.catalogue_id("Renegade Rows").is_ok()
+
+# a lone word, a movement held in two ways and one a machine also makes find
+# nothing
+expect List.all(["Kickback", "Row", "Curl", "Floor Row", "Preacher Curl", "Lawn Mower Row", "Close Grip Push Up", "Plyometric Push Up"], |n| ExerciseWords.catalogue_id(n) == Err(NotInCatalogue))
+
+# a name no clip is surely the lift of finds nothing
+expect ExerciseWords.catalogue_id("High Pull") == Err(NotInCatalogue) and ExerciseWords.catalogue_id("Overhead Squat") == Err(NotInCatalogue)
