@@ -952,3 +952,23 @@ expect {
 		},
 	)
 }
+
+# A list whose top cuts a row draws none of it and counts it above, and
+# its first whole row starts at the list's top, right under the `more
+# above` line, the room the cut row leaves going to the list's foot: at
+# every size, through the week a few pixels at a time.
+expect List.all(
+	List.keep_if(GateDays.plan_models, |e| Str.contains(e.name, " week at ")),
+	|e| List.all(
+		List.map_with_index(List.repeat(0, 20), |_, i| U64.to_f32(i) * 11.0),
+		|off| {
+			m = { ..e.model, plan: { ..e.model.plan, week_off: off } }
+			s = Plan.shown_rows(m)
+			match (List.first(s.rows), List.first(Plan.whole_rows(m))) {
+				(Ok(r), Ok(w)) => r.whole or r.top >= s.at.top - 0.5 or (w.top - s.at.top).abs() < 0.01
+				(Ok(_), Err(_)) => Bool.False
+				_ => Bool.True
+			}
+		},
+	),
+)

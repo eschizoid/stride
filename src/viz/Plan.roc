@@ -747,25 +747,39 @@ Plan :: [].{
 	# offset, clamped; every row's height; the list's room, whose edges may
 	# cut a row (the view draws and counts by whole_rows and hidden_rows);
 	# and the rectangle the rows are clipped to, the room and the row
-	# highlight's lead above it.
+	# highlight's lead above it. A row the room's top cuts is not drawn and
+	# is counted above, so the rows after it rise to the list's top, under
+	# the `more above` line, and the room it leaves goes to the list's foot.
 	shown_rows : Ui.Model -> { rows : List(Row), pos : F32, heights : List(F32), at : { x : F32, top : F32, bottom : F32, hint_x : F32 }, clip : Labels.Rect }
 	shown_rows = |model| {
 		lad = ladder(model)
 		pos = Scroll.px_clamp(resolved_off(model), Scroll.px_last(lad.heights, lad.room))
 		w = Scroll.window(lad.heights, pos, lad.room)
-		drops = List.take_first(List.drop_first(wx_drops(model), w.first), w.n)
+		drops = List.drop_first(wx_drops(model), w.first)
 		walk = List.fold(
-			List.map2(List.take_first(List.drop_first(ladder_rows(model), w.first), w.n), drops, |p, d| { p, d }),
+			List.map2(List.drop_first(ladder_rows(model), w.first), drops, |p, d| { p, d }),
 			{ out: [], y: w.shift },
 			|acc, e| {
 				p = e.p
 				cols = cols_of(lad.cols, lad.wide, p)
 				h = row_height(p, cols, text_drop(model.win.w), e.d)
-				{ out: List.append(acc.out, { p, top: lad.top + acc.y, h, cols, whole: Scroll.is_whole(acc.y, h, lad.room) or tall(acc.y, h, lad.room) }), y: acc.y + h }
+				{ out: List.append(acc.out, { p, y: acc.y, h, cols }), y: acc.y + h }
+			},
+		)
+		lift =
+			match walk.out {
+				[a, b, ..] if a.y < -0.5 and !(tall(a.y, a.h, lad.room)) => b.y.max(0.0)
+				_ => 0.0
+			}
+		rows = List.keep_oks(
+			List.map_with_index(walk.out, |r, i| { r, i }),
+			|e| {
+				y = e.r.y - lift
+				if (e.i == 0 or y < lad.room - 0.5) Ok({ p: e.r.p, top: lad.top + y, h: e.r.h, cols: e.r.cols, whole: Scroll.is_whole(y, e.r.h, lad.room) or tall(y, e.r.h, lad.room) }) else Err(Below)
 			},
 		)
 		{
-			rows: walk.out,
+			rows,
 			pos,
 			heights: lad.heights,
 			at: { x: Theme.right_edge(model.win.w) - 10.0, top: lad.top, bottom: lad.top + lad.room, hint_x: Theme.edge_l + Theme.card_pad },
