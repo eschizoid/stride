@@ -963,11 +963,12 @@ expect Shapes.failures(|f| List.keep_oks(Shapes.owned_of({ ..f.model, coach: { .
 
 # A failed projection is among the shapes on a Full view and beside the
 # coach panel, and its key draws the coach's words beside a coach agent and
-# the terminal step without one.
+# the terminal step without one: always on a Full view, and beside the
+# panel unless it gives way with the notes past the first.
 expect {
 	failed = Shapes.failed_projection_fixtures
 	coached = |m| { ..m, coach: { ..m.coach, on: Bool.True, found: Bool.True, agents: { claude: Bool.True, codex: Bool.False, agy: Bool.False } } }
-	draws = |m, t| List.any(Shapes.owned_of(m, GateKit.measure), |o| GateKit.opens(o.key, t))
+	draws = |m, t| List.any(Shapes.owned_of(m, GateKit.measure), |o| GateKit.opens(o.key, t)) or (!(Theme.full(m.win.w)) and GateBoard.dropped_note(m, Key))
 	List.any(failed, |f| Theme.full(f.model.win.w))
 		and List.any(failed, |f| GateKit.size_name({ w: f.model.win.w, h: f.model.win.h }) == Shapes.failed_projection_beside)
 		and List.all(failed, |f| draws(coached(f.model), "the forecast could not be worked out - ask the coach why") and draws(f.model, "the forecast could not be worked out - in a terminal: stride project shows why"))

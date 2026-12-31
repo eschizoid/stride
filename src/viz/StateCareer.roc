@@ -24,6 +24,9 @@ StateCareer :: [].{
 		races : List(Db.RaceBest),
 		# which family's arc the view is drawing; F cycles it
 		spine_idx : U64,
+		# what a short window gives up (Career.steps), worked out once for a
+		# frame (Career.laid); a model the window keeps holds none
+		laid : [Unlaid, Laid({ most : U64, sp : { gap : F32, title : F32, line : Bool } })],
 	}
 
 	# What a finished reload leaves of the view: what the load read, on the

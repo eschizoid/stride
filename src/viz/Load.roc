@@ -324,7 +324,7 @@ Load :: [].{
 		# says so
 		ev_tile =
 			if loaded.e.day != "" {
-				{ top: loaded.e.name, sub: if (loaded.e.ahead == 0) ("today, ${loaded.e.day}") else "in ${I64.to_str(loaded.e.ahead)}d, ${loaded.e.day}" }
+				{ top: loaded.e.name, sub: Board.ev_when(loaded.e.ahead, loaded.e.day) }
 			} else if loaded.rd.ago >= 0 and loaded.rd.ago <= 7 {
 				{ top: loaded.rd.name, sub: "done, ${I64.to_str(loaded.rd.ago)}d ago" }
 			} else {
@@ -485,6 +485,7 @@ Load :: [].{
 				fam_months: loaded.cfm,
 				races: loaded.rb,
 				spine_idx: 0,
+				laid: Unlaid,
 			},
 			health: StateHealth.initial,
 			career_sports: loaded.cs,

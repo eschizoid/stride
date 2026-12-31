@@ -953,7 +953,25 @@ Career :: [].{
 	# with room keeps the legend's rows, the wide spacing and the tiles of
 	# two lines.
 	steps : Ui.Model -> { most : U64, sp : Spacing }
-	steps = |model| {
+	steps = |model|
+		match model.career.laid {
+			Laid(st) => st
+			Unlaid => steps_of(model)
+		}
+
+	# The steps worked out once for a frame: the model holding them
+	# (StateCareer's laid), which every helper the page reads its layout
+	# through (comp_h, chart_top, card_box, geom and the rest) reads in place
+	# of working them out again. The page's entry points (scene, marks,
+	# draw!) lay the model they are given.
+	laid : Ui.Model -> Ui.Model
+	laid = |model| {
+		bare = { ..model, career: { ..model.career, laid: Unlaid } }
+		{ ..bare, career: { ..bare.career, laid: Laid(steps_of(bare)) } }
+	}
+
+	steps_of : Ui.Model -> { most : U64, sp : Spacing }
+	steps_of = |model| {
 		cur = spine_at(model.career.spines, model.career.spine_idx)
 		measured = List.len(List.keep_if(cur.rows, |m| m.spine_v > 0))
 		ready = cur.kind != no_trend and measured >= spine_need(cur.kind)
@@ -1082,10 +1100,16 @@ Career :: [].{
 	}
 	# A seeded start's label in the forms a narrower plot takes, longest
 	# first: the whole line, then without its date, which the month axis
-	# gives, then shortest; "your" says the start is the athlete's own
-	# training.
+	# gives, then shorter, then the shortest, which leaves its subject to
+	# the fitness title it stands after (seed_bare); "your" says the start
+	# is the athlete's own training.
 	seed_forms : Str -> List(Str)
-	seed_forms = |whole| [whole, "fitness starts at the average of your first four weeks", "starts at your first four weeks' average"]
+	seed_forms = |whole| [whole, "fitness starts at the average of your first four weeks", "fitness starts at your first four weeks' average", seed_bare]
+
+	# the seeded start's form with no subject, drawn only right after the
+	# fitness panel's title, which names what starts
+	seed_bare : Str
+	seed_bare = "starts at your first four weeks' average"
 
 	# The label of a seeded start (ADR 0029, Db.load_seed!) on a page whose
 	# fitness line holds a value in the history's first month, as the line
@@ -1690,7 +1714,8 @@ Career :: [].{
 	}
 
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
-	draw! = |model, frame| {
+	draw! = |model0, frame| {
+		model = laid(model0)
 		measure = Scene.measure_of(model)
 		Marks.draw!(frame, List.concat(Marks.boxes(boxes(model)), sheet_shapes(model, measure)))
 		shown = sheet(model, measure)
@@ -2060,7 +2085,10 @@ Career :: [].{
 	# latest, the threshold's best and the test kinds (kept, they never
 	# drop), and the year names.
 	scene : Ui.Model, Scene.Measure -> List(Labels.Placed(Scene.Item))
-	scene = |model, measure| Labels.place(texts(model, measure), obstacles(model, measure))
+	scene = |model0, measure| {
+		model = laid(model0)
+		Labels.place(texts(model, measure), obstacles(model, measure))
+	}
 
 	# the view's text and the chrome's, as the gate judges them
 	owned : Ui.Model, Scene.Measure -> List(Labels.Owned)
@@ -2318,7 +2346,8 @@ Career :: [].{
 		# right-aligned to its right end, else at the fitness title row's
 		# right end, else after the fitness title where the room after it
 		# holds the form, the first clear of the line's dots and the filled
-		# note. With no form or spot that holds it, it yields whole, never
+		# note. The form with no subject (seed_bare) stands only after the
+		# title. With no form or spot that holds it, it yields whole, never
 		# cut; the form board and the weeks tab's load mode say the same start.
 		seeded =
 			if work or seed_text(model, g.cur) == "" {
@@ -2329,8 +2358,9 @@ Career :: [].{
 					Ok(st) => {
 						title_end = g.plot_l + measure(fit_title, 13.0, Prose) + 16.0
 						after = if (measure(st, 11.0, Data) <= g.plot_l + g.plot_w - title_end) [{ x: title_end, y: g.titles.fit + 2.0, align: Left }] else []
-						spots = List.concat([{ x: g.plot_l + g.plot_w, y: g.line_bot - 1.0, align: Right }, { x: g.plot_l + g.plot_w, y: g.titles.fit + 2.0, align: Right }], after)
-						[Scene.free(measure, Scene.data(st, 11.0, ink_faint), spots, prio_year, card)]
+						away = if (st == seed_bare) [] else [{ x: g.plot_l + g.plot_w, y: g.line_bot - 1.0, align: Right }, { x: g.plot_l + g.plot_w, y: g.titles.fit + 2.0, align: Right }]
+						spots = List.concat(away, after)
+						if (List.is_empty(spots)) [] else [Scene.free(measure, Scene.data(st, 11.0, ink_faint), spots, prio_year, card)]
 					}
 
 					Err(_) => []
@@ -2441,7 +2471,8 @@ Career :: [].{
 	# best and test dots, the hours bars, the strip's segments and its
 	# legend's swatches
 	marks : Ui.Model, Scene.Measure -> List(Labels.Mark)
-	marks = |model, measure| {
+	marks = |model0, measure| {
+		model = laid(model0)
 		dot = |key, x, y, r| { key, box: { x: x - r, y: y - r, w: 2.0 * r, h: 2.0 * r } }
 		chips = Segmented.marks((kind_chips(model)).control)
 		shown = sheet(model, measure)

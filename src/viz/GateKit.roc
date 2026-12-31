@@ -401,6 +401,7 @@ GateKit :: [].{
 				fam_months: [],
 				races: [],
 				spine_idx: 0,
+				laid: Unlaid,
 			},
 			health: StateHealth.initial,
 			career_sports: [],

@@ -1,6 +1,7 @@
 name: build
 
-# A scratch branch's quick look at the window's failing gates. Never merged.
+# A scratch branch's quick look at the window's gates, one job per module.
+# Never merged.
 on:
   workflow_dispatch:
 
@@ -16,12 +17,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        module: [GateCareer, GateWeeks, GateDays, GateMap, GateEmpty, Gate, Career, CareerTiles, Map, Plan, Health, Shapes]
+        module: [GateCareer, GateMap, GatePlaces, GateWeeks, GateDays, GateEmpty, Gate, Career, CareerTiles, Map, Plan, Health, GateBoard, Shapes]
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: ${{ (matrix.module == 'Shapes' || matrix.module == 'Gate') && 60 || 40 }}
     steps:
       - uses: actions/checkout@v7
       - name: Set up Roc
         uses: ./.github/actions/setup-roc
       - name: Run one module's expects
-        run: roc test --no-cache --main=src/viz/main.roc "src/viz/${{ matrix.module }}.roc"
+        run: |
+          start=$(date +%s)
+          rc=0
+          roc test --no-cache --main=src/viz/main.roc "src/viz/${{ matrix.module }}.roc" || rc=$?
+          echo "TIMING ${{ matrix.module }}: $(( $(date +%s) - start )) s"
+          exit $rc
