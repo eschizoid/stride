@@ -150,7 +150,7 @@ E2eImport :: [].{
 		_ = stride!(ctx.bin, home2, ["init"])
 		_ = stride!(ctx.bin, home2, ["import", expdir])
 		unset = strjq!(ex, ["summary"], "[.error.code, .error.message] | join(\"|\")")
-		check!("an export-only home without zones is offered the one heart rate, the maximum first, and never bare setup", Str.starts_with(unset, "missing_config|hr zone bounds are not set — give one heart rate and all four bounds follow: `stride setup max_hr=<bpm>`"))?
+		check!("an export-only home without zones is offered the one heart rate, the maximum first, and never bare setup", Str.starts_with(unset, "missing_config|your heart-rate zones are not set — give one heart rate and all four bounds follow: `stride setup max_hr=<bpm>`"))?
 		unset_screen = stride_human!(ctx.bin, home2, ["summary"])
 		check!("...and its screen does the same", Str.contains(unset_screen, "Give one heart rate") and !(Str.contains(unset_screen, "Run `stride setup`")))?
 		check!("...as doctor's zone check does", strjq!(ex, ["doctor"], ".data.areas[] | select(.area == \"ZONES\") | .items[0].next") == "give one heart rate and all four bounds follow: `stride setup max_hr=<bpm>` (your maximum heart rate) or `stride setup threshold_hr=<bpm>` (your average over an all-out 30 to 60 minute effort)")?
@@ -158,7 +158,7 @@ E2eImport :: [].{
 		_ = sql!(ex.db, "UPDATE activities SET start_local = '${ctx.d1}T06:30:00Z' WHERE id IN (9001, 9002);")
 		_ = stride!(ctx.bin, home2, ["analyze"])
 		check!("an export-only home's thresholds are absent for the export's lack, counted, never awaited", strjq!(ex, ["summary"], "[.data.thresholds[] | \"\\(.reason_code):\\(.exported):\\(.awaiting)\"] | unique | join(\",\")") == "export_only:1:0")?
-		check!("...the ride's row names the told effort that sets its threshold", Str.contains(strjq!(ex, ["summary"], ".data.thresholds[] | select(.sport == \"Ride\") | .next"), "`stride tell ride 20m/<watts>W`"))?
+		check!("...the ride's row names the told effort that sets its threshold", Str.contains(strjq!(ex, ["summary"], ".data.thresholds[] | select(.sport == \"Ride\") | .next"), "`stride tell ride 20min/210W`"))?
 		check!("doctor says no Strava account is connected, with nothing waiting and a sound SYNC area", strjq!(ex, ["doctor"], "[.data.strava_connected, (.data.areas[] | select(.area == \"SYNC\") | .state, .summary)] | map(tostring) | join(\"|\")") == "false|sound|no Strava account connected: a Strava export carries no second-by-second data")?
 		check!("the plan's count of streams not held stays the one doctor reports", strjq!(ex, ["plan"], ".data.data_freshness.activities_awaiting_streams") == strjq!(ex, ["doctor"], ".data.pending_streams"))?
 		screens = Str.join_with([stride_human!(ctx.bin, home2, ["summary"]), stride_human!(ctx.bin, home2, ["doctor"]), stride_human!(ctx.bin, home2, ["plan"]), stride_human!(ctx.bin, home2, ["zones"])], "\n")

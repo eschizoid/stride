@@ -295,6 +295,8 @@ GateKit :: [].{
 				proj_keys: [],
 				proj_check: [],
 				ev_tile_sub: t,
+				ev_short: { lead: "", name: "" },
+				laid: Unlaid,
 				zero_note: p,
 				ridden_found: Bool.False,
 				ridden_note: t,
@@ -399,6 +401,7 @@ GateKit :: [].{
 				fam_months: [],
 				races: [],
 				spine_idx: 0,
+				laid: Unlaid,
 			},
 			health: StateHealth.initial,
 			career_sports: [],
@@ -433,6 +436,20 @@ GateKit :: [].{
 	# every fixture's failures under a view's judge, each named by its
 	# fixture: empty is a clean gate. roc test reports only that an expect
 	# failed, so `dbg` this list inside the expect to read what failed.
+	# whether every fixture holds a rule; where some do not, the names of
+	# the first eight are printed, since roc test reports only that an
+	# expect failed
+	all_named : List({ name : Str, model : Ui.Model }), ({ name : Str, model : Ui.Model } -> Bool) -> Bool
+	all_named = |xs, p| {
+		bad = List.keep_if(xs, |x| !(p(x)))
+		if List.is_empty(bad) {
+			Bool.True
+		} else {
+			dbg List.map(List.take_first(bad, 8), |x| x.name)
+			Bool.False
+		}
+	}
+
 	failures : (Ui.Model -> List(Str)), List({ name : Str, model : Ui.Model }) -> List(Str)
 	failures = |rule, fixtures| List.join(List.map(fixtures, |f| List.map(rule(f.model), |e| "${f.name}: ${e}")))
 

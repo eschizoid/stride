@@ -21,12 +21,12 @@ GateLook :: [].{
 	# - Every "N more below" and "N more above" stands inside a card.
 	# - The title row's controls end on the content's right edge, and the
 	#   lead starts on its left edge.
-	# - The cards that end their columns share a bottom edge where they
-	#   stand side by side.
+	# - Cards side by side share a bottom edge where both end their columns
+	#   or both stand over one card that runs under the pair.
 
 	# the views the gate holds to every rule
 	held : List(U8)
-	held = [0, 1, 2, 9, 14, 15]
+	held = [0, 1, 2, 4, 6, 7, 8, 9, 14, 15]
 
 	# ── the rules ──────────────────────────────────────────────────────────
 	right : Labels.Rect -> F32
@@ -53,21 +53,38 @@ GateLook :: [].{
 	# a line that opens with a unit or a slash right under a line, at its
 	# left edge, that ends in a number: the number and its unit parted
 	parted : List(Labels.Placed(Scene.Item)) -> List(Str)
-	parted = |placed|
+	parted = |placed| {
+		# only a line that opens with a unit or a slash can be one; the line
+		# above is sought for those alone
+		opens_unit = |p| {
+			first = (List.first(List.keep_if(Str.split_on(Str.trim(p.item.text), " "), |w| w != ""))) ?? ""
+			List.contains(Wrap.unit_words, first) or Str.starts_with(first, "/")
+		}
+		ends_number = |t| {
+			last = (List.last(List.keep_if(Str.split_on(Str.trim(t), " "), |w| w != ""))) ?? ""
+			tail = (List.last(Str.to_utf8(last))) ?? 0
+			tail >= '0' and tail <= '9'
+		}
 		List.keep_oks(
-			placed,
+			List.keep_if(placed, opens_unit),
 			|p| {
-				first = (List.first(List.keep_if(Str.split_on(Str.trim(p.item.text), " "), |w| w != ""))) ?? ""
-				unit = List.contains(Wrap.unit_words, first) or Str.starts_with(first, "/")
-				ends_number = |t| {
-					last = (List.last(List.keep_if(Str.split_on(Str.trim(t), " "), |w| w != ""))) ?? ""
-					tail = (List.last(Str.to_utf8(last))) ?? 0
-					tail >= '0' and tail <= '9'
+				# the line right above: the nearest one at its left edge
+				over = List.fold(
+					List.keep_if(placed, |q| (q.box.x - p.box.x).abs() < 0.5 and q.box.y < p.box.y and p.box.y - q.box.y <= 2.5 * p.item.size),
+					Err(NoLine),
+					|acc, q|
+						match acc {
+							Ok(b) if b.box.y >= q.box.y => acc
+							_ => Ok(q)
+						},
+				)
+				match over {
+					Ok(q) if ends_number(q.item.text) => Ok("'${p.item.text}' opens with a unit its number left behind")
+					_ => Err(Kept)
 				}
-				above = List.any(placed, |q| (q.box.x - p.box.x).abs() < 0.5 and q.box.y < p.box.y and p.box.y - q.box.y <= 2.5 * p.item.size and ends_number(q.item.text))
-				if (unit and above) Ok("'${p.item.text}' opens with a unit its number left behind") else Err(Kept)
 			},
 		)
+	}
 
 	is_card : Labels.Mark -> Bool
 	is_card = |m| Str.ends_with(m.key, " card")
@@ -112,21 +129,31 @@ GateLook :: [].{
 		)
 	}
 
-	# The cards that end their columns, side by side, with bottoms that
-	# differ: a card ends its column where no card stands under it.
+	# Two cards side by side with bottoms that differ, where the card under
+	# each is the same: both end their columns, or both stand over one card
+	# that runs under the pair. A card whose column goes on into a card of
+	# its own may end apart from the one beside it.
 	bottoms : List(Labels.Mark) -> List(Str)
 	bottoms = |marks| {
 		cards = List.keep_if(marks, is_card)
 		side = |a, b| a.box.y < bottom(b.box) - 0.5 and b.box.y < bottom(a.box) - 0.5 and (right(a.box) <= b.box.x + 0.5 or right(b.box) <= a.box.x + 0.5)
-		last = |a| !(List.any(cards, |c| c.key != a.key and c.box.x < right(a.box) - 0.5 and right(c.box) > a.box.x + 0.5 and c.box.y >= bottom(a.box) - 0.5))
-		ends = List.keep_if(cards, last)
+		# the nearest card under a card, "" where none stands under it
+		under = |a|
+			(
+				List.fold(
+					cards,
+					{ key: "", y: 1000000.0 },
+					|acc, c| if (c.key != a.key and c.box.x < right(a.box) - 0.5 and right(c.box) > a.box.x + 0.5 and c.box.y >= bottom(a.box) - 0.5 and c.box.y < acc.y) { key: c.key, y: c.box.y } else acc,
+				)
+			).key
+		ends = List.map(cards, |c| { c, under: under(c) })
 		List.join(
 			List.map_with_index(
 				ends,
 				|a, i| List.keep_oks(
 					List.drop_first(ends, i + 1),
 					|b|
-						if (side(a, b) and (bottom(a.box) - bottom(b.box)).abs() >= 0.5) Ok("${a.key} ends at ${Db.fmt_i(bottom(a.box))} and ${b.key} beside it at ${Db.fmt_i(bottom(b.box))}")
+						if (a.under == b.under and side(a.c, b.c) and (bottom(a.c.box) - bottom(b.c.box)).abs() >= 0.5) Ok("${a.c.key} ends at ${Db.fmt_i(bottom(a.c.box))} and ${b.c.key} beside it at ${Db.fmt_i(bottom(b.c.box))}")
 						else Err(Shared),
 				),
 			),
@@ -144,8 +171,9 @@ GateLook :: [].{
 
 # Each rule fails what it names: a text past the edge, three dots, a unit
 # left alone, a count outside its card, a title row short of the edge,
-# and two cards side by side with different bottoms; and passes a card
-# whose column goes on under it beside the other.
+# and two cards side by side with different bottoms, both ending their
+# columns or both over one card; and passes a card beside one whose
+# column goes on into a card of its own.
 expect {
 	at = |t, x, y| { box: { x, y, w: 60.0, h: 12.0 }, region: { x: 0.0, y: 0.0, w: 999.0, h: 999.0 }, item: Scene.data(t, 11.0, Theme.ink) }
 	card = |k, x, y, w, h| { key: "the ${k} card", box: { x, y, w, h } }
@@ -159,10 +187,12 @@ expect {
 		and List.is_empty(GateLook.parted([at("3 sessions", 100.0, 100.0), at("sets logged", 100.0, 120.0)]))
 		and List.is_empty(GateLook.parted([at("in Sep", 100.0, 100.0), at("kg on 3 Nov", 100.0, 120.0)]))
 		and List.is_empty(GateLook.parted([at("kg", 100.0, 100.0), at("since 14 Aug", 100.0, 120.0)]))
+		and List.is_empty(GateLook.parted([at("fewer than 5", 100.0, 100.0), at("to fill its", 100.0, 112.0), at("load from", 100.0, 124.0)]))
 		and !(List.is_empty(GateLook.counts_out([at("3 more below", 500.0, 600.0)], [card("list", 36.0, 100.0, 200.0, 300.0)])))
 		and List.is_empty(GateLook.counts_out([at("3 more below", 52.0, 380.0)], [card("list", 36.0, 100.0, 200.0, 300.0)]))
 		and !(List.is_empty(GateLook.title_row(ww, [], [chip(800.0, 100.0), card("chart", 36.0, 100.0, 900.0, 300.0)])))
 		and List.is_empty(GateLook.title_row(ww, [], [chip(Theme.right_edge(ww) - 100.0, 100.0), card("chart", 36.0, 100.0, 900.0, 300.0)]))
 		and !(List.is_empty(GateLook.bottoms([card("a", 36.0, 100.0, 200.0, 300.0), card("b", 260.0, 100.0, 200.0, 280.0)])))
 		and List.is_empty(GateLook.bottoms([card("a", 36.0, 100.0, 200.0, 300.0), card("b", 260.0, 100.0, 200.0, 140.0), card("c", 260.0, 256.0, 200.0, 144.0)]))
+		and !(List.is_empty(GateLook.bottoms([card("list", 36.0, 100.0, 200.0, 310.0), card("stage", 260.0, 100.0, 200.0, 320.0), card("charts", 36.0, 436.0, 424.0, 144.0)])))
 }

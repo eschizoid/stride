@@ -651,6 +651,9 @@ expect List.len(GatePlaces.twenty_fixture.places) == 20 and (List.first(GatePlac
 # scrolled, filtered, matching nothing and naming, at every size, in both
 # faces: no text leaves its region, overlaps another, or covers a shape it
 # does not belong to, the list's own card and the map around it included.
+# The open list covers the map on purpose and hangs under the chip row, over
+# the row a low title takes, so while it is open the list owns the map's
+# mark, which reaches up to that row (Map.marks), and no low title is drawn.
 expect GateKit.failures(|m| GateKit.judge(Map.owned(m, GateKit.measure), Map.marks(m, GateKit.measure)), GatePlaces.twenty_models) == []
 
 expect GateKit.failures(|m| GateKit.judge(Map.owned(m, GateKit.builtin_measure), Map.marks(m, GateKit.builtin_measure)), GatePlaces.twenty_models) == []
@@ -671,7 +674,7 @@ expect List.all(
 	GatePlaces.twenty_models,
 	|e| {
 		m = e.model
-		r = Map.rect(m.win)
+		r = Map.rect_of(m)
 		right = Theme.right_edge(m.win.w)
 		row_ok =
 			match Map.place_row(m) {

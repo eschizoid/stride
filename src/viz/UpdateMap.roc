@@ -438,7 +438,7 @@ UpdateMap :: [].{
 		# where it happened (press_at), and a press beside the open coach
 		# panel never reaches the map.
 		p = press_at(m0, clicks)
-		map_step = if (Map.is_map(model.view)) (Map.press_step(model.map.drag, { down: d.mouse.is_button_down(Left), pressed: d.mouse.is_button_pressed(Left), on_map: p.views and Map.on_map(win, p.at.x, p.at.y) and !(Map.list_open(model)), x: p.at.x, y: p.at.y, release: clicks.released })) else { press: Idle, click: Err(NoClick) }
+		map_step = if (Map.is_map(model.view)) (Map.press_step(model.map.drag, { down: d.mouse.is_button_down(Left), pressed: d.mouse.is_button_pressed(Left), on_map: p.views and Map.on_map({ ..model, win }, p.at.x, p.at.y) and !(Map.list_open(model)), x: p.at.x, y: p.at.y, release: clicks.released })) else { press: Idle, click: Err(NoClick) }
 		map_act = Map.act({ ..model, win }, map_step.click, { enter: d.is_key_pressed(KeyEnter) or d.is_key_pressed(KeyKpEnter), esc: d.is_key_pressed(KeyEscape) }, Scene.measure_of(model))
 		map_listed = map_act.open >= 0 and List.any(model.trace.ids, |e| e.id == map_act.open)
 		map_open = if (map_listed) map_act.open else if (Map.is_map(model.view) and map_landed >= 0 and map_landed == Map.waiting_on(model.map.card)) map_landed else -1
@@ -584,7 +584,7 @@ UpdateMap :: [].{
 		# picked opens the map on it, and 0 returns to the first place's
 		# opening view. A session picked frames its own route. A UI resize
 		# moves every logical point, so a drag spanning one is not carried.
-		map_r = Map.rect(win)
+		map_r = Map.rect_of({ ..model, win })
 		map_cam0 = Map.rest_cam({ ..model, win })
 		on_map = m.x >= map_r.x and m.x <= map_r.x + map_r.w and m.y >= map_r.y and m.y <= map_r.y + map_r.h
 		map_drag2 = if (Map.is_map(view2)) map_step.press else Idle
@@ -611,7 +611,7 @@ UpdateMap :: [].{
 		framed = match pick {
 			Session(id) =>
 				match List.find_first(model.map.data.routes, |l| l.session.id == id) {
-					Ok(l) => Ok({ cam: Geo.opening(l.box, { box: l.box, anchor: (List.first(l.pts)) ?? { x: 0.0, y: 0.0 } }, Map.fit_rect(model.win)), place: (List.find_first_index(model.map.data.places, |p| List.contains(p.ids, id))) ?? model.map.place })
+					Ok(l) => Ok({ cam: Geo.opening(l.box, { box: l.box, anchor: (List.first(l.pts)) ?? { x: 0.0, y: 0.0 } }, Map.fit_rect_of(model)), place: (List.find_first_index(model.map.data.places, |p| List.contains(p.ids, id))) ?? model.map.place })
 					Err(_) => Err(NotFramed)
 				}
 			_ => Err(NotFramed)
@@ -834,7 +834,7 @@ zoom_run = |model, ys, at|
 expect {
 	at = { x: 700.0, y: 200.0 }
 	m = zoom_model({ cx: -9753000.0, cy: 5142000.0, mpp: 40.0 })
-	r = Map.rect(m.win)
+	r = Map.rect_of(m)
 	under = Geo.to_world(m.map.cam, r, at.x, at.y)
 	run = zoom_run(m, List.repeat(0.05, 20), at)
 	cams = List.map(run, |x| x.map.cam)
@@ -879,7 +879,7 @@ expect {
 	at = { x: 300.0, y: 400.0 }
 	c = { cx: -9753000.0, cy: 5142000.0, mpp: 40.0 }
 	m = zoom_model(c)
-	r = Map.rect(m.win)
+	r = Map.rect_of(m)
 	tick = 100
 	one_in = zoom_frame(m, { y: 1.0, tick, at, ctrl: Bool.False, keys: [] })
 	one_out = zoom_frame(m, { y: -1.0, tick, at, ctrl: Bool.False, keys: [] })
@@ -913,7 +913,7 @@ expect {
 	at = { x: 300.0, y: 200.0 }
 	c = { cx: -9753000.0, cy: 5142000.0, mpp: 40.0 }
 	m = zoom_model(c)
-	r = Map.rect(m.win)
+	r = Map.rect_of(m)
 	mid = { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 }
 	key = |model, k, ctrl| (zoom_frame(model, { y: 0.0, tick: 100, at, ctrl, keys: [k] })).map.cam
 	pinch = zoom_frame(m, { y: 0.4, tick: 100, at, ctrl: Bool.True, keys: [] })
@@ -963,7 +963,7 @@ glide_frame = |model, keys, glides, tick, pick| {
 expect {
 	c = { cx: -9753000.0, cy: 5142000.0, mpp: 40.0 }
 	m = zoom_model(c)
-	r = Map.rect(m.win)
+	r = Map.rect_of(m)
 	zoomed = Geo.zoom_at(c, r, 1.25, r.x + r.w / 2.0, r.y + r.h / 2.0)
 	plus = glide_frame(m, [KeyEqual], Bool.True, 100, Keep)
 	at_once = glide_frame(m, [KeyEqual], Bool.False, 100, Keep)
@@ -1035,7 +1035,7 @@ expect {
 expect {
 	c = { cx: -9753000.0, cy: 5142000.0, mpp: 40.0 }
 	m = { ..zoom_model(c), mouse_x: 0.0, mouse_y: 0.0 }
-	r = Map.rect(m.win)
+	r = Map.rect_of(m)
 	under = |model, at|
 		match List.first(Map.cells_near(model, c)) {
 			Ok(cell) => {
@@ -1063,7 +1063,7 @@ expect {
 	gone = (none.with_mouse_button_released(Left)).mouse.buttons
 	bits = List.map2(List.map2(both, held, |b, h| b - h), gone, |p, r| p + r)
 	quick = { ..none, mouse: { ..none.mouse, buttons: bits } }
-	r = Map.rect(base.win)
+	r = Map.rect_of(base)
 	at = { x: r.x + 100.0, y: r.y + 100.0 }
 	moved = { x: r.x + 400.0, y: r.y + 300.0 }
 	step = |clicks| ((UpdateMap.press_step({ model: base, d: quick, win: base.win, m0: moved, clicks, map_landed: -1 })).map_step.click).map_ok(|p| { x: p.x, y: p.y })
@@ -1090,7 +1090,7 @@ map_frame = |model0, f| {
 	landing = UpdateMap.lands(model0, UpdateMap.presses({ ..d, events: List.map(f.keys, |k| KeyPressed(k)) }, Bool.False), Bool.False)
 	model = landing.model
 	win = model.win
-	r = Map.rect(win)
+	r = Map.rect_of(model)
 	mid = { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 }
 	layout = { scale: model.ui_scale, w: win.w, h: win.h }
 	map_step = Map.press_step(model.map.drag, { down: d.mouse.is_button_down(Left), pressed: d.mouse.is_button_pressed(Left), on_map: Bool.True, x: mid.x, y: mid.y, release: Err(NoRelease) })
@@ -1122,7 +1122,7 @@ map_run = |model, at|
 # with its picture painted where it rests
 covered : List(Ui.Model) -> Bool
 covered = |run|
-	List.all(run, |x| UpdateMap.covers(x.map.painted, Map.cam(x), Map.rect(x.win)))
+	List.all(run, |x| UpdateMap.covers(x.map.painted, Map.cam(x), Map.rect_of(x)))
 		and (
 			match List.last(run) {
 				Ok(x) => x.map.glide == Still or !(Map.gliding(x.map.glide, x.tick))

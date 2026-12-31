@@ -30,6 +30,15 @@ Say :: [].{
 	in_terminal_marked : Str -> Str
 	in_terminal_marked = |text| terminal_said(text, Bool.True)
 
+	# A told effort's example says the numbers are the athlete's own: copied
+	# unchanged it would set a false threshold. The engine writes it before
+	# such a command, and a terminal step keeps it after "in a terminal".
+	own_numbers : Str
+	own_numbers = "with your own numbers: "
+
+	expect in_terminal("from today - with your own numbers: `stride tell run 5k/25:00`") == "from today - in a terminal, with your own numbers: stride tell run 5k/25:00"
+		and in_terminal("told to stride (with your own numbers: `stride tell run 5k/25:00`), settles it") == "told to stride (in a terminal, with your own numbers: stride tell run 5k/25:00), settles it"
+
 	terminal_said : Str, Bool -> Str
 	terminal_said = |text, marked| {
 		parts = Str.split_on(text, "`")
@@ -42,7 +51,8 @@ Say :: [].{
 				if e.i % 2 == 0 {
 					Str.concat(acc, p)
 				} else if Str.starts_with(p, "stride ") {
-					if (Str.contains(acc, "in a terminal: ") or Str.contains(acc, "In a terminal: ")) "${acc}${cmd}"
+					if (Str.ends_with(acc, own_numbers)) "${Str.drop_suffix(acc, own_numbers)}in a terminal, ${own_numbers}${cmd}"
+					else if (Str.contains(acc, "in a terminal: ") or Str.contains(acc, "In a terminal: ")) "${acc}${cmd}"
 					else if (Str.ends_with(acc, ": ")) "${Str.drop_suffix(acc, ": ")} in a terminal: ${cmd}"
 					else if (Str.ends_with(acc, ". ")) "${acc}In a terminal: ${cmd}"
 					else "${acc}in a terminal: ${cmd}"
@@ -72,7 +82,8 @@ Say :: [].{
 	# Without a coach, a marked test reads as the test it is before its
 	# command: "or a 5K test you mark - in a terminal: stride mark <id> 5k",
 	# and an effort marked for its zones says what it is before the command
-	# that marks it.
+	# that marks it. A step that is a command and what it does reads as the
+	# command alone (terminal_steps).
 	for_terminal : Str -> Str
 	for_terminal = |text| {
 		zoned = Str.replace_each(
@@ -80,13 +91,34 @@ Say :: [].{
 			"marked with `stride mark <id> tt30 --apply-zones`",
 			"marked as a test - `stride mark <id> tt30 --apply-zones`",
 		)
-		List.fold(tests, zoned, |acc, t| Str.replace_each(acc, "or a marked test: ${mark(t.kind)}", "or ${t.words} you mark - ${mark(t.kind)}"))
+		marked = List.fold(tests, zoned, |acc, t| Str.replace_each(acc, "or a marked test: ${mark(t.kind)}", "or ${t.words} you mark - ${mark(t.kind)}"))
+		List.fold(terminal_steps, marked, |acc, c| Str.replace_each(acc, c.terminal, c.plain))
 	}
+
+	# The steps a terminal reads as their command and what it does: the
+	# analyze that scores sessions never scored, as the command alone, the
+	# setup that proposes zones, and of the two heart rates that set them
+	# where no Strava account proposes them, the maximum alone, which fits a
+	# card; `stride doctor` in a terminal names both.
+	terminal_steps : List({ terminal : Str, plain : Str })
+	terminal_steps = [
+		{ terminal: " not scored yet - `stride analyze` scores them", plain: " not scored yet - `stride analyze`" },
+		{ terminal: " not scored yet - `stride analyze` scores it", plain: " not scored yet - `stride analyze`" },
+		{ terminal: "run `stride setup`, which proposes them from your activities' heart rates", plain: "`stride setup` proposes them from your activities' heart rates" },
+		{ terminal: zones_remedy, plain: "`stride setup max_hr=<bpm>` sets them from your maximum heart rate" },
+	]
+
+	expect step(Bool.False, "your heart-rate zones are not set - ${zones_remedy}") == "your heart-rate zones are not set - in a terminal: stride setup max_hr=<bpm> sets them from your maximum heart rate"
+		and step(Bool.True, zones_remedy) == "tell the coach your maximum heart rate, or your average over an all-out 30 to 60 minute effort, and stride sets your zones from it"
 
 	expect step(Bool.False, "one 20-minute effort sets it, or a marked test: `stride mark <id> ftp20`") == "one 20-minute effort sets it, or a 20-minute test you mark - in a terminal: stride mark <id> ftp20"
 
 	# A sync the engine names as `stride sync` is the window's U, with a
-	# coach or without one; the full resync (`--all`) stays a command.
+	# coach or without one; the full resync (`--all`) stays a command. So is
+	# the analyze that scores again the sessions waiting to be scored again,
+	# since U's sync settles analyze; the engine writes that step only while
+	# a Strava account is connected, as sync refuses without one
+	# (Health.again_step).
 	windowed : Str -> Str
 	windowed = |text| List.fold(syncs, text, |acc, c| Str.replace_each(acc, c.terminal, c.coach))
 
@@ -97,16 +129,20 @@ Say :: [].{
 		{ terminal: "`stride sync` fetches them from Strava", coach: "press U to sync, which fetches them from Strava" },
 		{ terminal: "`stride sync` fetches them", coach: "press U to sync, which fetches them" },
 		{ terminal: "then `stride sync`", coach: "then press U to sync" },
+		{ terminal: "`stride analyze` scores them again", coach: "press U to update" },
+		{ terminal: "`stride analyze` scores it again", coach: "press U to update" },
 	]
 
 	# an engine text with each command clause the engine writes (clauses)
 	# in the coach's words, and any command no clause names said as what the
-	# coach does for the athlete (coach_does), so no command is left
+	# coach does for the athlete (coach_does), so no command is left; a
+	# command that fixes a setting is the athlete's to ask the coach for
 	for_coach : Str -> Str
 	for_coach = |text| {
 		said = List.fold(clauses, text, |acc, c| Str.replace_each(acc, c.terminal, c.coach))
 		parts = Str.split_on(said, "`")
-		Str.join_with(List.map_with_index(parts, |p, i| if (i % 2 == 1 and Str.starts_with(p, "stride ")) coach_does(p) else if (i % 2 == 1) "`${p}`" else p), "")
+		done = Str.join_with(List.map_with_index(parts, |p, i| if (i % 2 == 1 and Str.starts_with(p, "stride ")) coach_does(p) else if (i % 2 == 1) "`${p}`" else p), "")
+		Str.replace_each(done, "the coach fixes it", "ask the coach to fix it")
 	}
 
 	# a command no clause names, as what the coach does for the athlete, by
@@ -126,7 +162,25 @@ Say :: [].{
 	expect step(Bool.True, "`stride activities` lists them first; `stride sync --all` replaces each one") == "the coach lists them first; a full sync the coach runs replaces each one"
 		and step(Bool.False, "fix the line, then `stride sync`") == "fix the line, then press U to sync"
 		and step(Bool.True, "`stride sync` fetches them, and `stride analyze` reads their bests") == "press U to sync, which fetches them and reads their bests"
-		and step(Bool.True, "`stride analyze` scores them") == "the coach scores them"
+		and step(Bool.True, "`stride analyze` scores them") == "ask the coach to score them again"
+
+	# A session waiting to be scored again, with a Strava account connected,
+	# is scored again by the window's U, beside a coach or not; without one,
+	# the athlete asks the coach to score it again. One never scored is the
+	# coach's to score, or a terminal's analyze without one; a setting's fix
+	# is the coach's to ask for, or its command in a terminal. Each in the
+	# singular and plural.
+	expect step(Bool.True, "`stride analyze` scores them again") == "press U to update, or ask the coach"
+		and step(Bool.False, "`stride analyze` scores it again") == "press U to update"
+		and step(Bool.True, "`stride analyze` scores it") == "ask the coach to score it again"
+		and step(Bool.False, "`stride analyze` scores them") == "in a terminal: stride analyze scores them"
+		and step(Bool.True, "73 of 90 sessions scored; 17 not scored yet - `stride analyze` scores them") == "73 of 90 sessions scored; 17 not scored yet - ask the coach to score them"
+		and step(Bool.False, "73 of 90 sessions scored; 17 not scored yet - `stride analyze` scores them") == "73 of 90 sessions scored; 17 not scored yet - in a terminal: stride analyze"
+		and step(Bool.True, "89 of 90 sessions scored; 1 not scored yet - `stride analyze` scores it") == "89 of 90 sessions scored; 1 not scored yet - ask the coach to score it"
+		and step(Bool.False, "89 of 90 sessions scored; 1 not scored yet - `stride analyze` scores it; 1 waits to be scored again") == "89 of 90 sessions scored; 1 not scored yet - in a terminal: stride analyze; 1 waits to be scored again"
+		and step(Bool.True, "69 of 90 sessions scored; 21 not scored yet - `stride analyze` scores them; 3 wait to be scored again") == "69 of 90 sessions scored; 21 not scored yet - ask the coach to score them; 3 wait to be scored again"
+		and step(Bool.True, "`stride config set hr_z1_max <value>` fixes it") == "ask the coach to fix it"
+		and step(Bool.False, "`stride config set hr_z1_max <value>` fixes it") == "in a terminal: stride config set hr_z1_max <value> fixes it"
 
 	# The command clauses the engine writes into a reason or a next step,
 	# each with the coach's words for it, the longer before the shorter they
@@ -145,11 +199,13 @@ Say :: [].{
 			{ terminal: "a rating (${rate})", coach: "a rating on Strava or one told to the coach" },
 			{ terminal: "a run marked as a 5K or 3K test counts as all-out at every duration (${mark("5k")})", coach: "a run you tell the coach was a 5K or 3K test counts as all-out at every duration" },
 			{ terminal: "marked with `stride mark <id> tt30 --apply-zones`", coach: "you tell the coach was a test" },
-			{ terminal: "`stride setup` proposes them from your sessions' heart rates", coach: "the coach proposes them from your sessions' heart rates" },
 			{ terminal: "run `stride setup`, which proposes them from your activities' heart rates", coach: "ask the coach, who proposes them from your activities' heart rates" },
-			{ terminal: zones_remedy, coach: "tell the coach your maximum heart rate, or your average over an all-out 30 to 60 minute effort, and all four bounds follow" },
-			{ terminal: "`stride analyze` scores them", coach: "the coach scores them" },
-			{ terminal: "`stride analyze` scores it", coach: "the coach scores it" },
+			{ terminal: zones_remedy, coach: "tell the coach your maximum heart rate, or your average over an all-out 30 to 60 minute effort, and stride sets your zones from it" },
+			{ terminal: "; 1 not scored yet - `stride analyze` scores it", coach: "; 1 not scored yet - ask the coach to score it" },
+			{ terminal: " not scored yet - `stride analyze` scores them", coach: " not scored yet - ask the coach to score them" },
+			{ terminal: "press U to update", coach: "press U to update, or ask the coach" },
+			{ terminal: "`stride analyze` scores them", coach: "ask the coach to score them again" },
+			{ terminal: "`stride analyze` scores it", coach: "ask the coach to score it again" },
 			{ terminal: "or `stride strength import` the log", coach: "or give the coach the log" },
 		],
 		List.join(
@@ -165,6 +221,7 @@ Say :: [].{
 				],
 			),
 		),
+		List.map(tells, |c| { terminal: " told to stride (${own_numbers}`${c}`)", coach: " told to the coach" }),
 		List.map(tells, |c| { terminal: " told to stride (`${c}`)", coach: " told to the coach" }),
 		List.map(["run", "ride", "row", "swim", "<sport>"], |s| { terminal: Sports.tell_effort_how(s), coach: Sports.tell_effort_coach }),
 	])
@@ -203,26 +260,38 @@ Say :: [].{
 		{ kind: "tt30", noun: "session", words: "a 30-minute test" },
 	]
 
+	# names joined as a sentence lists them: "walking", "walking and
+	# hiking", "walking, hiking and strength"
+	and_list : List(Str) -> Str
+	and_list = |xs|
+		match xs {
+			[] => ""
+			[one] => one
+			_ => "${Str.join_with(List.drop_last(xs, 1), ", ")} and ${(List.last(xs)).ok_or("")}"
+		}
+
+	expect and_list([]) == "" and and_list(["walking"]) == "walking" and and_list(["walking", "hiking"]) == "walking and hiking" and and_list(["walking", "hiking", "strength"]) == "walking, hiking and strength"
+
 	# The told effort that settles the sports named, as the command: the
 	# sport's own form for one family, the general one for several or none.
 	tell_for : List(Str) -> Str
 	tell_for = |sports| {
 		fams = List.fold(List.map(sports, |s| Sports.population_family(Sports.canonical(s))), [], |acc, f| if (List.contains(acc, f)) acc else List.append(acc, f))
 		form = match fams {
-			["Ride"] => "stride tell ride 20m/<watts>W"
-			["Rowing"] => "stride tell row <metres>m/<time>"
-			["Run"] => "stride tell run <distance>/<time>"
-			["Swim"] => "stride tell swim 400m/<time>,200m/<time>"
+			["Ride"] => "stride tell ride 20min/210W"
+			["Rowing"] => "stride tell row 5000m/21:40"
+			["Run"] => "stride tell run 5k/25:00"
+			["Swim"] => "stride tell swim 400m/8:10,200m/3:50"
 			_ => "stride tell <sport> <effort>"
 		}
-		"`${form}`"
+		if (Str.contains(form, "<")) "`${form}`" else "${own_numbers}`${form}`"
 	}
 
-	expect tell_for(["Rowing", "VirtualRow"]) == "`stride tell row <metres>m/<time>`" and tell_for(["Ride", "Run"]) == "`stride tell <sport> <effort>`"
+	expect tell_for(["Rowing", "VirtualRow"]) == "with your own numbers: `stride tell row 5000m/21:40`" and tell_for(["Ride", "Run"]) == "`stride tell <sport> <effort>`"
 
 	# the told efforts a step names, as the commands the engine writes
 	tells : List(Str)
-	tells = ["stride tell <sport> <effort>", "stride tell ride 20m/<watts>W", "stride tell row <metres>m/<time>", "stride tell run <distance>/<time>", "stride tell swim 400m/<time>,200m/<time> --open-water", "stride tell swim 400m/<time>,200m/<time>"]
+	tells = ["stride tell <sport> <effort>", "stride tell ride 20min/210W", "stride tell row 5000m/21:40", "stride tell run 5k/25:00", "stride tell swim 400m/8:10,200m/3:50 --open-water", "stride tell swim 400m/8:10,200m/3:50"]
 
 	# ── what stride can't tell ─────────────────────────────────────────────
 	# a threshold, or a split, that heart rate has not confirmed (the code
@@ -239,18 +308,23 @@ Say :: [].{
 	cant_tell : Str, Str -> Str
 	cant_tell = |what, because| "stride can't tell ${what}: ${because}"
 
-	# A threshold heart rate has not confirmed, said for its family: with no
-	# heart rate, stride can't tell whether the sessions behind it were hard,
-	# so it may be the athlete's easy output. One sentence for the engine's
-	# doctor and the window's note.
+	# a family's sessions in plain words, "runs" or "rowing sessions"
+	sessions_of : Str -> Str
+	sessions_of = |fam| if (fam == "Run") "runs" else if (fam == "Ride") "rides" else if (fam == "Rowing") "rowing sessions" else if (fam == "Swim") "swims" else "sessions"
+
+	# A threshold heart rate has not confirmed, said for its family: with too
+	# little heart rate on the sessions behind it to judge them
+	# (Thresholds.seconds_from_zone), stride can't tell whether they were
+	# hard, so it may be the athlete's easy output. One sentence for the
+	# engine's doctor and the window's note.
 	unconfirmed_why : Str -> Str
 	unconfirmed_why = |fam| {
-		noun = if (fam == "Run") "runs" else if (fam == "Ride") "rides" else if (fam == "Rowing") "rowing sessions" else if (fam == "Swim") "swims" else "sessions"
+		noun = sessions_of(fam)
 		easy = if (fam == "Rowing") "ones" else noun
-		"with no heart rate, stride can't tell whether those ${noun} were hard, so it may come from easy ${easy}"
+		"with too little heart rate on those ${noun}, stride can't tell whether they were hard, so it may come from easy ${easy}"
 	}
 
-	expect unconfirmed_why("Rowing") == "with no heart rate, stride can't tell whether those rowing sessions were hard, so it may come from easy ones"
+	expect unconfirmed_why("Rowing") == "with too little heart rate on those rowing sessions, stride can't tell whether they were hard, so it may come from easy ones"
 
 	# what a surface says while no timezone and no offset is set, so stride
 	# reads today in UTC
@@ -349,7 +423,7 @@ expect Say.cant_tell("how hard 4.5 h were", "it knows no hard rowing effort") ==
 # told effort, a rating and the zones' test.
 expect {
 	next = "one 20-minute effort with 5:00 above zone 3 sets it, or a marked test: `stride mark <id> 5k`"
-	settle = "a heart-rate strap on one hard session, or a 5K test, recent race or best time told to stride (`stride tell run <distance>/<time>`), settles it"
+	settle = "a heart-rate strap on one hard session, or a 5K test, recent race or best time told to stride (`stride tell run 5k/25:00`), settles it"
 	css = "a hard 400 m and a faster 200 m between rests in two swims within 60 days, or a CSS test (`stride mark <id> css`), sets one"
 	rated = "a rating on Strava's save screen (\"How did that activity feel?\") or `stride rate <id> <1-10>` scores one from your rating"
 	Say.step(Bool.True, next) == "one 20-minute effort with 5:00 above zone 3 sets it, or tell the coach which run was a 5K test"

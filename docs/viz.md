@@ -40,13 +40,14 @@ fresh, as after a taper / fresh, fitness falling.
 Big-number tiles carry the artifact's reading aids: fitness, fatigue and form with their one-line meanings, form's
 saying it is read after the day's load (ADR 0030), plus an event slot that counts down to the next event, says
 `done, 3d ago` under the event's name for up to seven days after one, and names the add command when none is planned. A
-long event name wraps to two lines rather than losing its end. Under the countdown the slot carries the projection. With
-an event ahead it is the fitness and form `stride project` returns for the event's own date, however far away the event
-is ("06-26: fitness 54.9, form 1.3", the text `stride events` prints for the same day and numbers), called the "event
-day". With none it is the projection to the written plan's last day, called the "plan's last day". Either way the second
-line counts the days estimated from the athlete's history ("event day, 20 days estimated"), or the days with no estimate
-when the history is too thin to estimate them, or says "all from targets", or "all rest" when every projected day is a
-rest session.
+long event name wraps to two lines rather than losing its end. Its countdown reads the days and the day and month, "in
+59 days, 28 Feb", "tomorrow" or "today" by name, with the year only from the same day and month a year on, where the two
+alone could name two days. Under it the slot carries the projection. With an event ahead it is the fitness and form
+`stride project` returns for the event's own date, however far away the event is ("that day: fitness 23.6, form 1.1",
+"today" on the day itself), then how many of the days to it have no plan, which the forecast fills ("57 of the 59 days
+have no plan; the forecast fills them"), with the days that have nothing to estimate from named; every day planned gives
+no such line. With no event it is the projection to the written plan's last day ("12-15: fitness 54.9, form 1.3"),
+called the "plan's last day", with the days estimated from the athlete's history, or "all from targets", or "all rest".
 
 The plot draws part of the same projection. The window reads the `series` of one `stride project` call, the engine's
 walk day by day to the later of the plan's last day and the next event, so the board and the command cannot disagree
@@ -62,56 +63,59 @@ days under the plot (every day on a board of a week or less), the same number of
 last day and the first within two days of its first. With no session planned ahead the plot draws no forecast and the
 key says "no sessions planned ahead, so the chart draws no forecast"; the event tile still states the event day's
 projection from recent training. When a plan exists but the window could not read its projection, the key says the
-forecast could not be worked out and points to `stride project` to see why. After the last measured day the fitness,
-fatigue and form lines continue dashed over the drawn days. Each line's dashes are spaced evenly along its whole
-projected length. A drawn day gets a hollow bar on the load rug's scale only when a planned session carries its load,
-from a target or an estimate; a day of recent training, a rest day and a day with no estimate get none. The range
-control still counts measured days, and the projected days follow them. The line-end values read the last drawn day, an
-event among the drawn days is marked where it falls, and a key in a band of its own over the plot (no line the plot
-draws crosses it) says the dashed part is projected and where the drawn days' loads came from, in the words
-`stride project` prints ("5 from targets, 2 from your recent training"). Under the key a line says how close the
-forecast has been, the line `stride project` and `stride doctor` print: the mean fitness error of forecasts made two
-weeks ahead, over the 8 weeks to the day it names, beside the error of assuming fitness stays put ("8 weeks to 11-08, 2
-weeks out: fitness forecast off by 2.1 on average, 2.1 if fitness stayed put"), or that there is too little history yet
-to check it. Its distance is the check's, the same on every range, and not how far the dashed lines reach. It speaks for
-fitness only, and a check that could not run draws no line. When the measured days the range draws hold sessions whose
-load the engine approximated (ADR 0003), a row under the forecast check counts them over every sport: sessions filled
-from the athlete's usual load for their sport (load model `imputed`, "includes 35 sessions scored from your usual load
-for the sport"), unrated lifts whose heart-rate load is scaled by the athlete's own ratings (`calibrated_hr`, "includes
-12 sessions scored from heart rate and your ratings"), or both, counted together as one number that names both sources
-("includes 47 sessions scored from your usual load for the sport, or from your ratings"); with none, the row is not
-there. The career page's fitness panel and the weeks tab's load mode carry the same note, counting the page's family
-over its whole arc and every sport from the first drawn week on; on a narrow window the load mode writes it on the row
-under its key. When the measured days the range draws hold sessions analyze scored with no load yet, a line says how
-many of their sessions (`2 of your 3 sessions have no load yet - rate how hard they felt on Strava, or tell the coach`,
-the command in its place when the window offers no coach), each of their days with no load at all takes a faint outline
-at the foot of the plot, never an empty slot that reads as rest, and the legend names that outline `no load yet`; the
-line and the outlines come from the one per-day read the notes on the table and the year grid come from
-(`Db.load_day_sessions!`). The board writes that line first among its notes, on a line of its own. When the drawn weeks'
-load is enough of an estimate to matter (core `Load.estimated_matters`, the rule `review`, `load` and `compare` read),
-the load mode's note adds the share
-(`73% of this load is estimated; a rating on Strava scores a session from your effort`). When the engine seeded fitness
-and fatigue (ADR 0029), the same row labels the seed after that count, or alone ("your history starts on 2026-10-20, so
-fitness and fatigue start at 50.0, the average of its first four weeks"), the start `stride summary` names, while the
-seed still moves the numbers the view draws: under 90 days from the history's first day to the board's first drawn day,
-to the load mode's first drawn week, and to the oldest day on the log's page, whose caption carries the label after the
-page's position. The career page draws every month from the first, so its fitness chart labels a seeded start for as
-long as the history has one ("fitness starts on 2026-10-20 at the average of the history's first four weeks"), on a page
-whose fitness line holds the history's first month. A start from zero writes nothing. The legend's row, right of the
-legend inside the chart card, names each sport family with load on a measured day the range draws beside its own fitness
-and fatigue, fittest first, and then every other family as the earlier sports ("fitness / fatigue by sport: cycling 34.0
-/ 40.1, strength 13.3 / 9.0, rowing 8.0 / 3.6, earlier sports 0.1 / 0.0"): the same 42-day and 7-day load averages as
-the fitness and fatigue tiles, walked over each family's load alone, on the series' last day, the values
-`stride summary` reports in `family_fitness`, read from `monthly_family_fitness`. The parts sum to the tiles, so the
-line keeps a large riding base from hiding a small running one and says how much of the fatigue each sport holds. The
-earlier sports are written while either of their readings is above 0.0, and a split of one part, as for an athlete of
-one sport, writes no line. Form has no split: a family's fitness less its fatigue is only its share of the form tile
-(ADR 0030). A window too narrow for the whole line writes as many whole parts as fit beside the legend and ends it with
-"...", so a number is never written without its sport. The pointer and the arrow cursor read projected days too: → walks
-on past the last measured day into them, one day a press, and past the last drawn one turns the cursor off; the table,
-which shows measured days only, holds the latest of them instead. The day card opens below the band the key and the
-check line take, and over a projected day it says "projected", names its load by its source ("Planned load", "Estimated
-load", "Recent daily avg", "rest" or "no estimate"), and carries no line of what was done.
+forecast could not be worked out and names its step: asking the coach why beside a coach agent, and `stride project`,
+which shows why, in a terminal without one. After the last measured day the fitness, fatigue and form lines continue
+dashed over the drawn days. Each line's dashes are spaced evenly along its whole projected length. A drawn day gets a
+hollow bar on the load rug's scale only when a planned session carries its load, from a target or an estimate; a day of
+recent training, a rest day and a day with no estimate get none. The range control still counts measured days, and the
+projected days follow them. The line-end values read the last drawn day, an event among the drawn days is marked where
+it falls, and a key in a band of its own over the plot (no line the plot draws crosses it) says the dashed part is
+projected and where the drawn days' loads came from, in the words `stride project` prints ("5 from targets, 2 from your
+recent training"). Under the key a line says how close the forecast has been, the line `stride project` and
+`stride doctor` print: the mean fitness error of forecasts made two weeks ahead, over the 8 weeks to the day it names,
+beside the error of guessing no change ("past forecasts 2 weeks ahead were off by 2.1 fitness on average over the 8
+weeks to 11-08; guessing no change was off by 2.1"), or that there is too little history yet to check it. Where the key
+band has no room, the line gives way with the notes past the first. Its distance is the check's, the same on every
+range, and not how far the dashed lines reach. It speaks for fitness only, and a check that could not run draws no line.
+When the measured days the range draws hold sessions whose load the engine approximated (ADR 0003), a row under the
+forecast check counts them over every sport: sessions filled from the athlete's usual load for their sport (load model
+`imputed`, "includes 35 sessions scored from your usual load for the sport"), unrated lifts whose heart-rate load is
+scaled by the athlete's own ratings (`calibrated_hr`, "includes 12 sessions scored from heart rate and your ratings"),
+or both, counted together as one number that names both sources ("includes 47 sessions scored from your usual load for
+the sport, or from your ratings"); with none, the row is not there. The career page's fitness panel and the weeks tab's
+load mode carry the same note, counting the page's family over its whole arc and every sport from the first drawn week
+on; on a narrow window the load mode writes it on the row under its key. When the measured days the range draws hold
+sessions with no load yet, a line for each kind says how many of their sessions, by what gives them a load: those
+analyze scored with no load, which a rating scores
+(`2 of your 3 sessions have no load yet - rate how hard they felt on Strava, or tell the coach`), then those not scored
+yet, which analyze scores (`1 of your 3 sessions is not scored yet - ask the coach to score it`), each with its command
+in its place when no coach agent can answer. Each of their days with no load at all takes a faint outline at the foot of
+the plot, never an empty slot that reads as rest, and the legend names that outline `no load yet`; the lines and the
+outlines come from the one per-day read the notes on the table and the year grid come from (`Db.load_day_sessions!`).
+The board writes those lines first among its notes, together, each on lines of its own. When the drawn weeks' load is
+enough of an estimate to matter (core `Load.estimated_matters`, the rule `review`, `load` and `compare` read), the load
+mode's note adds the share (`73% of this load is estimated; a rating on Strava scores a session from your effort`). When
+the engine seeded fitness and fatigue (ADR 0029), the same row labels the seed after that count, or alone ("your history
+starts on 2026-10-20, so fitness and fatigue start at 50.0, the average of its first four weeks"), the start
+`stride summary` names, while the seed still moves the numbers the view draws: under 90 days from the history's first
+day to the board's first drawn day, to the load mode's first drawn week, and to the oldest day on the log's page, whose
+caption carries the label after the page's position. The career page draws every month from the first, so its fitness
+chart labels a seeded start for as long as the history has one ("fitness starts on 2026-10-20 at the average of the
+history's first four weeks"), on a page whose fitness line holds the history's first month. A start from zero writes
+nothing. The legend's row, right of the legend inside the chart card, names each sport family with load on a measured
+day the range draws beside its own fitness and fatigue, fittest first, and then every other family as the earlier sports
+("fitness / fatigue by sport: cycling 34.0 / 40.1, strength 13.3 / 9.0, rowing 8.0 / 3.6, earlier sports 0.1 / 0.0"):
+the same 42-day and 7-day load averages as the fitness and fatigue tiles, walked over each family's load alone, on the
+series' last day, the values `stride summary` reports in `family_fitness`, read from `monthly_family_fitness`. The parts
+sum to the tiles, so the line keeps a large riding base from hiding a small running one and says how much of the fatigue
+each sport holds. The earlier sports are written while either of their readings is above 0.0, and a split of one part,
+as for an athlete of one sport, writes no line. Form has no split: a family's fitness less its fatigue is only its share
+of the form tile (ADR 0030). A window too narrow for the whole line writes as many whole parts as fit beside the legend
+and ends it with "...", so a number is never written without its sport. The pointer and the arrow cursor read projected
+days too: → walks on past the last measured day into them, one day a press, and past the last drawn one turns the cursor
+off; the table, which shows measured days only, holds the latest of them instead. The day card opens below the band the
+key and the check line take, and over a projected day it says "projected", names its load by its source ("Planned load",
+"Estimated load", "Recent daily avg", "rest" or "no estimate"), and carries no line of what was done.
 
 The lead always carries the as-of day. The TSB zero rule carries no caption, which a line would cross; the legend's Form
 item says what it means, `Form (above 0 = fresh)`, and its last item, `daily load`, names the faint bars under the plot
@@ -172,16 +176,17 @@ and no fetch has succeeded), `before the forecast starts`, `beyond the forecast`
 reason that holds for every day alike is said once, in today's card's block, and the ladder's rows leave their blocks
 empty: `no weather place set`, `forecast is for another place` (fetched for other coordinates or another timezone than
 config names now), and, when the forecast view or the clock does not answer, as on a database no engine has migrated,
-that it could not read the forecast, naming `stride sync`. The focus row's `weather` names what today's block says while
-the plan view shows it. The window shows no credit line for the data. The degree sign and the middle dot are text in the
-data face, like the digits beside them. The window reads the forecast from the `weather_forecast` view alone and never
-fetches it: `stride sync` and `stride weather` do. The icons are Lucide's (ISC licence, its notice shipped as
-`ISC-Lucide.txt` beside the fonts' licences), one per group of WMO codes: clear (0) a sun, mainly clear and partly
-cloudy (1, 2) a sun behind a cloud, overcast (3) a cloud, fog (45 to 48), drizzle (51 to 57), rain and its showers (61
-to 67, 80 to 82), snow and its showers (71 to 77, 85, 86) and thunderstorms (95 to 99), each its own cloud. Each ships
-as a white PNG under `img/weather/`, which every launcher seeds into `~/.stride/img/weather/`, and is tinted as it
-draws: the sun and the partly cloudy sky gold, drizzle and rain the map's water blue, a storm the alarm red, overcast
-the muted ink, fog the faint ink and snow the brightest. A code outside the table draws no icon; its numbers still show.
+that it could not read the weather forecast, with the step that fetches it: U with Strava connected, else the coach, or
+`stride setup` in a terminal. The focus row's `weather` names what today's block says while the plan view shows it. The
+window shows no credit line for the data. The degree sign and the middle dot are text in the data face, like the digits
+beside them. The window reads the forecast from the `weather_forecast` view alone and never fetches it: `stride sync`
+and `stride weather` do. The icons are Lucide's (ISC licence, its notice shipped as `ISC-Lucide.txt` beside the fonts'
+licences), one per group of WMO codes: clear (0) a sun, mainly clear and partly cloudy (1, 2) a sun behind a cloud,
+overcast (3) a cloud, fog (45 to 48), drizzle (51 to 57), rain and its showers (61 to 67, 80 to 82), snow and its
+showers (71 to 77, 85, 86) and thunderstorms (95 to 99), each its own cloud. Each ships as a white PNG under
+`img/weather/`, which every launcher seeds into `~/.stride/img/weather/`, and is tinted as it draws: the sun and the
+partly cloudy sky gold, drizzle and rain the map's water blue, a storm the alarm red, overcast the muted ink, fog the
+faint ink and snow the brightest. A code outside the table draws no icon; its numbers still show.
 
 The ladder is one card under today's, its rows, scroll hints and scrollbar inside it and the load strip as its footer
 line, and it fills the window's height, from under today's card down to the `more below` line over the load strip. Its
@@ -677,27 +682,28 @@ is closing, or a `stride` older than the areas answered without them.
 
 Five tiles stand under the title, DATA, SCORING, THRESHOLDS, ZONES and SYNC, each with a dot in its verdict's colour
 (teal for sound, gold for worth checking, coral for needs fixing), the verdict in words and the area's summary; DATA,
-SCORING and SYNC also list what they found, each as its label and value (`unscored: 16 sessions`). An area doctor's
-answer lacks is `not reported`, with a dot in the faint ink. Under them, in a card at the left, `thresholds, by sport`
-gives each threshold doctor scores by: the sport, then the threshold with a teal dot (`FTP 71 W`, `pace 4:52 /km`) and
-where it came from, or, with a gold dot, that none is set (`no FTP`, `no pace`), doctor's reason and what sets one after
-`next:`. With no sport scored by a threshold the list says so in doctor's words. In a card at the right,
-`what your easy training shows` gives four markers. The work share leads them when doctor measured it
-(`markers.work_share`): the share of each session spent working in the later half of 90 days,
-`swimming 71% of each session`, in the fitness azure, with the rest of doctor's own sentence on how it and the longest
-continuous working stretch grew under it; when doctor could not measure it, it closes the list with doctor's `reason`
-and, after `next:`, the sessions that would measure it. Then the efficiency trend, as power or speed per heartbeat on
-the sport and place doctor read it on, with the span it is over (`+6% power per heartbeat since September`, in the
-fitness azure), durability, as the heart-rate drift of the longest steady session (teal when doctor's `held` says it is
-under the mark of an aerobic base, gold when not), and the zone check, where zone 4 starts and what the recorded heart
-rate says of the zones, with what would set them when doctor names it. A marker doctor could not measure says
-`not measured yet` and doctor's reason: the marker's own `reason`, or the EASY WORK area's item for it with what sets
-it, or the area's summary when neither trend could be measured, and `doctor gave no reason` when it gave none. A view
-narrower than Full (`Theme.width`) is too narrow for five tiles side by side and has one list instead, as beside the
-coach panel: each area in a tile of its own as a row, the area and its verdict at the left, then the thresholds' card
-and the easy training's card, every box card_gap from the next. Each list scrolls a block at a time, and a box the
-scroll cuts ends at the list's edge: the wheel moves the list under the pointer, the up and down keys the thresholds
-list, or the one list.
+SCORING and SYNC also list what they found, each as its label and value (`unscored: 16 sessions`), and the unrated
+sessions, a config that cannot be read and the sessions waiting to be scored again with their step after it
+(`config: unreadable - ask the coach to fix it`). An area doctor's answer lacks is `not reported`, with a dot in the
+faint ink. Under them, in a card at the left, `thresholds, by sport` gives each threshold doctor scores by: the sport,
+then the threshold with a teal dot (`FTP 71 W`, `pace 4:52 /km`) and where it came from, or, with a gold dot, that none
+is set (`no FTP`, `no pace`), doctor's reason and what sets one after `next:`. With no sport scored by a threshold the
+list says so in doctor's words. In a card at the right, `what your easy training shows` gives four markers. The work
+share leads them when doctor measured it (`markers.work_share`): the share of each session spent working in the later
+half of 90 days, `swimming 71% of each session`, in the fitness azure, with the rest of doctor's own sentence on how it
+and the longest continuous working stretch grew under it; when doctor could not measure it, it closes the list with
+doctor's `reason` and, after `next:`, the sessions that would measure it. Then the efficiency trend, as power or speed
+per heartbeat on the sport and place doctor read it on, with the span it is over
+(`+6% power per heartbeat since September`, in the fitness azure), durability, as the heart-rate drift of the longest
+steady session (teal when doctor's `held` says it is under the mark of an aerobic base, gold when not), and the zone
+check, where zone 4 starts and what the recorded heart rate says of the zones, with what would set them when doctor
+names it. A marker doctor could not measure says `not measured yet` and doctor's reason: the marker's own `reason`, or
+the EASY WORK area's item for it with what sets it, or the area's summary when neither trend could be measured, and
+`doctor gave no reason` when it gave none. A view narrower than Full (`Theme.width`) is too narrow for five tiles side
+by side and has one list instead, as beside the coach panel: each area in a tile of its own as a row, the area and its
+verdict at the left, then the thresholds' card and the easy training's card, every box card_gap from the next. Each list
+scrolls a block at a time, and a box the scroll cuts ends at the list's edge: the wheel moves the list under the
+pointer, the up and down keys the thresholds list, or the one list.
 
 The health pill carries a gold dot at its corner while any area's verdict is not sound, so a problem shows from every
 tab. A directive with view 14 opens the tab.
@@ -2733,12 +2739,15 @@ the tab never shows a model the engine would not spend, and a fit's r2 never ref
 refuses a fit with a best more than 3% above its curve, which then reaches the tab as no fit. The note's cases, each
 written as its status, then a dash and its bullets:
 
-- due, naming what made the fit unusable:
-  `Test due: FTP now 241 W - your 5, 10 and 20-minute bests of the last 90 days were not flat out - a 20-minute ride as hard as you can hold sets a new FTP`
-  when the bests fall on no curve or leave an implausible reserve, which steady efforts give, naming only the durations
-  the window has a best at (`your 5 and 20-minute bests`);
-  `too few hard 5 to 20-minute efforts in the last 90 days to check your FTP` when fewer than two bests reach the fit. A
-  pace curve asks for 20 minutes as hard as you can without stopping and names the threshold pace, and a swim's says
+- due, with the engine's reason:
+  `Test due: FTP now 241 W - your 5, 10 and 20-minute bests of the last 90 days were not flat out by heart rate - a 20-minute ride as hard as you can hold sets a new FTP`
+  when fewer than two of the bests were hard by heart rate, naming the durations heart rate judged not hard apart from
+  those that `had too little heart rate to judge them`; that the hard bests `don't fit one curve` when they fall on no
+  curve, or are `too far apart for both to have been flat out` when the curve through them leaves a reserve no athlete
+  holds, each naming only the bests the fit read; that it has
+  `fewer than two of your 5, 10 and 20-minute bests from the last 90 days, so it can't check your FTP yet` when fewer
+  than two durations hold a best. A pace curve asks for 20 minutes as hard as you can without stopping and names the
+  threshold pace; a swim's reason reads its 400 m and 200 m efforts, and its step says
   `a 400 m and a 200 m swum flat out set a new one`;
 - a threshold a told effort set (ADR 0032): `told FTP 200 W`, teal, with doctor's words for the told effort;
 - a derived threshold no heart rate judged: `FTP 114 W, not confirmed`, gold, with why it may stand on easy sessions and
@@ -2899,12 +2908,12 @@ session's exercises line standing as before.
 rows or note, in the words and units of `stride activity`'s cadence line (core `Cadence`), each phrase after the one
 before it as the work share's are: the session's rate while moving in the bright ink, then a row's work a stroke and the
 work blocks' rates in the muted ink:
-`stroke rate 24 strokes/min while rowing · 480 J a stroke · work blocks 28 · 29 · 30 strokes/min`. Each block reads
-every second from its start to the next block's, a block without a rate keeps its place as `-`, and past six blocks the
-row gives their count and range instead (`30 work blocks, 158 to 164 steps/min`), so a long run/walk takes no more rows
-than a short one. The window reads them from the session's stored stream by the rule the engine prints, so the numbers
-are the engine's. A session whose stored streams hold no cadence, or read 0 throughout, and a sport with none, has no
-rows: a ride without a cadence sensor is common and says nothing of the session, so its absence is not a note;
+`stroke rate 24 strokes/min while rowing - 480 J of work a stroke - work blocks 28 · 29 · 30 strokes/min`. Each block
+reads every second from its start to the next block's, a block without a rate keeps its place as `-`, and past six
+blocks the row gives their count and range instead (`30 work blocks, 158 to 164 steps/min`), so a long run/walk takes no
+more rows than a short one. The window reads them from the session's stored stream by the rule the engine prints, so the
+numbers are the engine's. A session whose stored streams hold no cadence, or read 0 throughout, and a sport with none,
+has no rows: a ride without a cadence sensor is common and says nothing of the session, so its absence is not a note;
 `stride activity` says what is known of it.
 
 The ghost overlay compares the live session against another of the same KIND — same sport, same unit — because an honest

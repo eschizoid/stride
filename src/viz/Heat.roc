@@ -250,7 +250,8 @@ Heat :: [].{
 	# the key's first words on a card with room for them, else "less"
 	less_of : Ui.Model, Scene.Measure -> Str
 	less_of = |model, measure| {
-		long = key_x(model) + measure(less_text, key_size, Data) + Theme.key_gap + U64.to_f32(List.len(levels) + 1) * (Theme.swatch + Theme.stack_gap) + Theme.key_gap + measure("more", key_size, Data)
+		run = Marks.run_box(Marks.swatch_run(Marks.key_after(key_x(model) + measure(less_text, key_size, Data)), key_y(model), key_size, List.len(levels) + 1))
+		long = Marks.label_x(run) + measure("more", key_size, Data)
 		if (long <= Theme.right_edge(model.win.w) - Theme.card_pad) less_text else "less"
 	}
 
@@ -269,7 +270,7 @@ Heat :: [].{
 	unscored_swatch : Ui.Model, Scene.Measure -> Try(Labels.Rect, [NoneShown])
 	unscored_swatch = |model, measure|
 		if List.any((layout(model)).cells, |c| unscored(model, c.h)) {
-			inline = Marks.swatch_box(Marks.label_x(key_box(model, measure)) + measure("more", key_size, Data) + Theme.key_gap + 4.0, key_y(model), key_size)
+			inline = Marks.swatch_box(Marks.key_after(Marks.label_x(key_box(model, measure)) + measure("more", key_size, Data)) + 4.0, key_y(model), key_size)
 			if (Marks.label_x(inline) + measure(unscored_text, key_size, Data) <= Theme.right_edge(model.win.w) - Theme.card_pad) Ok(inline) else Ok(Marks.swatch_box(key_left(model), unscored_row_y(model), key_size))
 		} else {
 			Err(NoneShown)
@@ -280,14 +281,14 @@ Heat :: [].{
 	unscored_row_y = |model| key_y(model) + key_size + 7.0
 
 	# the words' row of a swatch the key draws
-	row_of_swatch : Labels.Rect -> F32
-	row_of_swatch = |sw| sw.y - (key_size - Theme.swatch) / 2.0
+	row_of_swatch : Ui.Model, Labels.Rect -> F32
+	row_of_swatch = |model, sw| if (sw.y < unscored_row_y(model)) key_y(model) else unscored_row_y(model)
 
 	# the key's lowest row: the outlined day's own row once it moves there
 	key_bottom : Ui.Model, Scene.Measure -> F32
 	key_bottom = |model, measure|
 		match unscored_swatch(model, measure) {
-			Ok(sw) => row_of_swatch(sw) + key_size
+			Ok(sw) => row_of_swatch(model, sw) + key_size
 			Err(_) => key_y(model) + key_size
 		}
 
@@ -441,7 +442,7 @@ Heat :: [].{
 				List.concat(
 					[fix(Scene.data(less_of(model, measure), key_size, ink_faint), kx, key_y(model), Left), fix(Scene.data("more", key_size, ink_faint), Marks.label_x(key_box(model, measure)), key_y(model), Left)],
 					match unscored_swatch(model, measure) {
-						Ok(sw) => [fix(Scene.data(unscored_text, key_size, ink_faint), Marks.label_x(sw), row_of_swatch(sw), Left)]
+						Ok(sw) => [fix(Scene.data(unscored_text, key_size, ink_faint), Marks.label_x(sw), row_of_swatch(model, sw), Left)]
 						Err(_) => []
 					},
 				)

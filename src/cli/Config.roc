@@ -122,6 +122,15 @@ Config :: [].{
 	zones_remedy_export : Str
 	zones_remedy_export = Say.zones_remedy
 
+	# unset heart-rate zones, as every surface says them: doctor's config
+	# item and its ZONES area, and the missing_config envelope (Output)
+	zones_unset_words : Str
+	zones_unset_words = "your heart-rate zones are not set"
+
+	# what sets the zones on a home where bare `stride setup` proposes them
+	zones_setup_step : Str
+	zones_setup_step = "run `stride setup`, which proposes them from your activities' heart rates"
+
 	# The one key whose value is an ENUM rather than a number or free text. Validated at
 	# the WRITE for the same reason numeric_key is: a value nothing recognises would be
 	# read as unset at every read, which is a setting that appears to take and then does

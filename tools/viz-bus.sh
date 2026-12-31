@@ -412,7 +412,7 @@ stop_window
 q "DROP VIEW IF EXISTS weather_forecast;"
 launch
 await "the plan's weather with no forecast view" "SELECT weather FROM viz_focus WHERE view = 4 AND COALESCE(weather, '') <> ''"
-expect "today's weather when the forecast cannot be read" "could not read the forecast - run stride sync"
+expect "today's weather when the forecast cannot be read" "could not read the weather forecast - in a terminal: stride setup, then press U to update"
 
 # the update: a window that opens more than an hour after the last sync on
 # record runs one, once, as `stride sync --json`; a run that brought new

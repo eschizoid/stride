@@ -121,7 +121,6 @@ GateEmpty :: [].{
 # built-in face
 expect {
 	bad = GateKit.failures(GateEmpty.empty_judge(GateKit.measure), GateEmpty.empty_models)
-	dbg List.take_first(bad, 6)
 	bad == []
 }
 expect GateKit.failures(GateEmpty.empty_judge(GateKit.builtin_measure), GateEmpty.empty_models) == []

@@ -895,7 +895,7 @@ Command := [
 	exercises_usage = "exercises <words>... [without=<words>]... — the library's exercises your words find: a movement (pull, push, squat, hinge, lunge, carry, core), a muscle or body part (lats, back, legs), equipment (dumbbell, band, no equipment) or a name, e.g. `stride exercises pull with dumbbells`; without= leaves out a movement, muscle, equipment or name, e.g. without=squats"
 
 	tell_usage : Str
-	tell_usage = "tell <run|ride|row|swim> <effort|none> [--date=YYYY-MM-DD] [--open-water] — tell stride a recent best effort, e.g. run 5k/25:00, ride 20m/210W, row 5000m/21:40 or 20m/180W, swim 400m/8:10,200m/3:50"
+	tell_usage = "tell <run|ride|row|swim> <effort|none> [--date=YYYY-MM-DD] [--open-water] — tell stride a recent best effort, e.g. run 5k/25:00, ride 20min/210W, row 5000m/21:40 or 20min/180W, swim 400m/8:10,200m/3:50 - use your own race or best, never the example"
 
 	# a told effort's flags: the day it was made, and whether a swim's times
 	# were swum in open water; any other word is refused

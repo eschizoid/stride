@@ -324,7 +324,7 @@ Load :: [].{
 		# says so
 		ev_tile =
 			if loaded.e.day != "" {
-				{ top: loaded.e.name, sub: if (loaded.e.ahead == 0) ("today, ${loaded.e.day}") else "in ${I64.to_str(loaded.e.ahead)}d, ${loaded.e.day}" }
+				{ top: loaded.e.name, sub: Board.ev_when(loaded.e.ahead, loaded.e.day) }
 			} else if loaded.rd.ago >= 0 and loaded.rd.ago <= 7 {
 				{ top: loaded.rd.name, sub: "done, ${I64.to_str(loaded.rd.ago)}d ago" }
 			} else {
@@ -361,6 +361,8 @@ Load :: [].{
 				proj_keys: List.map_try!(ranges, |r| mkt!(Board.key_text(loaded.pe, Board.drawn(proj_days, r)), 11).map_ok(|t| { r, t }))?,
 				proj_check: List.map_try!(Board.check_key_text(proj.check), |l| mkt!(l, 11))?,
 				ev_tile_sub: mkt!(ev_tile.sub, 11)?,
+				ev_short: Board.ev_short_of(loaded.e.day, loaded.e.name, loaded.e.ahead, loaded.rd.name, loaded.rd.ago),
+				laid: Unlaid,
 				zero_note: mk!(Board.zero_text, 11)?,
 				ridden_found: loaded.rd.ago >= 0 and loaded.rd.ago <= 7 and loaded.e.day != "",
 				ridden_note: mkt!(Board.ev_line(head, loaded.rd.name, " done, ${I64.to_str(loaded.rd.ago)}d ago", 10.0), 10)?,
@@ -483,6 +485,7 @@ Load :: [].{
 				fam_months: loaded.cfm,
 				races: loaded.rb,
 				spine_idx: 0,
+				laid: Unlaid,
 			},
 			health: StateHealth.initial,
 			career_sports: loaded.cs,

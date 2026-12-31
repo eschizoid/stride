@@ -36,12 +36,14 @@ import Db
 import GateBoard
 import GateCareer
 import GateCurve
+import GateDays
 import GateEmpty
 import GateKit
 import GateLifts
 import GateLook
 import GateTrace
 import LiftFacts
+import Plan
 import GateWeeks
 import Health
 import Labels
@@ -334,7 +336,7 @@ Shapes :: [].{
 	board_fixtures : List(Fixture)
 	board_fixtures = {
 		a = GateKit.first_athlete
-		List.join(
+		series = List.join(
 			List.map(
 				board_series,
 				|s| List.join(
@@ -351,7 +353,26 @@ Shapes :: [].{
 				),
 			),
 		)
+		List.concat(series, failed_projection_fixtures)
 	}
+
+	# a plan lies ahead and its projection could not be read, so the key
+	# says the forecast failed and names its step; on a Full view and on the
+	# narrowest share beside the coach panel
+	failed_projection_fixtures : List(Fixture)
+	failed_projection_fixtures = {
+		a = GateKit.first_athlete
+		List.map(
+			List.keep_if(GateKit.sizes, |sz| Theme.full(sz.w) or GateKit.size_name(sz) == failed_projection_beside),
+			|sz| {
+				m = GateBoard.board_model(GateKit.athlete_model(a, sz), a, 0, 30, 2)
+				{ name: "form with a failed projection at ${GateKit.size_name(sz)}", model: { ..m, board: { ..m.board, proj: [], proj_check: [], ev_tile_proj: [], proj_keys: List.map([30.U64, 60, 90], |r| { r, t: GateBoard.txt(Board.key_text("2026-11-19", []), 11.0) }) } }, empty: "" }
+			},
+		)
+	}
+
+	failed_projection_beside : Str
+	failed_projection_beside = "500x566"
 
 	# ── the lifts tab ───────────────────────────────────────────────────────
 	# a lift whose daily estimates stand in the same ratio to its heaviest
@@ -712,6 +733,7 @@ Shapes :: [].{
 	owned_of : Ui.Model, Scene.Measure -> List(Labels.Owned)
 	owned_of = |m, face|
 		if (m.view == 14) Health.owned(m, face)
+		else if (m.view == 4) Plan.owned(m, face)
 		else if (m.view == Settings.view) Settings.owned(m, face)
 		else if (m.view == 0) Board.owned(m, face)
 		else if (m.view == 1) Curve.owned(m, face)
@@ -724,6 +746,7 @@ Shapes :: [].{
 	marks_of : Ui.Model, Scene.Measure -> List(Labels.Mark)
 	marks_of = |m, face|
 		if (m.view == 14) Health.marks(m, face)
+		else if (m.view == 4) Plan.marks(m)
 		else if (m.view == Settings.view) Settings.marks(m, face)
 		else if (m.view == 0) Board.marks(m)
 		else if (m.view == 1) Curve.marks(m, face)
@@ -734,7 +757,17 @@ Shapes :: [].{
 		else Strength.marks(m, face)
 
 	fixtures : List(Fixture)
-	fixtures = List.join([career_fixtures, board_fixtures, lifts_fixtures, weeks_fixtures(6), weeks_fixtures(7), power_fixtures, trace_fixtures, health_fixtures, settings_fixtures])
+	fixtures = List.join([career_fixtures, board_fixtures, lifts_fixtures, weeks_fixtures(6), weeks_fixtures(7), power_fixtures, trace_fixtures, health_fixtures, settings_fixtures, plan_fixtures])
+
+	# the plan's steps owed the engine: a forecast that could not be read
+	# and a week not yet analyzed, with Strava not connected, so a coach
+	# agent's words stand for the step
+	plan_fixtures : List(Fixture)
+	plan_fixtures = {
+		read = List.keep_if(GateDays.plan_models, |e| Str.contains(e.name, "forecast could not be read"))
+		unscored = |m| { ..m, plan: { ..m.plan, week_tss: { ..m.plan.week_tss, analyzed: Bool.False } } }
+		List.join(List.map(read, |e| [{ name: e.name, model: e.model, empty: "" }, { name: "${e.name}, its week not analyzed", model: unscored(e.model), empty: "" }]))
+	}
 
 	has_digit : Str -> Bool
 	has_digit = |s| List.any(Str.to_utf8(s), |b| b >= '0' and b <= '9')
@@ -933,23 +966,46 @@ expect {
 # over every shape: each step reads in the coach's words (core Say).
 expect Shapes.failures(|f| List.keep_oks(Shapes.owned_of({ ..f.model, coach: { ..f.model.coach, on: Bool.True, found: Bool.True, agents: { claude: Bool.True, codex: Bool.False, agy: Bool.False } } }, GateKit.measure), |o| if (Say.names_command(o.key)) Ok("${o.key} names a stride command beside a coach") else Err(Clean)), Shapes.fixtures) == []
 
+# A failed projection is among the shapes on a Full view and beside the
+# coach panel, and its key draws the coach's words beside a coach agent and
+# the terminal step without one: always on a Full view, and beside the
+# panel unless it gives way with the notes past the first.
+expect {
+	failed = Shapes.failed_projection_fixtures
+	coached = |m| { ..m, coach: { ..m.coach, on: Bool.True, found: Bool.True, agents: { claude: Bool.True, codex: Bool.False, agy: Bool.False } } }
+	draws = |m, t| List.any(Shapes.owned_of(m, GateKit.measure), |o| GateKit.opens(o.key, t)) or (!(Theme.full(m.win.w)) and GateBoard.dropped_note(m, Key))
+	List.any(failed, |f| Theme.full(f.model.win.w))
+		and List.any(failed, |f| GateKit.size_name({ w: f.model.win.w, h: f.model.win.h }) == Shapes.failed_projection_beside)
+		and List.all(failed, |f| draws(coached(f.model), "the forecast could not be worked out - ask the coach why") and draws(f.model, "the forecast could not be worked out - in a terminal: stride project shows why"))
+}
+
 # One pass over every shape in the window's face: the label gate (no two
 # texts overlap, none leaves its region or covers a shape but its own, the
 # wording rule holds), the shape properties, and for the views GateLook
 # holds the shared look.
 expect {
 	w = Shapes.one_pass(GateKit.measure, Bool.True, |_| Bool.True, Shapes.fixtures)
-	w.labels == [] and w.shape == [] and w.look == []
+	fails = List.join([w.labels, w.shape, w.look])
+	if List.is_empty(fails) {
+		Bool.True
+	} else {
+		dbg List.take_first(fails, 40)
+		Bool.False
+	}
 }
 
 # One pass in the built-in face: the shape properties over every shape,
 # and the shared look over the narrow sizes of the views it holds, where
-# the built-in face's wider glyphs first run out of room. It gives up the
-# label gate in that face, which the views' own gates hold, and the shared
-# look at the wider sizes in that face.
+# the built-in face's wider glyphs first run out of room.
 expect {
 	w = Shapes.one_pass(GateKit.builtin_measure, Bool.False, |f| Theme.narrow(f.model.win.w), List.map(Shapes.fixtures, |f| { ..f, model: GateKit.builtin_model(f.model) }))
-	w.shape == [] and w.look == []
+	fails = List.concat(w.shape, w.look)
+	if List.is_empty(fails) {
+		Bool.True
+	} else {
+		dbg List.take_first(fails, 40)
+		Bool.False
+	}
 }
 
 # the new athlete's running week, whose one session scored no load, reads
@@ -990,10 +1046,10 @@ expect {
 # on every shape's career pages the composition strip spans the plots'
 # width and its legend sits under it, every entry clear of the others and
 # inside the strip's card, in both faces; the no power meter shape's
-# rowing, a narrow segment, is named in the legend
+# rowing, a narrow segment, is named in the legend, by itself or among the
+# sports its `other` item lists
 expect {
-	rowing = |f| List.any(GateCareer.strip_band(f.model, GateKit.measure), |p| p.item.text == "rowing")
-	dbg ("989", List.take_first(List.map(List.drop_if(Shapes.career_fixtures, |f| GateCareer.strip_lined(f.model, GateKit.measure) and GateCareer.strip_lined(f.model, GateKit.builtin_measure)), |f| f.name), 3), List.take_first(List.join(List.map(Shapes.career_fixtures, |f| GateCareer.legend_failures(f.model, GateKit.measure))), 3), List.take_first(List.map(List.drop_if(List.keep_if(Shapes.career_fixtures, |f| Str.starts_with(f.name, "no power meter career")), rowing), |f| f.name), 3))
+	rowing = |f| List.any(GateCareer.strip_band(f.model, GateKit.measure), |p| p.item.text == "rowing" or (Str.starts_with(p.item.text, "other (") and Str.contains(p.item.text, "rowing")))
 	List.all(Shapes.career_fixtures, |f| GateCareer.strip_lined(f.model, GateKit.measure) and GateCareer.strip_lined(f.model, GateKit.builtin_measure))
 		and List.all(Shapes.career_fixtures, |f| GateCareer.legend_failures(f.model, GateKit.measure) == [] and GateCareer.legend_failures(f.model, GateKit.builtin_measure) == [])
 		and List.all(List.keep_if(Shapes.career_fixtures, |f| Str.starts_with(f.name, "no power meter career")), rowing)
@@ -1139,9 +1195,9 @@ expect {
 }
 
 # a view narrower than Full (Theme.width), as every share beside the coach
-# panel is, has one list: each area's tile as a row, then the thresholds'
-# card and the easy training's card, each under its heading, every box its
-# own; a Full view, every window of the views' own, stands the five tiles
+# panel is, has one list: the checks as rows of one card, then the
+# thresholds' card and the easy training's card, each under its heading;
+# a Full view, every window of the views' own, stands the areas' tiles
 # side by side over two cards
 expect {
 	rich = List.keep_if(Shapes.health_fixtures, |f| Str.starts_with(f.name, "rich health at"))
@@ -1155,7 +1211,7 @@ expect {
 	tops = |f| List.map(List.take_first(Health.boxes(f.model, GateKit.measure), 2), |b| b.key)
 	!(List.is_empty(narrow)) and !(List.is_empty(wide)) and List.all(narrow, |f| GateKit.beside(f.model.win)) and List.all(wide, |f| !(GateKit.beside(f.model.win)))
 		and List.all(narrow, |f| parts(f) == { cards: 0, lists: [5 + 2 + 4 + 4] })
-		and List.all(List.keep_if(narrow, |f| f.model.health.off.thr == 0), |f| tops(f) == ["the DATA tile", "the SCORING tile"])
+		and List.all(List.keep_if(narrow, |f| f.model.health.off.thr == 0), |f| List.take_first(tops(f), 1) == ["the checks card"])
 		and List.all(wide, |f| parts(f) == { cards: 5, lists: [4, 4] })
 }
 
@@ -1349,4 +1405,17 @@ expect {
 	Chrome.answers(on) and Chrome.answers(chosen("claude")) and !(Chrome.answers(none)) and !(Chrome.answers(chosen("shell"))) and !(Chrome.answers(chosen("codex")))
 		and !(Chrome.answers({ ..on, coach: { ..on.coach, on: Bool.False } }))
 		and Chrome.first_run_text(Chrome.answers(chosen("shell"))) == Chrome.first_run_text(Bool.False)
+}
+
+# At the default window with the coach panel open at the default split,
+# and on every larger window, no chart hides: form, power and the trace
+# draw their charts for every fixture athlete (Chrome.keeps_charts).
+expect {
+	big = List.keep_if(Shapes.fixtures, |f| Chrome.keeps_charts(f.model.win))
+	hides = |f|
+		if (f.model.view == 0) Board.plot_gone(f.model)
+		else if (f.model.view == 1) Curve.has_records(f.model) and (Curve.story(f.model, GateKit.measure)).hidden != Drawn
+		else if (f.model.view == 2) Trace.plot_gone(f.model, GateKit.measure)
+		else Bool.False
+	!(List.is_empty(big)) and List.any(big, |f| f.model.win.w == 500.0) and !(List.any(big, hides))
 }

@@ -1,5 +1,6 @@
 import core.Fmt
 import core.Races
+import core.Say
 import core.Sports
 import core.Units
 import Db
@@ -145,10 +146,11 @@ CareerRaces :: [].{
 	note_text : Str
 	note_text = "Each time is the fastest stretch inside a run. A hard run (a quarter of it above zone 3) or a race you marked also predicts your times at nearby distances: ask the coach for them."
 
-	# the note as a page says it: with no coach agent at hand, the
-	# predictions are not offered as something to ask for
+	# the note as a page says it: the predictions are the coach's to read
+	# with a coach agent at hand, and the command that prints them in a
+	# terminal without one
 	note_said : Bool -> Str
-	note_said = |agent| if (agent) note_text else Str.replace_each(note_text, ": ask the coach for them.", ".")
+	note_said = |agent| Say.coach_or(agent, note_text, Str.replace_each(note_text, ": ask the coach for them.", " - `stride pace-curve 90 Run` shows them."))
 
 	# the room between the title's top and the column heads', between rows,
 	# and between the note's lines
@@ -303,4 +305,4 @@ per_km : Str
 per_km = Sports.pace_label_for(Metric, "Run")
 
 # the note under the races table names no terminal command
-expect !(Str.contains(CareerRaces.note_text, "stride ")) and Str.contains(CareerRaces.note_said(Bool.True), "the coach") and !(Str.contains(CareerRaces.note_said(Bool.False), "coach")) and Str.ends_with(CareerRaces.note_said(Bool.False), "nearby distances.")
+expect !(Str.contains(CareerRaces.note_text, "stride ")) and Str.contains(CareerRaces.note_said(Bool.True), "the coach") and !(Str.contains(CareerRaces.note_said(Bool.False), "coach")) and Str.ends_with(CareerRaces.note_said(Bool.False), "nearby distances - in a terminal: stride pace-curve 90 Run shows them.")

@@ -38,8 +38,8 @@ step whose `needs` is empty. A rerun resumes at the first step not done (`steps`
    - Swimming: "Do you know your times for 400 and 200 front crawl, each swum as hard as you could, from the last couple
      of months? Tell me both, like '400 in 8:10 and 200 in 3:50', and whether the pool was metres or yards."
 
-   Pass the answer as it was given, in the form the key takes: `run_effort=5k/32:00`, `ride_effort=20m/210W` (or
-   `60m/...` for an hour), `row_effort=5000m/21:40` or `row_effort=20m/180W`, `swim_effort=400m/8:10,200m/3:50` (or
+   Pass the answer as it was given, in the form the key takes: `run_effort=5k/32:00`, `ride_effort=20min/210W` (or
+   `60min/...` for an hour), `row_effort=5000m/21:40` or `row_effort=20min/180W`, `swim_effort=400m/8:10,200m/3:50` (or
    `400yd/...,200yd/...`). Never press for an answer and never invent or round one into the range: when the athlete has
    none, cannot say, or would rather not, pass `<sport>_effort=none`, which setup keeps so it asks no more. A refusal
    (`effort_out_of_range`, `effort_implausible`, `bad_effort`) carries a plain `error.message` saying why and what sets

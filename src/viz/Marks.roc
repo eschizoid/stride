@@ -573,6 +573,28 @@ Marks :: [].{
 			stroke(List.concat(ring, List.take_first(ring, 1)), Theme.hair_w, color)
 		}
 
+	# A projected bar: its box's edges hair_w wide just inside it, each cut
+	# into dashes dash_on long and dash_off apart from the edge's start, so
+	# an edge shorter than one dash and its gap stays whole.
+	dashed_outline : Rect, Color.Rgba -> List(Shape)
+	dashed_outline = |b, color|
+		if b.w <= Theme.hair_w or b.h <= Theme.hair_w {
+			[]
+		} else {
+			hw = Theme.hair_w
+			runs = |len| if (len <= Theme.dash_on + Theme.dash_off) [{ a: 0.0, l: len }] else List.map(dash_starts(0.0, len, []), |a| { a, l: F32.min(Theme.dash_on, len - a) })
+			across = |y| List.map(runs(b.w), |r| { x: b.x + r.a, y, w: r.l, h: hw })
+			down = |x| List.map(runs(b.h), |r| { x, y: b.y + r.a, w: hw, h: r.l })
+			List.join(List.map(List.join([across(b.y), across(b.y + b.h - hw), down(b.x), down(b.x + b.w - hw)]), |d| block(d, color)))
+		}
+
+	# a key's square for a bar drawn outlined, plain or dashed
+	swatch_outline : Rect, Color.Rgba -> List(Shape)
+	swatch_outline = |b, color| bar_outline({ x: b.x, y: b.y, w: Theme.swatch, h: Theme.swatch }, color)
+
+	swatch_dashed : Rect, Color.Rgba -> List(Shape)
+	swatch_dashed = |b, color| dashed_outline({ x: b.x, y: b.y, w: Theme.swatch, h: Theme.swatch }, color)
+
 	Part : { len : F32, color : Color.Rgba }
 
 	# A stack's parts along its axis from the base: each starts where the
@@ -1242,6 +1264,11 @@ Marks :: [].{
 
 	line_room : F32
 	line_room = Theme.key_line_w + Theme.key_gap
+
+	# the gap between a key's group word and the first mark of its group,
+	# a mark's own gap to its name
+	word_gap : F32
+	word_gap = Theme.key_gap
 
 	# ── a chart's key row ──────────────────────────────────────────────────
 	# Every chart's key is one row of items: each its mark (a line for a
@@ -2108,4 +2135,13 @@ expect {
 		_ => Bool.False
 	}
 	banded and Marks.circle_band({ x: 0.0, y: 0.0 }, 10.0, 0.0, Theme.ink) == []
+}
+
+# a projected bar's outline is dashes along its four edges, each inside
+# the box, a short edge whole
+expect {
+	ds = List.map(Marks.dashed_outline({ x: 0.0, y: 0.0, w: 10.0, h: 20.0 }, Theme.ctl_c), Marks.bounds)
+	thin = List.map(Marks.dashed_outline({ x: 0.0, y: 0.0, w: 3.0, h: 6.0 }, Theme.ctl_c), Marks.bounds)
+	List.len(ds) == 10 and List.all(ds, |r| r.x >= 0.0 and r.y >= 0.0 and r.x + r.w <= 10.01 and r.y + r.h <= 20.01)
+		and List.len(thin) == 4 and Marks.dashed_outline({ x: 0.0, y: 0.0, w: 1.0, h: 6.0 }, Theme.ctl_c) == []
 }

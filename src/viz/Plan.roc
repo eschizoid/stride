@@ -4,7 +4,6 @@ import Marks
 import core.Fmt
 import core.Say
 import core.Sports
-import core.Say
 import core.Units
 import core.Weather
 import Chart
@@ -103,14 +102,19 @@ Plan :: [].{
 
 	# The right-hand status word of a ladder row. A session completed by an
 	# activity from another day names that day, so the row does not imply
-	# the work happened on the date it was prescribed for.
+	# the work happened on the date it was prescribed for. A session on a day
+	# gone by that nobody did reads "not done", never "open", which reads as
+	# still to come; "open" stays for the days ahead.
+	not_done_text : Str
+	not_done_text = "not done"
+
 	status_text : Db.PlanRow -> Str
 	status_text = |p| match kind_of(p) {
 		Done => if (p.done_day != "" and p.done_day != p.day) "done ${p.done_day}" else "done"
 		Substituted => "skipped"
 		Skipped => "skipped"
 		Rested => "rested"
-		Open => if (p.today) "" else "open"
+		Open => if (p.today) "" else if (p.past) not_done_text else "open"
 		Future => ""
 		NoSession => ""
 		Unlinked => unplanned_text
@@ -206,7 +210,7 @@ Plan :: [].{
 	# today the card says so, and with no activity on record at all it names
 	# the first run instead. An unlinked activity is never today's card: it
 	# lists in the ladder, as `week` lists it.
-	today_card : Ui.Model -> { today : Db.PlanRow, head : Str, dlines : List(Str), rlines : List(Str), h : F32 }
+	today_card : Ui.Model -> { today : Db.PlanRow, head : Str, dlines : List(Str), rlines : List(Str), alines : List(Str), h : F32 }
 	today_card = |model| {
 		plan = model.plan.rows
 		win_w = model.win.w
@@ -221,8 +225,17 @@ Plan :: [].{
 		cols = if (card_cell(model) == Blank or !(wx_shown(model))) Wrap.cols_for(win_w - 160.0, 7.8) else Wrap.cols_for(wx_x(model) - 16.0 - 76.0, 7.8)
 		dlines = Wrap.fit(body, cols, if (narrow(win_w)) 3 else 6)
 		rlines = Wrap.fit(note, cols + 8, if (narrow(win_w)) 1 else 3)
-		h = 46.0 + U64.to_f32(List.len(dlines)) * 19.0 + U64.to_f32(List.len(rlines)) * 16.0 + 14.0
-		{ today, head, dlines, rlines, h }
+		# a forecast's absence says why on the head line where it fits beside
+		# the head at a generous advance per character, else on lines of its
+		# own under the card's words, whole
+		beside = |w| 76.0 + U64.to_f32(Str.count_utf8_bytes(head)) * 9.0 + 16.0 + U64.to_f32(Str.count_utf8_bytes(w)) * 7.2 <= Theme.right_edge(win_w) - Theme.card_pad
+		alines =
+			match card_absent(model) {
+				Ok(w) if !(beside(w)) => Wrap.wrap(w, cols + 8)
+				_ => []
+			}
+		h = 46.0 + U64.to_f32(List.len(dlines)) * 19.0 + U64.to_f32(List.len(rlines)) * 16.0 + U64.to_f32(List.len(alines)) * 16.0 + 14.0
+		{ today, head, dlines, rlines, alines, h }
 	}
 
 	# a ladder row's prescription lines: the whole prescription, wrapped
@@ -444,16 +457,17 @@ Plan :: [].{
 	row_heights = |model| List.map2(model.plan.rows, wx_twos(model), |p, two| row_height(p, row_cols(model, p.past), text_drop(model.win.w), two))
 
 	# The list opens on the day the plan is read for: its first day gone by
-	# that is still open, else today, else the first day ahead, with the
-	# rows before it counted above. Load sets the offset to at_today, which
-	# asks for that row; a scroll sets a pixel offset from the list's top.
+	# whose session is still open (a rest day that passed without load is
+	# rested, not open), else today, else the first day ahead, with the rows
+	# before it counted above. Load sets the offset to at_today, which asks
+	# for that row; a scroll sets a pixel offset from the list's top.
 	at_today : F32
 	at_today = -1.0
 
 	anchor_row : Ui.Model -> U64
 	anchor_row = |model| {
 		rows = model.plan.rows
-		open_past = List.find_first_index(rows, |p| p.past and p.status == "open")
+		open_past = List.find_first_index(rows, |p| p.past and kind_of(p) == Open)
 		today = List.find_first_index(rows, |p| p.today)
 		ahead = List.find_first_index(rows, |p| !(p.past))
 		(open_past ?? (today ?? (ahead ?? 0)))
@@ -480,7 +494,13 @@ Plan :: [].{
 	# today's card with no plan: ask the coach where an agent is at hand,
 	# else the command that plans a day, said as a step in a terminal
 	no_plan_said : Bool -> Str
-	no_plan_said = |agent| Say.coach_or(agent, no_plan_text, "no plan for today - `stride plan add <day> <type> <title>`")
+	no_plan_said = |agent| Say.coach_or(agent, no_plan_text, "no plan for today - `${plan_add_form}`")
+
+	# the command that plans a session, in plain placeholders and never an
+	# example session, which would be stride prescribing one (ADR 0012); its
+	# four words are the ones `stride plan add` needs (E2eWindow runs it)
+	plan_add_form : Str
+	plan_add_form = "stride plan add <date> <type> \"<what you'll do>\" \"<why>\""
 
 	hint_text : Str
 	hint_text = "week / log / year modes   wheel or up/down scroll   TAB ${Chrome.tab_word(4)}   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
@@ -514,7 +534,7 @@ Plan :: [].{
 
 	head_beside : Ui.Model -> Bool
 	head_beside = |model| {
-		label = quest_label(model.plan.week.done, model.plan.week.total)
+		label = quest_label((week_count(model)).done, (week_count(model)).total)
 		est = |s, adv| U64.to_f32(Str.count_utf8_bytes(s)) * adv
 		end = if (label == "") Theme.right_edge(model.win.w) else pips_x(model.win.w) - 10.0 - est(label, 7.4)
 		Days.title_x + est(title_text, 8.6) + Theme.group_gap <= end
@@ -631,12 +651,12 @@ Plan :: [].{
 	unscored_week_text : Str
 	unscored_week_text = "this week's load is not scored yet - `stride analyze`, then press R"
 
-	# the strip as the window says it: its step in the coach's words beside
-	# a coach agent, and as a terminal step without one (core Say)
+	# the strip as the window says it: a week not yet analyzed names its step
+	# as the window takes it (window_step)
 	strip_said : Ui.Model -> Str
 	strip_said = |model| {
 		s = strip_text(model.plan.week_tss, Chrome.answers(model))
-		if (s == unscored_week_text) Say.coach_or(Chrome.answers(model), "this week's load is not scored yet - ask the coach to score your activities, then press R", s) else s
+		if (s == unscored_week_text) window_step(model, "this week's load is not scored yet - press U to update", "this week's load is not scored yet - ask the coach to score your activities, then press R", s) else s
 	}
 
 	# The pip under the pointer says its day and what its shade means, in the
@@ -649,7 +669,7 @@ Plan :: [].{
 		today = List.find_first_index(List.map([0, 1, 2, 3, 4, 5, 6], |i| List.any(model.plan.rows, |p| p.wi == i and p.today)), |t| t)
 		over = List.find_first_index(List.map([0, 1, 2, 3, 4, 5, 6], |i| pip_box(model.win.w, i)), |b| model.mouse_x >= b.x and model.mouse_x <= b.x + b.w and model.mouse_y >= b.y - 4.0 and model.mouse_y <= b.y + b.h + 16.0)
 		match over {
-			Ok(i) if model.plan.week.total > 0 => {
+			Ok(i) if (week_count(model)).planned > 0 => {
 				k = (List.get(kinds, i)) ?? NoSession
 				day = (List.get(names, i)) ?? ""
 				Ok("${day}: ${if (today == Ok(i)) "today, " else ""}${kind_word(k)}")
@@ -671,6 +691,22 @@ Plan :: [].{
 			NoSession => "nothing planned"
 			Unlinked => "nothing planned"
 		}
+
+	# The week's planned sessions as the engine's adherence counts them
+	# (`stride plan`): every planned day of this Monday-started week, a rest
+	# day that passed without load (Rested) taken out of what is owed, and
+	# the sessions done. `planned` keeps every planned day, the rested ones
+	# included, for the pips.
+	week_count : Ui.Model -> { done : I64, total : I64, planned : I64 }
+	week_count = |model| week_count_of(model.plan.rows)
+
+	week_count_of : List(Db.PlanRow) -> { done : I64, total : I64, planned : I64 }
+	week_count_of = |all| {
+		rows = List.keep_if(all, |p| p.wi >= 0 and p.wi <= 6 and kind_of(p) != Unlinked)
+		n = |keep| U64.to_i64_wrap(List.len(List.keep_if(rows, keep)))
+		planned = n(|_p| Bool.True)
+		{ done: n(|p| kind_of(p) == Done), total: planned - n(|p| kind_of(p) == Rested), planned }
+	}
 
 	# the quest label: how many of the week's planned sessions are done, so
 	# sessions done without a plan are never read as missing from it
@@ -821,9 +857,19 @@ Plan :: [].{
 		}
 
 	# the forecast view or the clock did not answer: an older database, or a
-	# damaged one; `stride sync` migrates the database and fetches again
+	# damaged one, which a sync migrates before it fetches again
 	unreadable_text : Str
-	unreadable_text = "could not read the forecast - run stride sync"
+	unreadable_text = "could not read the weather forecast"
+
+	unreadable_said : Ui.Model -> Str
+	unreadable_said = |model| window_step(model, "${unreadable_text} - press U to update", "${unreadable_text} - ask the coach to connect Strava, then press U to update", "${unreadable_text} - `stride setup`, then press U to update")
+
+	# A step the window owes the engine, as the window says it: U where
+	# Strava is connected, since U's sync migrates the database and settles
+	# analyze; else the coach's words beside a coach agent; else the
+	# terminal's step, each command read plainly (core Say).
+	window_step : Ui.Model, Str, Str, Str -> Str
+	window_step = |model, sync, coach, terminal| if (model.settings.stored.connected) sync else Say.coach_or(Chrome.answers(model), coach, terminal)
 
 	another_place_text : Str
 	another_place_text = "forecast is for another place"
@@ -962,9 +1008,17 @@ Plan :: [].{
 			walk.out
 		}
 
-	# today's card's block: today's cell, unless the window has no data
+	# today's card's block: today's cell, unless the window has no data,
+	# a forecast that could not be read saying its step as the window takes
+	# it (window_step)
 	card_cell : Ui.Model -> Cell
-	card_cell = |model| if (Chrome.first_run(model)) Blank else cell(model.plan.wx, model.units, model.plan.wx.today)
+	card_cell = |model|
+		if Chrome.first_run(model) {
+			Blank
+		} else {
+			c = cell(model.plan.wx, model.units, model.plan.wx.today)
+			if (c == Absent(unreadable_text)) Absent(unreadable_said(model)) else c
+		}
 
 	# the sky in a word, as the focus row names it
 	sky_word : Sky -> Str
@@ -1033,8 +1087,9 @@ Plan :: [].{
 		# the quest label counts the done sessions beside the pips, and the
 		# title shares their row; where the row cannot hold both, the two
 		# take the row under the control (head_drop)
-		qt = model.plan.week.total
-		qd = model.plan.week.done
+		wc = week_count(model)
+		qt = wc.total
+		qd = wc.done
 		complete = qd >= qt
 		quest_text = match pip_said(model) {
 			Ok(t) => t
@@ -1044,7 +1099,7 @@ Plan :: [].{
 		quest_at = if (beside) { x: pips_x(win_w) - 10.0, y: 72.0 } else { x: pips_end(win_w), y: title_row_y + 2.0 }
 		quest = if (quest_text == "") [] else [fix(Scene.data(quest_text, 11.0, if (complete) Chart.color(Reward) else ink_muted), quest_at.x, quest_at.y, Right, panel)]
 		# each pip's weekday under it, so a pip reads as its day
-		days = if (qt <= 0) [] else List.map_with_index(day_initials, |d, i| fix(Scene.data(d, 11.0, ink_faint), (pip_box(win_w, i)).x + pip_w / 2.0, 81.0, Center, panel))
+		days = if (wc.planned <= 0) [] else List.map_with_index(day_initials, |d, i| fix(Scene.data(d, 11.0, ink_faint), (pip_box(win_w, i)).x + pip_w / 2.0, 81.0, Center, panel))
 		head = if (beside) [fix(Scene.prepared(model.plan.title, title_text, 15.0, Prose, ink_muted), Days.title_x, 70.0, Left, panel)] else [fix(Scene.prepared(model.plan.title, title_text, 15.0, Prose, ink_muted), Theme.edge_l, title_row_y, Left, panel)]
 		card = today_card(model)
 		cb = card_box(model, card.h)
@@ -1056,6 +1111,7 @@ Plan :: [].{
 			# a card with no forecast says why on its head line, right-aligned to
 			# the card's inside right edge; a forecast draws its block
 			match card_absent(model) {
+				Ok(_) if !(List.is_empty(card.alines)) => List.map_with_index(card.alines, |ln, i| fix(Scene.data(ln, 11.0, ink_faint), 76.0, card_head_y(model) + 22.0 + nd * 19.0 + 4.0 + U64.to_f32(List.len(card.rlines) + i) * 16.0, Left, cb))
 				Ok(words) => [fix(Scene.data(words, 11.0, ink_faint), cb.x + cb.w - Theme.card_pad, card_head_y(model) + 2.0, Right, cb)]
 				Err(_) => line_texts(measure, card_lines(model), wx_x(model), card_wx_y(model), cb)
 			},
@@ -1131,7 +1187,7 @@ Plan :: [].{
 		List.join([
 			Chrome.marks(model),
 			Days.chip_marks,
-			if (model.plan.week.total > 0) [{ key: "the done pips", box: { x: pips_x(model.win.w), y: 70.0, w: 7.0 * (pip_w + 4.0) - 4.0, h: 8.0 } }] else [],
+			if ((week_count(model)).planned > 0) [{ key: "the done pips", box: { x: pips_x(model.win.w), y: 70.0, w: 7.0 * (pip_w + 4.0) - 4.0, h: 8.0 } }] else [],
 			boxes(model),
 			[{ key: "today's stripe", box: stripe_box(model, card.h) }],
 			List.map(rows, |r| { key: "the ${r.p.day} type pill", box: type_pill(r.top) }),
@@ -1186,12 +1242,13 @@ Plan :: [].{
 	frame_shapes : Ui.Model -> List(Marks.Shape)
 	frame_shapes = |model| {
 		win_w = model.win.w
-		qt = model.plan.week.total
-		complete = qt > 0 and model.plan.week.done >= qt
+		wc = week_count(model)
+		qt = wc.total
+		complete = qt > 0 and wc.done >= qt
 		t9 = model.tick % 40
 		tri9 = (if (t9 < 20) (U64.to_f32(t9)) else U64.to_f32(40 - t9)) / 20.0
 		pips =
-			if qt > 0 {
+			if wc.planned > 0 {
 				List.join(List.map_with_index(week_kinds(model.plan.rows), |k, i| Marks.capsule(pip_box(win_w, i), if (complete and k == Done) Marks.fade_in(Chart.color(Reward), Theme.a_focus, (200.0 + tri9 * 55.0) / 255.0) else pip_color(k))))
 			} else {
 				[]
@@ -1247,6 +1304,8 @@ Plan :: [].{
 	expect status_text({ ..blank_row, status: "done", done_day: "2026-11-03" }) == "done 2026-11-03"
 	expect status_text({ ..blank_row, status: "done", done_day: "2026-11-02" }) == "done"
 	expect status_text({ ..blank_row, past: Bool.False, today: Bool.True }) == ""
+	# a session on a day gone by, not done, says so; today's says nothing yet
+	expect status_text({ ..blank_row, past: Bool.True, status: "open" }) == "not done" and status_text({ ..blank_row, past: Bool.False, today: Bool.True, status: "open" }) == ""
 
 	expect result_text({ ..blank_row, status: "done", act_name: "Ride", act_secs: 3600, act_load: 62, tgt_reps: 2, tgt_dur_s: 900, tgt_watts: 225.0, det_reps: 2, det_dur_s: 905, det_watts: 228.0 }) == "Ride - 1 h - load 62 - 2x15:05 @ 228W - 101% of 2x15:00 @ 225W"
 	expect result_text({ ..blank_row, status: "done", act_name: "Ride", act_secs: 3600, act_load: 62, tgt_reps: 2, tgt_dur_s: 900, tgt_watts: 225.0 }) == "Ride - 1 h - load 62 - target 2x15:00 @ 225W, no power intervals detected"
@@ -1281,8 +1340,16 @@ Plan :: [].{
 	expect row_height({ ..blank_row, past: Bool.False, detail: "2 x 15 at threshold" }, 60, 0.0, Bool.False) == row_pitch and row_height({ ..blank_row, status: "done", act_name: "Ride", act_secs: 3600, act_load: 62 }, 60, 0.0, Bool.False) == row_pitch and row_height({ ..blank_row, past: Bool.False, detail: "easy" }, 60, 0.0, Bool.True) == row_pitch + wx_line2
 	# no plan for today asks the coach where an agent is at hand, and names
 	# the step in a terminal where none is
-	expect no_plan_said(Bool.True) == "no plan for today - ask the coach" and no_plan_said(Bool.False) == "no plan for today - in a terminal: stride plan add <day> <type> <title>"
+	expect no_plan_said(Bool.True) == "no plan for today - ask the coach" and no_plan_said(Bool.False) == "no plan for today - in a terminal: stride plan add <date> <type> \"<what you'll do>\" \"<why>\""
 	expect quest_label(0, 4) == "0 of 4 planned done" and quest_label(4, 4) == "week complete" and quest_label(0, 0) == ""
+	# a rest day that passed without load is no session owed, as the
+	# engine's adherence reads it: three done and one rested is the week done
+	expect {
+		d = |i| { ..blank_row, wi: i, past: Bool.True, status: "done" }
+		rested = { ..blank_row, wi: 3, past: Bool.True, typ: "rest", status: "open", day_load_known: Bool.True, day_load: 0.0 }
+		wc = week_count_of([d(0), d(1), d(2), rested])
+		wc == { done: 3, total: 3, planned: 4 } and quest_label(wc.done, wc.total) == "week complete"
+	}
 	# the coach corner: no line until a directive exists, then what the coach
 	# did, with its time when the time is known and its day when that is not
 	# today, never a masked clock; a failed read said as such
