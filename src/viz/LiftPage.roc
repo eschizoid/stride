@@ -63,30 +63,42 @@ LiftPage :: [].{
 
 	# The title row is every view's (Chrome.title_row): the lead, prose at
 	# Theme.lead_size, and the mode switch right-aligned on the content's
-	# right edge, on the lead's line where both fit and on the line under
-	# it where they do not; the cards stand under the row, lower by its drop.
-	# On the athlete's own lifts the switch gives way where it would lower
-	# the cards: the page stands where it stands without it, and the coach's
-	# picks open through the coach. On the picks it always shows, the way
-	# back. The row is laid out in the window's own fonts, as the cards
-	# under it are (LiftFacts.page), whatever face measures the text drawn
-	# in it.
+	# right edge; the cards stand under the row, lower by its drop. The row
+	# takes the first of these forms that holds the lead and the switch on
+	# one line, on both modes, so no card moves down for the switch: the
+	# full lead beside the switch, the full lead beside the small switch
+	# (Segmented.small), the short lead that keeps the lead's meaning beside
+	# the switch, and "lifts" alone beside it. Where none fits, the picks
+	# keep the switch on the line under the full lead, the way back, and
+	# the athlete's own lifts stand without it. The row is laid out in the
+	# window's own fonts, as the cards under it are (LiftFacts.page),
+	# whatever face measures the text drawn in it.
+	Form : { lead : Str, small : Bool, shown : Bool }
+
+	form : Ui.Model -> Form
+	form = |model| {
+		m = Scene.measure_of(model)
+		ww = model.win.w
+		size = Theme.lead_size(ww)
+		full = lead_text(model)
+		fits = |lead, small| Theme.edge_l + m(lead, size, Prose) + Theme.group_gap + (if (small) Segmented.small_span(m, mode_labels) else Segmented.span(mode_labels)) <= Theme.right_edge(ww)
+		tries = [{ lead: full, small: Bool.False }, { lead: full, small: Bool.True }, { lead: short_lead(model), small: Bool.False }, { lead: "lifts", small: Bool.False }]
+		match List.find_first(tries, |t| fits(t.lead, t.small)) {
+			Ok(t) => { lead: t.lead, small: t.small, shown: Bool.True }
+			Err(_) => { lead: full, small: Bool.False, shown: suggested(model) }
+		}
+	}
+
 	title : Scene.Measure, Ui.Model -> Chrome.TitleRow
 	title = |_measure, model| {
+		f = form(model)
 		m = Scene.measure_of(model)
-		lead = lead_text(model)
-		beside = Chrome.title_row(m, model.win.w, lead, [Segmented.span(mode_labels)])
-		if suggested(model) {
-			beside
-		} else {
-			alone = Chrome.title_row(m, model.win.w, lead, [])
-			if (beside.drop > alone.drop) alone else beside
-		}
+		Chrome.title_row(m, model.win.w, f.lead, if (!(f.shown)) [] else if (f.small) [Segmented.small_span(m, mode_labels)] else [Segmented.span(mode_labels)])
 	}
 
 	# whether the title row stands the switch
 	switch_shown : Scene.Measure, Ui.Model -> Bool
-	switch_shown = |measure, model| !(List.is_empty((title(measure, model)).xs))
+	switch_shown = |_measure, model| (form(model)).shown
 
 	# the switch between the athlete's own lifts and the coach's picks, the
 	# mode on screen chosen, where the title row stands it
@@ -98,8 +110,22 @@ LiftPage :: [].{
 		row = title(measure, model)
 		x = (List.first(row.xs)) ?? Theme.edge_l
 		y = (List.first(row.ys)) ?? row.y
-		Segmented.down(Segmented.from(x, mode_labels, if (suggested(model)) 1 else 0), y - Theme.chip_top)
+		chosen = if (suggested(model)) 1 else 0
+		c = if ((form(model)).small) Segmented.small(Scene.measure_of(model), x, mode_labels, chosen) else Segmented.from(x, mode_labels, chosen)
+		Segmented.down(c, y - Theme.chip_top)
 	}
+
+	# the switch's labels as the form draws them: the small row's at its
+	# small size
+	switch_texts : Scene.Measure, Ui.Model -> List(Labels.Label(Scene.Item))
+	switch_texts = |measure, model|
+		if !(switch_shown(measure, model)) {
+			[]
+		} else if (form(model)).small {
+			Segmented.small_texts(mode_control(measure, model), measure)
+		} else {
+			Segmented.texts(mode_control(measure, model), measure, [])
+		}
 
 	# the mode a click at (x, y) picks, none off the switch
 	mode_at : Scene.Measure, Ui.Model, F32, F32 -> Try([Yours, Suggested], [Miss])
@@ -131,6 +157,21 @@ LiftPage :: [].{
 
 	yours_lead : Bool -> Str
 	yours_lead = |any_lift| if (any_lift) "lifts - what you lifted and how each lift moved" else "lifts - your strength sessions and their sets"
+
+	# the lead kept to its meaning where the full one and the switch do not
+	# fit one line
+	short_lead : Ui.Model -> Str
+	short_lead = |model|
+		if suggested(model) {
+			match pick_set(model) {
+				Set(_) => "lifts - the coach's picks"
+				NoSet => if (model.coach.on) "lifts - the coach's picks" else "lifts - the exercise library"
+			}
+		} else if List.is_empty(model.lifts.strength.lifts) {
+			"lifts - your strength sessions"
+		} else {
+			"lifts - how each lift moved"
+		}
 
 	# how far the title row moves the cards down
 	title_drop : Scene.Measure, Ui.Model -> F32

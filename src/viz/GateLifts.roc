@@ -1041,3 +1041,31 @@ expect {
 	said = Str.join_with(texts, " ")
 	Str.contains(said, "this window's library has no 3D movement") and !(List.contains(texts, LiftStage.nothing_text))
 }
+
+# At every size 500 wide or more, on both modes, the switch is drawn and a
+# click on each of its options lands on that option, so an athlete on
+# their own lifts can always go back to the coach's picks
+expect {
+	bad = List.keep_if(
+		List.keep_if(GateLifts.lifts_models, |f| f.model.win.w >= 500.0),
+		|f| {
+			m = f.model
+			c = LiftPage.mode_control(GateKit.measure, m)
+			texts = List.map(Strength.scene(m, GateKit.measure), |x| x.item.text)
+			at = |s| LiftPage.mode_at(GateKit.measure, m, s.box.x + s.box.w / 2.0, s.box.y + s.box.h / 2.0)
+			hits = List.map_with_index(
+				c.segs,
+				|s, i|
+					match at(s) {
+						Ok(Yours) => i == 0
+						Ok(Suggested) => i == 1
+						Err(_) => Bool.False
+					},
+			)
+			drawn = LiftPage.switch_shown(GateKit.measure, m) and List.len(c.segs) == 2 and List.contains(texts, "yours") and List.contains(texts, "suggested")
+			!(drawn and List.all(hits, |h| h) and c.box.x + c.box.w <= Theme.right_edge(m.win.w) + 0.01)
+		},
+	)
+	dbg List.map(bad, |f| f.name)
+	List.is_empty(bad)
+}

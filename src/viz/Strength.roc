@@ -613,7 +613,7 @@ Strength :: [].{
 		panel = Labels.panel(model.win)
 		at_in = |region| |str, sz, x, y, c| Scene.fixed(measure, Scene.data(str, sz, c), { x, y, align: Left }, region)
 		# the lead, every view's (Chrome.title_row)
-		lead = List.concat(Chrome.title_texts(measure, model.win.w, LiftPage.title(measure, model), panel), if (LiftPage.switch_shown(measure, model)) Segmented.texts(LiftPage.mode_control(measure, model), measure, []) else [])
+		lead = List.concat(Chrome.title_texts(measure, model.win.w, LiftPage.title(measure, model), panel), LiftPage.switch_texts(measure, model))
 		hint = hint_of(model)
 		footer = Chrome.foot(model, measure, hint)
 		if bare(model) {
