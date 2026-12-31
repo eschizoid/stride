@@ -142,9 +142,15 @@ Scroll :: [].{
 
 	# the two counts, each where it is not zero
 	more_lines : Scene.Measure, { x : F32, top : F32, bottom : F32, hint_x : F32 }, U64, U64, Labels.Rect -> List(Labels.Label(Scene.Item))
-	more_lines = |measure, at, above, below, region| {
-		line = |n, word, y| if (n > 0) [Scene.fixed(measure, Scene.data(more_text(n, word), more_size, Theme.ink_faint), { x: at.hint_x, y, align: Left }, region)] else []
-		List.concat(line(above, "above", at.top - more_gap - more_size), line(below, "below", at.bottom + more_gap))
+	more_lines = |measure, at, above, below, region| more_lines_said(measure, at, above, if (below > 0) more_text(below, "below") else "", region)
+
+	# The count above, and the line below in the words given: the count, or
+	# the words a list writes in its place, "today's row continues, 3 more
+	# below - scroll down"; a line with no words is not written.
+	more_lines_said : Scene.Measure, { x : F32, top : F32, bottom : F32, hint_x : F32 }, U64, Str, Labels.Rect -> List(Labels.Label(Scene.Item))
+	more_lines_said = |measure, at, above, below, region| {
+		line = |said, y| if (said != "") [Scene.fixed(measure, Scene.data(said, more_size, Theme.ink_faint), { x: at.hint_x, y, align: Left }, region)] else []
+		List.concat(line(if (above > 0) more_text(above, "above") else "", at.top - more_gap - more_size), line(below, at.bottom + more_gap))
 	}
 
 	# the `N more above` / `N more below` counts at the list's top and bottom
@@ -198,16 +204,20 @@ Scroll :: [].{
 
 	# The offset after one frame's input: `notches` wheel notches (positive
 	# down) of `Theme.scroll_step` pixels each, or `rows` key steps landing on
-	# the first row top past the offset or the last one before it, clamped.
+	# the first row top past the offset or the last one before it, clamped. A
+	# top further off than the room shows is walked to a room at a time, less
+	# one wheel step, so no line of a row taller than the room is skipped.
 	px_step : F32, { notches : I64, rows : I64 }, List(F32), F32 -> F32
 	px_step = |pos, i, heights, room| {
 		hi = px_last(heights, room)
 		ts = tops(heights)
+		page = (room - Theme.scroll_step).max(Theme.scroll_step)
+		toward = |t| if (t - pos > room) pos + page else if (pos - t > room) pos - page else t
 		next =
 			if i.rows > 0 {
-				(List.find_first(ts, |t| t > pos + 0.5)) ?? hi
+				toward((List.find_first(ts, |t| t > pos + 0.5)) ?? hi)
 			} else if i.rows < 0 {
-				List.fold(ts, 0.0, |acc, t| if (t < pos - 0.5) t else acc)
+				toward(List.fold(ts, 0.0, |acc, t| if (t < pos - 0.5) t else acc))
 			} else {
 				pos + I64.to_f32(i.notches) * Theme.scroll_step
 			}
@@ -299,17 +309,23 @@ Scroll :: [].{
 		more_lines(measure, at, h.above, h.below, region)
 	}
 
-	# Draws `body` clipped to `r`, a rectangle in the window's logical units,
-	# scaled to the screen, so a row the list's edge cuts never draws over
-	# the header or the footer.
-	clipped! : Draw.Frame, Labels.Rect, F32, (Draw.Frame => {}) => {}
-	clipped! = |frame, r, scale, body| {
-		bounds = { x: r.x * scale, y: r.y * scale, width: r.w * scale, height: r.h * scale }
-		match frame.with_scissor!(bounds, |f| Ok(body(f))) {
+	# Draws `body` clipped to `r`, a rectangle in the views' logical units,
+	# on the screen where the views are drawn (clip_px), so a row the list's
+	# edge cuts never draws over the header or the footer.
+	clipped! : Draw.Frame, Labels.Rect, F32, F32, (Draw.Frame => {}) => {}
+	clipped! = |frame, r, scale, shift, body| {
+		match frame.with_scissor!(clip_px(r, scale, shift), |f| Ok(body(f))) {
 			Ok(_) => {}
 			Err(_) => {}
 		}
 	}
+
+	# A rectangle in the views' logical units in the screen's pixels: the
+	# views' camera scales them by the UI scale and moves them down by a
+	# stacked title row's shift (Ui.Model.shift), and a scissor is measured
+	# on the screen, so the clip moves down with them.
+	clip_px : Labels.Rect, F32, F32 -> Marks.Clip
+	clip_px = |r, scale, shift| { x: r.x * scale, y: (r.y + shift) * scale, width: r.w * scale, height: r.h * scale }
 }
 
 # a step never leaves [0, last]
@@ -350,6 +366,18 @@ expect {
 
 # a notch over tall wrapped rows moves the same few pixels, not a whole row
 expect eq(Scroll.px_step(0.0, { notches: 1, rows: 0 }, [120.0, 90.0, 140.0, 60.0], 200.0), Theme.scroll_step)
+
+# the arrow keys alone show every line of a row taller than the room, down
+# to its foot and back up, no step leaving a gap between what two show
+expect {
+	hs = [40.0, 400.0, 40.0]
+	room = 120.0
+	walk = |from, rows| List.fold(List.repeat({}, 12), [from], |acc, _| List.append(acc, Scroll.px_step((List.last(acc)) ?? 0.0, { notches: 0, rows }, hs, room)))
+	near = |xs| List.all(List.map2(List.drop_last(xs, 1), List.drop_first(xs, 1), |a, b| (a - b).abs() < room), |ok| ok)
+	down = walk(0.0, 1)
+	up = walk(Scroll.px_last(hs, room), -1)
+	near(down) and near(up) and eq((List.last(down)) ?? 0.0, Scroll.px_last(hs, room)) and eq((List.last(up)) ?? 9.0, 0.0)
+}
 
 # a key step lands on the next or the previous row's top, never past the end
 expect {

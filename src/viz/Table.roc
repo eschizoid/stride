@@ -34,15 +34,16 @@ Table :: [].{
 	card_box : F32, F32, Str -> Labels.Rect
 	card_box = |win_w, win_h, detail_day| { x: Theme.edge_l, y: Theme.body_top + title_drop(win_w), w: table_edge(win_w, detail_day) - Theme.edge_l, h: win_h - Theme.card_floor - Theme.body_top - title_drop(win_w) }
 
-	# The title shares the mode control's row while it fits there at a
-	# generous advance per character of its 15-point face, so no face
-	# measures it short of the row; else it takes a row of its own under
-	# the control, at the same size, and the card moves down by that row.
+	# The title stands from the content's left edge on the mode switch's
+	# row while it fits left of the switch at a generous advance per
+	# character of its 15-point face, so no face measures it short of the
+	# row; else it takes a row of its own under the switch, at the same
+	# size, and the card moves down by that row.
 	title_drop : F32 -> F32
 	title_drop = |win_w| if (title_beside(win_w)) 0.0 else title_row
 
 	title_beside : F32 -> Bool
-	title_beside = |win_w| Days.title_x + U64.to_f32(Str.count_utf8_bytes(title_text)) * 8.6 <= Theme.right_edge(win_w)
+	title_beside = |win_w| Theme.edge_l + U64.to_f32(Str.count_utf8_bytes(title_text)) * 8.6 + Theme.group_gap <= Days.switch_x(win_w)
 
 	title_row : F32
 	title_row = 26.0
@@ -321,7 +322,7 @@ Table :: [].{
 	# fitness, fatigue and form, and its load, which reads unscored rather
 	# than rest on a day whose notes hold a session (Db.load_text)
 	row_cells : List({ day : Str, note : Str }), Str, Db.Point -> List(Str)
-	row_cells = |notes, day, r| [day, Db.reading(r.ctl), Db.reading(r.atl), Db.reading(r.tsb), Db.load_text(r.tss, Db.held(notes, day))]
+	row_cells = |notes, day, r| [day, Db.reading(r.ctl), Db.reading(r.atl), Db.reading(r.tsb), Db.load_cell(notes, day, r.tss)]
 
 	# The day-detail panel: it opens over the right half when a row is
 	# clicked, and the same row again closes it. Its left edge comes from
@@ -418,7 +419,7 @@ Table :: [].{
 			# the title on the chip row, or where the row cannot hold it, as on
 			# a Narrow view, on its own row under the mode control at the same
 			# size (title_drop), never dropped
-			if (title_beside(win_w)) [fix(Scene.prepared(model.plan.table_title, title_text, 15.0, Prose, ink_muted), Days.title_x, 70.0, Left, panel)] else [fix(Scene.prepared(model.plan.table_title, title_text, 15.0, Prose, ink_muted), Theme.edge_l, 70.0 + title_row, Left, panel)],
+			if (title_beside(win_w)) [fix(Scene.prepared(model.plan.table_title, title_text, 15.0, Prose, ink_muted), Theme.edge_l, 70.0, Left, panel)] else [fix(Scene.prepared(model.plan.table_title, title_text, 15.0, Prose, ink_muted), Theme.edge_l, 70.0 + title_row, Left, panel)],
 			# the column headers head the rows, so with no row there are none and
 			# one line in the card says what fills the table
 			if (List.is_empty(model.data)) List.map_with_index(Wrap.to_width(empty_text(model), inner.w, |s| measure(s, 13.0, Data)), |ln, i| fix(Scene.data(ln, 13.0, ink_muted), inner.x, inner.y + U64.to_f32(i) * 17.0, Left, card)) else List.keep_oks(
@@ -487,7 +488,7 @@ Table :: [].{
 			} else {
 				[]
 			}
-		List.join([Chrome.marks(model), Days.chip_marks, boxes(model), bars])
+		List.join([Chrome.marks(model), Days.chip_marks(model.win.w), boxes(model), bars])
 	}
 
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])

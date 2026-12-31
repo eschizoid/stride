@@ -518,16 +518,24 @@ Chrome :: [].{
 
 	# the recording badge's dot and the text beside it: a running recording
 	# first, then the S or V key's note while it is fresh, then how the last
-	# recording ended
-	rec_text : Ui.Model -> Try({ text : Str, at : Scene.Anchor, color : Color.Rgba, dot : Bool }, [Idle])
-	rec_text = |model| {
+	# recording ended. All of them stand at the footer's right end, ending on
+	# the content's right edge, a running recording's dot rec_dot_room short
+	# of its words, and the footer's hints end foot_gap short of them
+	# (foot_end).
+	rec_text : Ui.Model, Scene.Measure -> Try({ text : Str, at : Scene.Anchor, color : Color.Rgba, dot : Bool }, [Idle])
+	rec_text = |model, measure| {
 		w = model.win.w
+		# every one of them ends at the footer's right end
+		end = { x: Theme.right_edge(w), y: model.win.h - foot_rise + 1.0, align: Right }
 		note = model.key_note
 		fresh = note.text != "" and model.tick >= note.at and model.tick - note.at < note_ticks
 		match model.rec_status {
-			Active(af) => Ok({ text: "rec ${U64.to_str(af.frames)}f   V stops", at: { x: w - 138.0, y: 58.0, align: Left }, color: Theme.alarm_c, dot: Bool.True })
-			_ if fresh => Ok({ text: note.text, at: { x: w - 40.0, y: 58.0, align: Right }, color: if (note.bad) Theme.alarm_c else Theme.tsb_c, dot: Bool.False })
-			Finished(ff) => Ok({ text: "recording saved to captures/ (${U64.to_str(ff.bytes / 1024)}kb)", at: { x: w - 40.0, y: 58.0, align: Right }, color: Theme.tsb_c, dot: Bool.False })
+			Active(af) => {
+				text = rec_words(af.frames)
+				Ok({ text, at: { ..end, x: Theme.right_edge(w) - measure(text, rec_size, Data), align: Left }, color: Theme.alarm_c, dot: Bool.True })
+			}
+			_ if fresh => Ok({ text: note.text, at: end, color: if (note.bad) Theme.alarm_c else Theme.tsb_c, dot: Bool.False })
+			Finished(ff) => Ok({ text: "recording saved to captures/ (${U64.to_str(ff.bytes / 1024)}kb)", at: end, color: Theme.tsb_c, dot: Bool.False })
 			Failed(ff2) => {
 				why = match ff2.reason {
 					PathInvalid | PathEscapesOutputDir => "bad path"
@@ -536,11 +544,51 @@ Chrome :: [].{
 					WriteFailed => "could not write captures/"
 					EncodeFailed | UnsupportedFormat => "the encoder refused the recording"
 				}
-				Ok({ text: "recording failed: ${why}   V retries", at: { x: w - 40.0, y: 58.0, align: Right }, color: Theme.alarm_c, dot: Bool.False })
+				Ok({ text: "recording failed: ${why}   V retries", at: end, color: Theme.alarm_c, dot: Bool.False })
 			}
 			Idle => Err(Idle)
 		}
 	}
+
+	# a running recording's words: the time filmed, minutes and seconds,
+	# and the key that stops it, "recording 0:02 - V stops"; a recording
+	# films rec_fps frames to a second of its file
+	rec_words : U64 -> Str
+	rec_words = |frames| {
+		secs = frames // U32.to_u64(rec_fps)
+		ss = secs % 60
+		"recording ${U64.to_str(secs // 60)}:${if (ss < 10) "0" else ""}${U64.to_str(ss)} - V stops"
+	}
+
+	# the frames a recording films to a second of its file (Captures)
+	rec_fps : U32
+	rec_fps = 30
+
+	# whether a recording runs
+	recording : Ui.Model -> Bool
+	recording = |model|
+		match model.rec_status {
+			Active(_) => Bool.True
+			_ => Bool.False
+		}
+
+	rec_size : F32
+	rec_size = 11.0
+
+	# the room left of the badge's words its dot takes: its centre 10 short
+	# of them, its radius 4
+	rec_dot_room : F32
+	rec_dot_room = 14.0
+
+	# where the footer's hints, and a note a view writes at the footer's
+	# right, end: the content's right edge, or foot_gap short of the badge or
+	# the note standing there (rec_text)
+	foot_end : Ui.Model, Scene.Measure -> F32
+	foot_end = |model, measure|
+		match rec_text(model, measure) {
+			Ok(r) => Theme.right_edge(model.win.w) - measure(r.text, rec_size, Data) - (if (r.dot) rec_dot_room else 0.0) - foot_gap
+			Err(_) => Theme.right_edge(model.win.w)
+		}
 
 	# The XP rail's column at the panel's left: the rail and the level
 	# number under its foot both end before this x.
@@ -620,7 +668,7 @@ Chrome :: [].{
 				)
 			)
 			else []
-		rec = match rec_text(model) {
+		rec = match rec_text(model, measure) {
 			Ok(r) => [Scene.fixed(measure, Scene.data(r.text, 11.0, r.color), r.at, panel)]
 			Err(_) => []
 		}
@@ -778,6 +826,11 @@ Chrome :: [].{
 		{ lead: lines, size, lead_y: lead_top(ww), xs: List.map(spots, |p| p.x), ys: List.map(spots, |p| p.y), y: top, drop }
 	}
 
+	# The first of a lead's forms that shares one line with the controls
+	# (title_row), "" where none does.
+	lead_form : Scene.Measure, F32, List(Str), List(F32) -> Str
+	lead_form = |measure, ww, forms, ws| (List.find_first(forms, |l| (title_row(measure, ww, l, ws)).drop == 0.0)) ?? ""
+
 	# the row's lead as fixed text in `region`
 	title_texts : Scene.Measure, F32, TitleRow, Labels.Rect -> List(Labels.Label(Scene.Item))
 	title_texts = |measure, ww, row, region| List.map_with_index(row.lead, |l, i| Scene.fixed(measure, Scene.prose(l, row.size, Theme.ink_muted), { x: Theme.edge_l, y: row.lead_y + U64.to_f32(i) * Theme.lead_pitch(ww), align: Left }, region))
@@ -924,12 +977,14 @@ Chrome :: [].{
 	foot = |model, measure, text| foot_to(model, measure, text, Theme.right_edge(model.win.w))
 
 	# the footer ending at `end`, short of the content's right edge where a
-	# view writes a note at the right of the footer's row
+	# view writes a note at the right of the footer's row, and short of a
+	# running recording's badge (foot_end), which names V, so the hints
+	# leave out V's while it runs
 	foot_to : Ui.Model, Scene.Measure, Str, F32 -> List(Labels.Label(Scene.Item))
 	foot_to = |model, measure, text, end| {
 		region = Labels.panel(model.win)
 		y = model.win.h - foot_rise
-		gs = foot_groups(model.coach.on, model.pane, measure, F32.min(end, Theme.right_edge(model.win.w)) - Theme.edge_l, text)
+		gs = foot_groups(model.coach.on, model.pane, measure, F32.min(end, foot_end(model, measure)) - Theme.edge_l, if (recording(model)) Str.join_with(List.drop_if(Str.split_on(text, hint_sep), |g| key_words(g) == "V record"), hint_sep) else text)
 		(
 			List.fold(
 				gs,

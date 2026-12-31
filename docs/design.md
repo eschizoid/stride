@@ -342,9 +342,9 @@ The parts every page has are drawn by one helper each, so the pages line up:
 
 - **The title row** (`Chrome.title_row`). The lead starts at x 36, in the prose face at `Theme.lead_size`, muted, its
   top centred on the chip row. The row's controls are right-aligned to end at width − 40, in the view's order,
-  `group_gap` apart, a status pill the last. Where the lead and the controls fit between the edges the row is one line;
-  else the lead takes its line, wrapping at a word, the controls take the line under it, 22 high and `row_gap` below,
-  and the cards start that much lower.
+  `group_gap` apart, a status pill the last, and a mode switch the last of all, so it stands still as its modes change.
+  Where the lead and the controls fit between the edges the row is one line; else the lead takes its line, wrapping at a
+  word, the controls take the line under it, 22 high and `row_gap` below, and the cards start that much lower.
 - **The footer** (`Chrome.foot`). Prose 13, faint, each hint its key and its words one space apart, 14 points apart from
   x 36, never past width − 40. A line too wide drops whole hints: the window's (resize, glow, record, screenshot,
   update, reload, quit), then the TAB hint, then the view's own from the end down to its first three, then the coach

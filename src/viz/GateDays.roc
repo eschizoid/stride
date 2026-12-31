@@ -5,6 +5,7 @@ import core.Sports
 import Curve
 import Db
 import GateKit
+import GateLook
 import Glyphs
 import Heat
 import Labels
@@ -601,12 +602,15 @@ expect List.contains(List.map(Plan.block_lines(Plan.cell(GateDays.plan_forecast,
 
 # The ladder's room runs from under today's card to the `more below` line
 # over the load strip, which may take two lines, at every size. The list
-# draws only rows that show whole, inside the room, and counts every other
-# row above or below them; while rows are hidden below, the next would not
-# fit. The card hugs the rows it draws: the count, when rows are hidden
-# below, more_gap under the last of them, the total line strip_gap under
-# that, and the card's foot card_pad under the total line, and a list not
-# scrolled starts card_pad under the card's top.
+# draws only rows that show whole, inside the room, or a row taller than
+# the room through it, and counts every other row above or below them;
+# while rows are hidden below, the next would not fit. The card hugs the
+# rows it draws: the line below, when rows are hidden below or the room
+# cuts a row, more_gap under the last of them, the total line strip_gap
+# under that, and the card's foot card_pad under the total line. A list
+# that fills its room keeps the same spacing, so the total line never
+# meets the count, and a list not scrolled starts card_pad under the
+# card's top.
 expect List.all(
 	GateDays.plan_models,
 	|e| {
@@ -617,14 +621,14 @@ expect List.all(
 		w = Plan.shown_whole(m)
 		lb = Plan.ladder_box(m)
 		next_h = List.get(l.heights, hid.above + List.len(ws)) ?? 0.0
-		count = if (hid.below > 0) Scroll.more_room else 0.0
+		count = if (Plan.below_line(m) != "") Scroll.more_room else 0.0
 		foot = w.bottom + count + Plan.strip_gap + 13.0 + Plan.strip_more(m) + Theme.card_pad
 		(l.top + l.room - (m.win.h - Plan.list_foot - Plan.strip_more(m))).abs() < 0.01
-			and List.all(ws, |r| r.top >= l.top - 0.5 and r.top + r.h <= l.top + l.room + 0.5)
+			and List.all(ws, |r| (r.top >= l.top - 0.5 and r.top + r.h <= l.top + l.room + 0.5) or r.h > l.room + 0.5)
 			and hid.above + List.len(ws) + hid.below == List.len(l.heights)
 			and (hid.below == 0 or w.bottom + next_h > l.top + l.room)
 			and ((lb.y + lb.h - foot).abs() < 0.01 or (lb.y + lb.h - (m.win.h - Plan.card_foot)).abs() < 0.01)
-			and ((Plan.strip_top(m) - (w.bottom + count + Plan.strip_gap)).abs() < 0.01 or lb.y + lb.h < foot - 0.01)
+			and (Plan.strip_top(m) - (w.bottom + count + Plan.strip_gap)).abs() < 0.01
 			and (Plan.resolved_off(m) > 0.5 or List.is_empty(ws) or ((List.first(ws)).map_ok(|r| (r.top - (lb.y + Theme.card_pad)).abs() < 0.01) ?? Bool.False))
 	},
 )
@@ -752,13 +756,13 @@ expect {
 	List.all(GateDays.table_models, whole) and !(Table.title_beside(432.0)) and Table.title_beside(1280.0)
 }
 
-# the week's title and its quest label are written at every size, beside
-# the pips or on the row under the control, and never dropped
+# the week's title and its quest label are written at every size, the title
+# whole on one row or wrapped onto the next, and neither ever dropped
 expect {
 	planned = List.keep_if(GateDays.plan_models, |e| (Plan.week_count(e.model)).total > 0)
 	written = |e| {
-		ks = List.map(Plan.owned(e.model, GateKit.measure), |o| o.key)
-		List.contains(ks, "'${Plan.title_text}'") and List.contains(ks, "'${Plan.quest_label((Plan.week_count(e.model)).done, (Plan.week_count(e.model)).total)}'")
+		owned = Plan.owned(e.model, GateKit.measure)
+		GateKit.writes(owned, Plan.title_text) and GateKit.writes(owned, "${Plan.quest_label((Plan.week_count(e.model)).done, (Plan.week_count(e.model)).total)}")
 	}
 	!(List.is_empty(planned)) and List.all(planned, written)
 }
@@ -805,7 +809,7 @@ expect {
 	m0 = { ..GateKit.empty_model({ w: 1280.0, h: 800.0 }), view: 4 }
 	rows = [{ ..Plan.blank_row, wi: 2, status: "done", act_name: "Ride", act_secs: 3600, act_load: 60 }]
 	m = GateKit.with_plan(m0, |t| { ..t, rows, week: { done: 1, total: 4 } })
-	b = Plan.pip_box(1280.0, 2)
+	b = Plan.pip_box(m, 2)
 	over = { ..m, mouse_x: b.x + 2.0, mouse_y: b.y + 2.0 }
 	Plan.pip_said(over) == Ok("Wed: done") and Plan.pip_said({ ..m, mouse_x: 0.0, mouse_y: 0.0 }) == Err(NoPip)
 }
@@ -834,4 +838,151 @@ expect {
 		and Plan.strip_said(linked) == "this week's load is not scored yet - press U to update"
 		and !(Say.names_command(Plan.strip_said(coached))) and Say.names_command(Plan.strip_said(alone))
 		and card(linked) and card(coached) and card(alone)
+}
+
+# The coach's words are never cut: no text the plan places ends in three
+# dots, in both faces at every size. The list keeps a row whole under
+# today's card, and where the list opens by itself today's prescription
+# reads whole on screen, in the card or on today's row under it.
+expect List.all(
+	GateDays.plan_models,
+	|e| {
+		m = e.model
+		uncut = |face| List.all(Plan.scene(m, face), |p| !(Str.ends_with(Str.trim(p.item.text), "...")) and !(Str.ends_with(Str.trim(p.item.text), "…")))
+		card = Plan.today_card(m)
+		read = m.plan.week_off >= 0.0 or !(List.is_empty(card.dlines)) or List.any(Plan.whole_rows(m), |r| r.p.today and r.p.detail == card.today.detail)
+		uncut(GateKit.measure) and uncut(GateKit.builtin_measure) and !(List.is_empty(Plan.whole_rows(m))) and read
+	},
+)
+
+# Every word the coach wrote for today is reachable beside the panel: with
+# a prescription and a why twice the long ones, and a why of some 1,200
+# characters, each word reads in today's card or on today's row as the
+# list scrolls through it, and the card ends above the list's foot.
+expect {
+	twice = |s| "${s} ${s}"
+	cases = [
+		{ detail: twice(GateDays.long_detail), why: twice(GateDays.long_rationale) },
+		{ detail: GateDays.long_detail, why: Str.join_with(List.repeat(GateDays.long_rationale, 9), " ") },
+	]
+	words = |s| List.keep_if(Str.split_on(s, " "), |w| w != "")
+	List.all(
+		cases,
+		|c| List.all(
+			[{ w: 432.0, h: 566.0 }, { w: 500.0, h: 566.0 }],
+			|sz| {
+				rows = List.map(GateDays.plan_rows(GateKit.first_athlete), |p| if (p.today) { ..p, detail: c.detail, rationale: c.why } else p)
+				m = { ..GateKit.with_plan(GateKit.athlete_model(GateKit.first_athlete, sz), |t| { ..t, rows, wx: GateDays.plan_forecast }), view: 4 }
+				card = Plan.today_card(m)
+				# from the offset that rests the list on today's row, a line at a time
+				start = Plan.off_at((Plan.ladder(m)).heights, Plan.today_index(m))
+				drawn = List.join(
+					List.map_with_index(
+						List.repeat(0, 100),
+						|_, i| {
+							mo = { ..m, plan: { ..m.plan, week_off: start + U64.to_f32(i) * 12.0 } }
+							List.map(Plan.row_texts(mo, GateKit.measure, Plan.whole_rows(mo)), |l| l.item.text)
+						},
+					),
+				)
+				seen = List.join(List.map(List.join([card.dlines, card.rlines, drawn]), words))
+				List.all(List.concat(words(c.detail), words(c.why)), |w| List.contains(seen, w))
+					and (Plan.card_box(m, card.h)).y + card.h <= m.win.h - Plan.list_foot
+			},
+		),
+	)
+}
+
+# The day tab's title row: in every mode at every gated size the switch
+# ends on the content's right edge and the lead starts on its left
+# (GateLook.judge_title).
+expect {
+	title = |scene, marks| |m| GateLook.judge_title(m.win.w, m.view, scene(m, GateKit.measure), marks(m))
+	GateKit.failures(title(Plan.scene, Plan.marks), GateDays.plan_models) == []
+		and GateKit.failures(title(Table.scene, Table.marks), GateDays.table_models) == []
+		and GateKit.failures(title(Heat.scene, |m| Heat.marks(m, GateKit.measure)), GateDays.heat_models) == []
+}
+
+# A row taller than the list beside the panel, today's with a why of some
+# 1,200 characters, resting on today: the room's foot cuts it, and it fills
+# the room down to the line below. Every line of it that fits shows, the
+# next would not, and its last line ends cut_lead over where the row, its
+# highlight and the list end; the line below stands more_gap under that and
+# names the row ahead of the count and the step after it, "today's row
+# continues, 3 more below - scroll down", inside the card; the total line
+# strip_gap under the count.
+# The rows' clip lands on the screen where the views' camera draws the
+# room: moved down by a stacked title row's shift, then scaled.
+expect {
+	why = Str.join_with(List.repeat(GateDays.long_rationale, 9), " ")
+	List.all(
+		[{ w: 432.0, h: 566.0 }, { w: 500.0, h: 566.0 }, { w: 980.0, h: 600.0 }],
+		|sz| {
+			rows = List.map(GateDays.plan_rows(GateKit.first_athlete), |p| if (p.today) { ..p, detail: GateDays.long_detail, rationale: why } else p)
+			m0 = { ..GateKit.with_plan(GateKit.athlete_model(GateKit.first_athlete, sz), |t| { ..t, rows, wx: GateDays.plan_forecast }), view: 4 }
+			m = { ..m0, plan: { ..m0.plan, week_off: Plan.at_today } }
+			lad = Plan.ladder(m)
+			foot = lad.top + lad.room
+			w = Plan.shown_whole(m)
+			lb = Plan.ladder_box(m)
+			hid = Plan.hidden_rows(m)
+			said = if (hid.below > 0) "today's row continues, ${U64.to_str(hid.below)} more below - scroll down" else "today's row continues - scroll down"
+			below = List.keep_if(Plan.scene(m, GateKit.measure), |p| p.item.text == said)
+			s = Plan.shown_rows(m)
+			px = Scroll.clip_px(s.clip, 1.5, 35.0)
+			clip = (px.y - (s.clip.y + 35.0) * 1.5).abs() < 0.01 and (px.height - s.clip.h * 1.5).abs() < 0.01
+			match List.last(Plan.whole_rows(m)) {
+				Ok(r) => {
+					tops = List.keep_oks(Plan.row_texts(m, GateKit.measure, [r]), |l| if (l.item.size == 11.0) (List.first(l.spots)).map_ok(|p| p.y) else Err(NotWhy))
+					last = List.fold(tops, 0.0, |a, y| a.max(y)) + 11.0
+					r.p.today
+						and r.top + r.h > foot
+						and !(List.is_empty(tops))
+						and last + 16.0 + Plan.cut_lead > foot
+						and (w.bottom - (last + Plan.cut_lead)).abs() < 0.01
+						and ((Plan.lit_span_in(m, Plan.sheet(m), r)).y1 - w.bottom).abs() < 0.01
+						and Plan.below_line(m) == said
+						and List.len(below) == 1
+						and List.all(below, |p| (p.box.y - (w.bottom + Scroll.more_gap)).abs() < 0.01 and p.box.x + p.box.w <= lb.x + lb.w - Theme.card_pad + 0.01)
+						and (Plan.strip_top(m) - (w.bottom + Scroll.more_room + Plan.strip_gap)).abs() < 0.01
+						and clip
+				}
+				Err(_) => Bool.False
+			}
+		},
+	)
+}
+
+# A list whose top cuts a row draws none of it and counts it above, and
+# its first whole row starts at the list's top, right under the `more
+# above` line, the room the cut row leaves going to the list's foot: at
+# every size, through the week a few pixels at a time.
+expect List.all(
+	List.keep_if(GateDays.plan_models, |e| Str.contains(e.name, " week at ")),
+	|e| List.all(
+		List.map_with_index(List.repeat(0, 20), |_, i| U64.to_f32(i) * 11.0),
+		|off| {
+			m = { ..e.model, plan: { ..e.model.plan, week_off: off } }
+			s = Plan.shown_rows(m)
+			match (List.first(s.rows), List.first(Plan.whole_rows(m))) {
+				(Ok(r), Ok(w)) => r.whole or r.top >= s.at.top - 0.5 or (w.top - s.at.top).abs() < 0.01
+				(Ok(_), Err(_)) => Bool.False
+				_ => Bool.True
+			}
+		},
+	),
+)
+
+# A session type reads in words, "easy_run" as "easy run", on today's
+# card's head and on the row's type pill, and the stored type is left as
+# the coach wrote it.
+expect {
+	rows = List.map(GateDays.plan_rows(GateKit.first_athlete), |p| if (p.today or p.day == "2026-11-13") { ..p, typ: "easy_run", status: "open" } else p)
+	m0 = { ..GateKit.with_plan(GateKit.athlete_model(GateKit.first_athlete, { w: 1280.0, h: 800.0 }), |t| { ..t, rows, wx: GateDays.plan_forecast }), view: 4 }
+	m = { ..m0, plan: { ..m0.plan, week_off: Plan.at_today } }
+	texts = List.map(Plan.scene(m, GateKit.measure), |p| p.item.text)
+	Str.starts_with((Plan.today_card(m)).head, "today - easy run")
+		and List.contains(texts, "easy run")
+		and !(List.any(texts, |t| Str.contains(t, "easy_run")))
+		and List.any(m.plan.rows, |p| p.typ == "easy_run")
 }

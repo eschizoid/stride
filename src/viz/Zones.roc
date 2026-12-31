@@ -334,13 +334,13 @@ Zones :: [].{
 	key_zones : Ui.Model -> Db.HrZones
 	key_zones = |model| if (Theme.narrow(model.win.w)) NotSet else shown_zones(model)
 
-	note_line : Ui.Model -> Str
-	note_line = |model| Str.join_with(Wrap.fit(shown_note(model), Wrap.cols_for(Theme.right_edge(model.win.w) - Theme.card_pad - inner_x, 6.2), 1), "")
+	note_line : Ui.Model, Scene.Measure -> Str
+	note_line = |model, measure| Str.join_with(Wrap.fit(shown_note(model, measure), Wrap.cols_for(Theme.right_edge(model.win.w) - Theme.card_pad - inner_x, 6.2), 1), "")
 
 	# the note row's lines: the note wrapped between words to the card's
 	# room, every line of it, never cut; the plot starts under the last
 	note_lines : Ui.Model, Scene.Measure -> List(Str)
-	note_lines = |model, measure| Wrap.to_room(measure, shown_note(model), 10.0, Data, Theme.right_edge(model.win.w) - Theme.card_pad - inner_x)
+	note_lines = |model, measure| Wrap.to_room(measure, shown_note(model, measure), 10.0, Data, Theme.right_edge(model.win.w) - Theme.card_pad - inner_x)
 
 	note_pitch : F32
 	note_pitch = 14.0
@@ -349,8 +349,8 @@ Zones :: [].{
 	# twelve weeks holds time whose split is not known, what the easy row's
 	# marks mean, and while any holds strength, yoga or pilates, that the
 	# hours row counts that time and the split does not
-	shown_note : Ui.Model -> Str
-	shown_note = |model| {
+	shown_note : Ui.Model, Scene.Measure -> Str
+	shown_note = |model, measure| {
 		source =
 			match model.weeks.hr_zones {
 				Set(_) if no_hr_split(model.weeks.basis) => no_hr_text
@@ -359,7 +359,7 @@ Zones :: [].{
 		lifted = List.any(model.weeks.zones, |w| w.lift_s > 0)
 		unknown = List.any(model.weeks.zones, |w| w.unjudged_s > 0)
 		gold = List.any(model.weeks.zones, |w| split_s(w) > 0 and !(holds(w)))
-		Str.join_with(List.keep_if([source, if (gold) gold_note else "", if (unknown) marks_note else "", if (lifted) lift_note else ""], |s| !(Str.is_empty(s))), "; ")
+		Str.join_with(List.keep_if([if (lead_of(model, measure) == "") title_text else "", source, if (gold) gold_note else "", if (unknown) marks_note else "", if (lifted) lift_note else ""], |s| !(Str.is_empty(s))), "; ")
 	}
 
 	lift_note : Str
@@ -384,6 +384,15 @@ Zones :: [].{
 
 	title_text : Str
 	title_text = "easy and harder, last 12 weeks"
+
+	short_text : Str
+	short_text = "easy and harder, 12 weeks"
+
+	# The lead on the switch's row: the title, else its short form, in the
+	# first that shares the row with the switch; where neither does the
+	# title opens the note row (shown_note), so the row count never grows.
+	lead_of : Ui.Model, Scene.Measure -> Str
+	lead_of = |model, measure| Chrome.lead_form(measure, model.win.w, [title_text, short_text], [Weeks.switch_w])
 
 	hint_text : Str
 	hint_text = "zones / load modes   hover or click a week   TAB ${Chrome.tab_word(6)}   R reload   U update   S screenshot   V record   Ctrl +/- resize   ESC quit"
@@ -538,7 +547,7 @@ Zones :: [].{
 		head = wrap(measure, text, head_size, Prose, room)
 		card_top = head_y + U64.to_f32(U64.max(1, List.len(head))) * head_pitch + head_gap
 		key_y = card_top + Theme.card_pad
-		note_y = if (Str.is_empty(shown_note(model))) key_y else key_y + 18.0
+		note_y = if (Str.is_empty(shown_note(model, measure))) key_y else key_y + 18.0
 		top = note_y + 32.0 + U64.to_f32(U64.max(1, List.len(note_lines(model, measure))) - 1) * note_pitch
 		newest = (List.last(model.weeks.zones)) ?? { wk: "", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0, secs: 0, no_hr_s: 0, unjudged_s: 0, lift_s: 0 }
 		o = overall(model.weeks.zones)
@@ -728,7 +737,8 @@ Zones :: [].{
 		ink_muted = Theme.ink_muted
 		ink_faint = Theme.ink_faint
 		fix = |it, x, y, align, region| Scene.fixed(measure, it, { x, y, align }, region)
-		head = if (Weeks.tight(win_w)) [] else [fix(Scene.prepared(model.weeks.zones_title, title_text, 15.0, Prose, ink_muted), Weeks.title_x, 70.0, Left, panel)]
+		lead = lead_of(model, measure)
+		head = if (lead == "") [] else Chrome.title_texts(measure, win_w, Chrome.title_row(measure, win_w, lead, [Weeks.switch_w]), panel)
 		chart =
 			if !(charted(model)) {
 				# the empty chart's line, inside its card, wrapped to its room
@@ -805,14 +815,14 @@ Zones :: [].{
 			lay = layout(model, measure)
 			List.join([
 				Chrome.marks(model),
-				Weeks.chip_marks,
+				Weeks.chip_marks(model.win.w),
 				boxes(model, measure),
 				[{ key: "the 80/20 line", box: line_box(lay, model.win) }],
 				List.map(key_row(key_zones(model), measure, lay.key_y), |k| { key: "the ${k.name} swatch", box: k.swatch }),
 				List.map(bars_of(model.weeks.zones, model.win, lay), |b| { key: "the ${b.w.wk} bar", box: b.box }),
 			])
 		} else {
-			List.join([Chrome.marks(model), Weeks.chip_marks, boxes(model, measure)])
+			List.join([Chrome.marks(model), Weeks.chip_marks(model.win.w), boxes(model, measure)])
 		}
 
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])

@@ -583,7 +583,7 @@ expect {
 expect {
 	base = { ..GateKit.with_weeks(GateKit.athlete_model(GateKit.first_athlete, { w: 1280.0, h: 800.0 }), |t| { ..t, ramp: GateWeeks.ramp_weeks_of(0) }), view: 7 }
 	first_wk =
-		match List.first(Ramp.drawn_bars(base)) {
+		match List.first(Ramp.drawn_bars(base, GateKit.measure)) {
 			Ok(b) => b.w.wk
 			Err(_) => ""
 		}
@@ -604,7 +604,7 @@ expect {
 	base = { ..GateKit.with_weeks(GateKit.athlete_model(GateKit.first_athlete, { w: 1280.0, h: 800.0 }), |t| { ..t, ramp: GateWeeks.ramp_weeks_of(0) }), view: 7 }
 	young = { ..base, seed: GateKit.young_seed }
 	Ramp.seed_text(young) == GateKit.young_seed_label
-		and Ramp.note_text({ ..young, filled: gate_scaled }) == "includes 1 session scored from heart rate and your ratings - ${GateKit.young_seed_label}"
+		and Ramp.note_text({ ..young, filled: gate_scaled }, GateKit.measure) == "includes 1 session scored from heart rate and your ratings - ${GateKit.young_seed_label}"
 		and Ramp.seed_text({ ..young, seed: { ..GateKit.young_seed, age: 200 } }) == ""
 		and Ramp.seed_text(base) == ""
 		and Ramp.seed_text({ ..young, weeks: { ..young.weeks, ramp: [] } }) == ""
@@ -621,7 +621,7 @@ expect {
 	est_of = |share| { ..base, weeks: { ..base.weeks, ramp: List.map(base.weeks.ramp, |w| { ..w, est: w.tss * share // 100 }) } }
 	most = est_of(60)
 	Str.ends_with(Ramp.estimated_text(most), "% of this load is estimated; a rating on Strava scores a session from your effort")
-		and Str.contains(Ramp.note_text(most), "of this load is estimated")
+		and Str.contains(Ramp.note_text(most, GateKit.measure), "of this load is estimated")
 		and List.any(Ramp.owned(most, GateKit.measure), |o| Str.contains(o.key, "of this load is estimated"))
 		and Ramp.estimated_text(est_of(5)) == ""
 		and Ramp.estimated_text(base) == ""

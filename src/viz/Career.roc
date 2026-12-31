@@ -1,6 +1,5 @@
 import rr.Color
 import rr.Draw
-import rr.Text
 import core.Fmt
 import core.Say
 import core.Sports
@@ -517,8 +516,9 @@ Career :: [].{
 	# ── the kind control. A family can carry more than one threshold kind
 	# (a run with a power meter has a power arc and a pace arc), and F
 	# cycles every arc in the list, so the family on screen gets one
-	# segment per kind it holds, right of the subtitle on the chip row: a
-	# click shows that kind's arc. A family with a single kind gets none.
+	# segment per kind it holds, ending on the content's right edge on the
+	# chip row, the character sheet's chips left of it: a click shows that
+	# kind's arc. A family with a single kind gets none.
 	# The running family's race times page reads "races" there.
 	# `idxs` holds each segment's spine index, in the control's order.
 	Kinds : { control : Segmented.Control, idxs : List(U64) }
@@ -537,8 +537,16 @@ Career :: [].{
 
 	kind_chips : Ui.Model -> Kinds
 	kind_chips = |model| {
-		w = model.font.measure({ text: subtitle(model), size: 14.0, spacing: Text.default_spacing }).width
-		kind_chips_at(model.career.spines, model.career.spine_idx, Theme.edge_l + w + Theme.group_gap)
+		w = (kind_chips_at(model.career.spines, model.career.spine_idx, 0.0)).control.box.w
+		kind_chips_at(model.career.spines, model.career.spine_idx, Theme.right_edge(model.win.w) - w)
+	}
+
+	# where the character sheet's chips end: group_gap short of the kind
+	# switch where the family on screen has one, else the content's right edge
+	sheet_end : Ui.Model -> F32
+	sheet_end = |model| {
+		k = (kind_chips(model)).control
+		if (List.is_empty(k.segs)) Theme.right_edge(model.win.w) else k.box.x - Theme.group_gap
 	}
 
 	# the spine index under (x, y), if a kind segment is there
@@ -1440,59 +1448,34 @@ Career :: [].{
 	tiles_bottom : Ui.Model -> F32
 	tiles_bottom = |model| CareerTiles.tiles_bottom_of(one_line(model))
 
-	# the character sheet's chips: level and tier with the XP bar, and the
-	# streak beside them, each only with hours on record and a streak running
-	level_box : F32 -> Labels.Rect
-	level_box = |win_w| { x: Theme.right_edge(win_w) - level_w, y: 62.0, w: level_w, h: 26.0 }
-
-	# the level chip holds "level 2 - 52 h trained" and its XP bar at its right
-	level_w : F32
-	level_w = 250.0
-
-	streak_box : F32 -> Labels.Rect
-	streak_box = |win_w| { x: Theme.right_edge(win_w) - level_w - 10.0 - streak_w, y: 62.0, w: streak_w, h: 26.0 }
-
-	# the streak chip holds its flame and "22 weeks in a row"
-	streak_w : F32
-	streak_w = 150.0
-
-	# the streak said in words
-	streak_text : I64 -> Str
-	streak_text = |weeks| if (weeks == 1) "1 week in a row" else "${I64.to_str(weeks)} weeks in a row"
-
-	# where the streak text starts, right of the flame; the draw site and the
-	# expect that keeps the flame clear of the text both read it
-	streak_text_x : F32 -> F32
-	streak_text_x = |win_w| streak_box(win_w).x + 26.0
-
-	# the flame's square at the chip's left, ending before streak_text_x
-	flame_box : F32 -> Labels.Rect
-	flame_box = |win_w| {
-		sb = streak_box(win_w)
-		{ x: sb.x + 5.0, y: sb.y + 4.0, w: 18.0, h: 18.0 }
+	# The lead on the header row, from the content's left edge: the
+	# subtitle, else the page's word alone ("walking"), the first that ends
+	# by sheet_end, group_gap short of the kind switch; where neither does,
+	# the word alone, whole. A lead is never cut.
+	lead_of : Ui.Model, Scene.Measure -> Str
+	lead_of = |model, measure| {
+		cur = spine_at(model.career.spines, model.career.spine_idx)
+		forms = if (cur.fam == "") [subtitle(model)] else [subtitle(model), page_word(cur)]
+		(List.find_first(forms, |t| Theme.edge_l + measure(t, 14.0, Data) <= sheet_end(model))) ?? ((List.last(forms)) ?? "")
 	}
 
-	# where the header row's left part ends: the subtitle, or the last kind
-	# chip after it
+	# where the header row's left part ends: the lead's end
 	head_end : Ui.Model, Scene.Measure -> F32
-	head_end = |model, measure| {
-		k = (kind_chips(model)).control
-		sub = 36.0 + measure(subtitle(model), 14.0, Data)
-		if (List.is_empty(k.segs)) sub else F32.max(sub, Segmented.end(k))
-	}
+	head_end = |model, measure| Theme.edge_l + measure(lead_of(model, measure), 14.0, Data)
 
-	# The character sheet's chips share the header row with the subtitle and
-	# the kind chips, and yield to them: a chip shows only with sheet_gap of
-	# air between it and them, and the streak only beside a level chip. The
-	# rail's hover sheet carries the level, the tier and the streak either way.
+	# The character sheet's chips stand on the header row between the lead
+	# and the kind switch, and yield to the lead: a chip shows only where
+	# sheet_gap of air stands between the lead's end and it, and the streak
+	# only beside a level chip. The rail's hover sheet carries the level,
+	# the tier and the streak whether the chips show or not.
 	sheet_gap : F32
 	sheet_gap = 10.0
 
 	sheet : Ui.Model, Scene.Measure -> { level : Bool, streak : Bool }
 	sheet = |model, measure| {
 		end = head_end(model, measure)
-		level = Hud.total_hours(model.career_sports) > 0 and level_box(model.win.w).x >= end + sheet_gap
-		{ level, streak: level and Hud.streak_weeks(model.heat) > 0 and streak_box(model.win.w).x >= end + sheet_gap }
+		level = Hud.total_hours(model.career_sports) > 0 and CareerTiles.level_box(sheet_end(model)).x >= end + sheet_gap
+		{ level, streak: level and Hud.streak_weeks(model.heat) > 0 and CareerTiles.streak_box(sheet_end(model)).x >= end + sheet_gap }
 	}
 
 	# the fitness line's peak and its latest month, by month index and
@@ -1662,38 +1645,54 @@ Career :: [].{
 	# month before it. A series that never moved has one.
 	best_dots : Geom -> List({ x : F32, y : F32, i : U64, v : I64 })
 	best_dots = |g|
-		if (!(g.ready)) [] else List.keep_oks(bests_of(g.months), |b| if (xf(g, b.i) <= g.head_x) Ok({ x: xf(g, b.i), y: yf(g, b.v), i: b.i, v: b.v }) else Err(Ahead))
+		if (!(g.ready)) [] else List.keep_oks(CareerWork.bests_of(g.months), |b| if (xf(g, b.i) <= g.head_x) Ok({ x: xf(g, b.i), y: yf(g, b.v), i: b.i, v: b.v }) else Err(Ahead))
 
 	# the threshold line's end: its last month's place and value, when that
-	# month was measured (a carried end names its month instead) and is not
-	# the best, which states its own value, once the sweep has reached it
-	# the plot's least width for the line's end to carry its value beside
-	# the tests marked near it; a narrower one leaves it to the hover
-	th_now_least : F32
-	th_now_least = 600.0
-
-	th_now : Geom -> Try({ x : F32, y : F32, v : I64 }, [NoLine])
-	th_now = |g|
-		if !(g.ready) or g.n == 0 or g.plot_w < th_now_least {
+	# month was measured (a carried end names its month instead), once the
+	# sweep has reached it, whatever month set the best; where the best is
+	# that month the two share one label (milestones). The end and the best
+	# are labelled both or neither: a plot narrower than the two labels need
+	# side by side (ends_least) labels neither (Narrow), since a line
+	# labelled at one end alone reads as if that end were today.
+	th_now : Scene.Measure, [Metric, Imperial], Geom -> Try({ x : F32, y : F32, v : I64 }, [NoLine, Narrow])
+	th_now = |measure, units, g|
+		if !(g.ready) or g.n == 0 {
 			Err(NoLine)
 		} else {
 			last = (List.last(g.months)).map_ok(|m| m.spine_v) ?? 0
-			best = List.fold(g.months, 0.I64, |a, m| if (m.spine_v > a) m.spine_v else a)
 			x = xf(g, g.n - 1)
-			if (last > 0 and last != best and x <= g.head_x + 0.5) Ok({ x, y: yf(g, last), v: last }) else Err(NoLine)
+			if !(last > 0 and x <= g.head_x + 0.5) {
+				Err(NoLine)
+			} else if g.plot_w < ends_least(measure, units, g, last) {
+				Err(Narrow)
+			} else {
+				Ok({ x, y: yf(g, last), v: last })
+			}
 		}
 
-	# the months of a series that set a new best, by index and value: the
-	# first measured month, then each that beat every month before it
-	bests_of : List(Db.CareerMonth) -> List({ i : U64, v : I64 })
-	bests_of = |months|
-		(
-			List.fold(
-				List.map_with_index(months, |m, i| { m, i }),
-				{ run: 0.I64, out: [] },
-				|st, x| if (x.m.spine_v > st.run) { run: x.m.spine_v, out: List.append(st.out, { i: x.i, v: x.m.spine_v }) } else st,
-			)
-		).out
+	# The room the threshold line's end labels need side by side: the
+	# best's and the end's, a group gap apart, or, where the best is the last
+	# month, the one label they share beside the panel's title, whose row the
+	# highest point stands under.
+	ends_least : Scene.Measure, [Metric, Imperial], Geom, I64 -> F32
+	ends_least = |measure, units, g, last| {
+		w = |t| measure(t, Theme.value_size, Data)
+		said = |v| thr_words(units, v, g.cur.kind, g.cur.fam)
+		end = "last ${effort_noun(g.cur.fam)} ${said(last)}"
+		match List.last(best_dots(g)) {
+			Ok(b) => if (b.i + 1 == g.n) measure(strip_title(units, g.cur), 13.0, Prose) + Theme.group_gap + w("${end}, its best") else w("best ${said(b.v)}") + Theme.group_gap + w(end)
+			Err(_) => w(end)
+		}
+	}
+
+	# whether the threshold's best and its line's end are labelled: not
+	# where the plot is too narrow for both (th_now)
+	ends_fit : Scene.Measure, [Metric, Imperial], Geom -> Bool
+	ends_fit = |measure, units, g|
+		match th_now(measure, units, g) {
+			Err(Narrow) => Bool.False
+			_ => Bool.True
+		}
 
 	# the dots the threshold panel draws: every new best
 	threshold_dots : Geom -> List({ x : F32, y : F32, i : U64 })
@@ -1732,7 +1731,7 @@ Career :: [].{
 		if shown.level and shown.streak {
 			# Lucide's flame, in the streak's ice
 			match List.find_first(model.icons, |i| i.name == NavIcons.flame_file) {
-				Ok(i) => Marks.icon!(frame, i.tex, flame_box(model.win.w), Theme.ember_c)
+				Ok(i) => Marks.icon!(frame, i.tex, CareerTiles.flame_box(sheet_end(model)), Theme.ember_c)
 				Err(_) => {}
 			}
 		}
@@ -1763,11 +1762,10 @@ Career :: [].{
 	sheet_shapes : Ui.Model, Scene.Measure -> List(Marks.Shape)
 	sheet_shapes = |model, measure| {
 		chips = Segmented.shapes((kind_chips(model)).control, model.mouse_x, model.mouse_y)
-		win_w = model.win.w
 		shown = sheet(model, measure)
-		lb = level_box(win_w)
+		lb = CareerTiles.level_box(sheet_end(model))
 		level = if (shown.level) List.concat(Chrome.status_chip(lb, Theme.gold_c), Marks.gauge({ x: lb.x + lb.w - 76.0, y: 72.0, w: 66.0, h: Theme.gauge_h }, Hud.xp_frac(Hud.total_hours(model.career_sports)) * progress(model), Theme.gold_c)) else []
-		streak = if (shown.level and shown.streak) Chrome.status_chip(streak_box(win_w), Theme.ember_c) else []
+		streak = if (shown.level and shown.streak) Chrome.status_chip(CareerTiles.streak_box(sheet_end(model)), Theme.ember_c) else []
 		List.join([chips, level, streak])
 	}
 
@@ -1838,12 +1836,12 @@ Career :: [].{
 			List.map(carry_runs(g), |c| Carried({ pts: c, role })),
 			List.map(step_runs(g), |st| Line({ pts: st, role, how: Straight })),
 			[Dots({ pts: resume_dots(g), size: Changed, role })],
-			[Dots({ pts: List.map(if (p_done(g)) List.drop_last(bests, 1) else bests, |d| { x: d.x, y: d.y }), size: Changed, role: Highlight })],
+			[Dots({ pts: List.map(if (p_done(g) and ends_fit(Scene.measure_of(model), model.units, g)) List.drop_last(bests, 1) else bests, |d| { x: d.x, y: d.y }), size: Changed, role: Highlight })],
 			[Dots({ pts: List.map(test_marks(model, g), |t| { x: t.x, y: t.y }), size: Changed, role: Highlight })],
 			[Grid({ ys: List.map(hour_ticks(g), |t| t.y), x0: g.plot_l, x1: g.plot_r })],
 			[Bars({ boxes: List.keep_oks(hb, |b| if (b.partial) Err(Running) else Ok(b.box)), role }), RunningBars({ boxes: List.keep_oks(hb, |b| if (b.partial) Ok(b.box) else Err(Whole)), role })],
 		])
-		dots = if (p_done(g)) Chart.value_dots(milestones(model.units, g)) else []
+		dots = if (p_done(g)) Chart.value_dots(milestones(Scene.measure_of(model), model.units, g)) else []
 		# the comet: a bright head riding the line, halo fading behind it,
 		# gone when settled - the finished view is a chart, not a show
 		head_f = List.fold(List.map_with_index(g.months, |m, i| { m, i }), -1.I64, |a, x| if (x.m.fit >= 0 and xf(g, x.i) <= g.head_x) x.m.fit else a)
@@ -1864,11 +1862,13 @@ Career :: [].{
 	}
 
 	# The points the chart labels: the fitness line's latest month and its
-	# peak (one label when they are the same month, "now 32, its highest"), the
-	# threshold's best and its line's end, each a dot in its colour (gold for the peak, the
-	# highlight for the best) beside its value in ink.
-	milestones : [Metric, Imperial], Geom -> List(Chart.Stated)
-	milestones = |units, g| {
+	# peak (one label when they are the same month, "now 32, its highest"),
+	# the threshold line's end and its best (one label when they are the
+	# same month, "last ride 247 W, its best"), each a dot in its colour
+	# (gold for the peak, the highlight for the best) beside its value in ink;
+	# the threshold's best and end are labelled both or neither (th_now).
+	milestones : Scene.Measure, [Metric, Imperial], Geom -> List(Chart.Stated)
+	milestones = |measure, units, g| {
 		fit =
 			match fit_marks(g) {
 				Ok(fm) if g.scored => [
@@ -1877,17 +1877,23 @@ Career :: [].{
 				]
 				_ => []
 			}
+		ends = th_now(measure, units, g)
+		labelled = match ends {
+			Err(Narrow) => Bool.False
+			_ => Bool.True
+		}
 		best =
 			match List.last(best_dots(g)) {
-				Ok(d) => [{ kind: Best, at: { x: d.x, y: d.y }, value: thr_words(units, d.v, g.cur.kind, g.cur.fam), role: Sport(g.cur.fam) }]
-				Err(_) => []
+				Ok(d) if labelled => [{ kind: Best, at: { x: d.x, y: d.y }, value: thr_words(units, d.v, g.cur.kind, g.cur.fam), role: Sport(g.cur.fam) }]
+				_ => []
 			}
-		# the threshold line's end, where "now" stands as on the fitness line
-		now = match th_now(g) {
-			Ok(t) => [{ kind: Now, at: { x: t.x, y: t.y }, value: thr_words(units, t.v, g.cur.kind, g.cur.fam), role: Sport(g.cur.fam) }]
+		# the threshold line's end: the threshold the last session was scored
+		# with, which today's may have left behind as its efforts age
+		now = match ends {
+			Ok(t) => [{ kind: Last(effort_noun(g.cur.fam)), at: { x: t.x, y: t.y }, value: thr_words(units, t.v, g.cur.kind, g.cur.fam), role: Sport(g.cur.fam) }]
 			Err(_) => []
 		}
-		Chart.stated(List.join([fit, best, now]))
+		Chart.stated(List.join([fit, now, best]))
 	}
 
 	# What a mark on the threshold panel says: a marked test by its kind,
@@ -2138,16 +2144,16 @@ Career :: [].{
 		sheet_texts =
 			if shown.level {
 				lvl = Hud.level_of(Hud.total_hours(model.career_sports))
-				lb = level_box(win_w)
-				sb = streak_box(win_w)
+				lb = CareerTiles.level_box(sheet_end(model))
+				sb = CareerTiles.streak_box(sheet_end(model))
 				List.concat(
-					[fix(Scene.data("level ${I64.to_str(lvl)}", 13.0, Theme.gold_c), lb.x + 10.0, 68.0, Left, lb), fix(Scene.data("- ${Db.num_unit(Hud.total_hours(model.career_sports), "h")} trained", 11.0, ink_muted), lb.x + 66.0, 70.0, Left, lb)],
-					if (shown.streak) [fix(Scene.data(streak_text(Hud.streak_weeks(model.heat)), 11.0, Theme.ember_c), streak_text_x(win_w), 70.0, Left, sb)] else [],
+					[fix(Scene.data("level ${I64.to_str(lvl)}", 13.0, Theme.gold_c), lb.x + 10.0, 68.0, Left, lb), fix(Scene.data("- ${Hud.trained_text(model.career_sports)}", 11.0, ink_muted), lb.x + 66.0, 70.0, Left, lb)],
+					if (shown.streak) [fix(Scene.data(CareerTiles.streak_text(Hud.streak_weeks(model.heat)), 11.0, Theme.ember_c), CareerTiles.streak_text_x(sheet_end(model)), 70.0, Left, sb)] else [],
 				)
 			} else {
 				[]
 			}
-		head = List.concat([fix(Scene.data(subtitle(model), 14.0, ink_muted), 36.0, 70.0, Left, panel)], Chrome.foot(model, measure, hint_of(model)))
+		head = List.concat([fix(Scene.data(lead_of(model, measure), 14.0, ink_muted), Theme.edge_l, 70.0, Left, panel)], Chrome.foot(model, measure, hint_of(model)))
 		g = geom(model)
 		# a page with under two months writes its one line in the chart's
 		# card, wrapped to the plot's width
@@ -2384,7 +2390,7 @@ Career :: [].{
 		# the labelled points (milestones), once the sweep settles, each
 		# naming the tests marked at its point (tested), and offered the
 		# room the threshold's line leaves past its run (run_spots)
-		stated = List.map(milestones(units, g), |s| tested(model, g, s))
+		stated = List.map(milestones(measure, units, g), |s| tested(model, g, s))
 		milestone_texts = if (p_done(g)) Chart.value_texts_with(measure, stated, |s| run_spots(g, s.at), List.concat(spine_segs(g), step_segs(g)), prio_milestone, chart) else []
 		# A threshold whose last months went unmeasured: the panel's title row
 		# says after the title since when and what would measure it again, and
@@ -2426,10 +2432,12 @@ Career :: [].{
 				over = { x: t.x, y: t.y - 20.0, align: Center }
 				right = { x: t.x + 10.0, y: t.y - 6.5, align: Left }
 				left = { x: t.x - 10.0, y: t.y - 6.5, align: Right }
-				# a test's name stays whatever it meets; a told effort's two
-				# marks can stand a month or none apart, so each name is left
-				# out where no spot is clear, its dot still drawn
-				place = if (told_mark(t.kind)) Scene.free else Scene.kept
+				# on a Full view a test's name stays whatever it meets; on a
+				# narrower one, where the line's own values need the room, and
+				# for a told effort's two marks, which can stand a month or none
+				# apart, a name is left out where no spot is clear, its dot
+				# still drawn
+				place = if (told_mark(t.kind) or !(Theme.full(win_w))) Scene.free else Scene.kept
 				place(measure, Scene.data(mark_words(t.kind), 11.0, Theme.highlight_c), [under, over, right, left], prio_note, chart)
 			},
 		)
@@ -2485,16 +2493,16 @@ Career :: [].{
 		dot = |key, x, y, r| { key, box: { x: x - r, y: y - r, w: 2.0 * r, h: 2.0 * r } }
 		chips = Segmented.marks((kind_chips(model)).control)
 		shown = sheet(model, measure)
-		sheet_marks = List.concat(if (shown.level) [{ key: "the level chip", box: level_box(model.win.w) }] else [], if (shown.streak) [{ key: "the streak chip", box: streak_box(model.win.w) }] else [])
+		sheet_marks = List.concat(if (shown.level) [{ key: "the level chip", box: CareerTiles.level_box(sheet_end(model)) }] else [], if (shown.streak) [{ key: "the streak chip", box: CareerTiles.streak_box(sheet_end(model)) }] else [])
 		shapes = List.join([Chrome.marks(model), chips, sheet_marks, boxes(model)])
 		g = geom(model)
 		if g.n < 2 {
 			shapes
 		} else {
-			fit_dots = if (p_done(g)) List.map(milestones(model.units, g), |st| { key: "the dot of '${st.text}'", box: Chart.dot_box(st) }) else []
+			fit_dots = if (p_done(g)) List.map(milestones(measure, model.units, g), |st| { key: "the dot of '${st.text}'", box: Chart.dot_box(st) }) else []
 			bd = best_dots(g)
 			bests = List.concat(
-				List.map(if (p_done(g)) List.drop_last(bd, 1) else bd, |d| dot("the new best threshold dot of month ${U64.to_str(d.i + 1)}", d.x, d.y, Marks.dot_r(Data))),
+				List.map(if (p_done(g) and ends_fit(measure, model.units, g)) List.drop_last(bd, 1) else bd, |d| dot("the new best threshold dot of month ${U64.to_str(d.i + 1)}", d.x, d.y, Marks.dot_r(Data))),
 				List.map(resume_dots(g), |p| dot("the resumed threshold dot at ${F32.to_str(p.x)}", p.x, p.y, Marks.dot_r(Data))),
 			)
 			tests = List.map(test_marks(model, g), |t| dot("the ${mark_words(t.kind)} dot", t.x, t.y, Marks.dot_r(Data)))
@@ -2524,17 +2532,6 @@ expect Career.spine_label(Metric, 8500, "tonnage", "WeightTraining") == "850kg"
 expect {
 	swim = |mps| Career.spine_label(Metric, Db.spine_value("pace", mps), "pace", "Swim")
 	swim(0.88) == "1:54" and swim(0.742) == "2:15" and swim(0.819) != swim(0.848) and Career.spine_label(Metric, Db.spine_value("power", 243.4), "power", "Ride") == "243W"
-}
-
-# the flame sits wholly inside the streak chip and ends before the streak
-# text starts
-expect {
-	sb = Career.streak_box(1400.0)
-	fb = Career.flame_box(1400.0)
-	fb.x >= sb.x
-		and fb.y >= sb.y
-		and fb.y + fb.h <= sb.y + sb.h
-		and fb.x + fb.w <= Career.streak_text_x(1400.0)
 }
 
 # members of one family merge and the segment carries the family head, so a
@@ -2763,8 +2760,8 @@ expect {
 # the same value add none
 expect {
 	mo = |v| { month: "2026-01", load: 100, spine_v: v, fit: 100, partial: Bool.False }
-	Career.bests_of([mo(0), mo(770), mo(770), mo(0), mo(770)]) == [{ i: 1, v: 770 }]
-		and Career.bests_of([mo(1790), mo(1850), mo(1700), mo(1850), mo(2710), mo(2350)]) == [{ i: 0, v: 1790 }, { i: 1, v: 1850 }, { i: 4, v: 2710 }]
+	CareerWork.bests_of([mo(0), mo(770), mo(770), mo(0), mo(770)]) == [{ i: 1, v: 770 }]
+		and CareerWork.bests_of([mo(1790), mo(1850), mo(1700), mo(1850), mo(2710), mo(2350)]) == [{ i: 0, v: 1790 }, { i: 1, v: 1850 }, { i: 4, v: 2710 }]
 		and Career.month_name("2023-04") == "Apr 2023" and Career.fit_word(375) == "38" and Career.fit_word(3) == "0.3" and Career.fit_word(94) == "9.4" and Career.fit_word(95) == "10"
 }
 

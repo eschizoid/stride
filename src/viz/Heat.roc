@@ -416,8 +416,9 @@ Heat :: [].{
 		card = card_box(model.win)
 		inner = Marks.room(card)
 		fix = |it, x, y, align| Scene.fixed(measure, it, { x, y, align }, card)
-		# the title gives way where the chip row cannot hold it, as on a Narrow view
-		head = if (Days.title_x + measure(title_text, 15.0, Prose) <= panel.x + panel.w) [Scene.fixed(measure, Scene.prepared(model.plan.heat_title, title_text, 15.0, Prose, ink_muted), { x: Days.title_x, y: 70.0, align: Left }, panel)] else []
+		# the title stands from the content's left edge, and gives way where
+		# the room left of the mode switch cannot hold it, as on a Narrow view
+		head = if (Theme.edge_l + measure(title_text, 15.0, Prose) + Theme.group_gap <= Days.switch_x(model.win.w)) [Scene.fixed(measure, Scene.prepared(model.plan.heat_title, title_text, 15.0, Prose, ink_muted), { x: Theme.edge_l, y: 70.0, align: Left }, panel)] else []
 		lay = layout(model)
 		sz = lay.sz
 		grid =
@@ -463,7 +464,7 @@ Heat :: [].{
 		cells = lay.cells
 		List.join([
 			Chrome.marks(model),
-			Days.chip_marks,
+			Days.chip_marks(model.win.w),
 			boxes(model),
 			if (List.is_empty(cells)) [] else List.append(List.map(bands_of(cells), |b| { key: if (b == 0) "the heat grid's upper band" else "the heat grid's lower band", box: grid_box(cells, lay.sz, b) }), { key: "the load key", box: key_box(model, measure) }),
 			if (List.is_empty(model.plan.heat_events)) [] else [{ key: "the event-day swatch", box: swatch(model) }],

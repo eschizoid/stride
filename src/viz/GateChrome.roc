@@ -29,6 +29,15 @@ import Ui
 import Zones
 
 GateChrome :: [].{
+	# a view with each note the footer's right end may hold
+	noted_states : Ui.Model -> List({ m : Ui.Model, t : Str })
+	noted_states = |m| [
+		{ m: { ..m, key_note: { text: "screenshot saved to captures/session-trace.png", bad: Bool.False, at: m.tick } }, t: "screenshot saved" },
+		{ m: { ..m, key_note: { text: "recording waits for the window to finish loading", bad: Bool.True, at: m.tick } }, t: "recording waits" },
+		{ m: { ..m, rec_status: Finished({ frames: 900, bytes: 12000000 }) }, t: "recording saved" },
+		{ m: { ..m, rec_status: Failed({ frames: 900, reason: EncodeFailed }) }, t: "recording failed" },
+	]
+
 	# The chrome's gate: the title row's chips, the footers, the boot splash
 	# and the XP rail's sheet. Its fixtures here, its expects below the
 	# block, on the athletes, faces, sizes and judges of GateKit and the
@@ -359,4 +368,38 @@ expect {
 	List.all(hints, |e| names(e.h, e.v))
 		and Str.contains(Health.hint_text, "TAB settings")
 		and List.map([0, 3, 4, 5, 6, 7, 2, 10, 11, 12, 1, 9, 8, 14, 15], |v| Chrome.nav_name(Days.next_view(v))) == ["plan", "weeks", "weeks", "weeks", "trace", "trace", "map", "power", "power", "power", "lifts", "career", "health", "settings", "form"]
+}
+
+# A running recording's badge has a place of its own on every view at
+# every gate size, beside the coach panel too: at the footer's right end,
+# written once, clear of every text and shape of the view and of the
+# chrome, the footer's hints and a stacked title row's included, in both
+# faces. It reads the time filmed, "recording 6:51 - V stops" after 12,345
+# frames, and names V, so the footer's hints leave V's out while it runs.
+expect {
+	rec = |m| { ..m, rec_status: Active({ frames: 12345, dropped: 0 }) }
+	ok = |m, face| {
+		owned = GateEmpty.view_owned(m, face)
+		List.len(List.keep_if(owned, |o| Str.contains(o.key, "recording 6:51 - V stops"))) == 1
+			and !(List.any(owned, |o| Str.contains(o.key, "V record")))
+			and GateKit.judge(owned, GateEmpty.view_marks(m, face)) == []
+			and GateChrome.chrome_clean(m, face)
+	}
+	List.all(GateEmpty.empty_models, |e| ok(rec(e.model), GateKit.measure) and ok(rec(GateKit.builtin_model(e.model)), GateKit.builtin_measure))
+}
+
+# The notes a key press leaves and how a recording ended stand where the
+# badge does, whole and clear of every text and shape, at every gate size
+# in both faces.
+expect {
+	bad = |m, face| List.join(
+		List.map(
+			GateChrome.noted_states(m),
+			|s| {
+				owned = GateEmpty.view_owned(s.m, face)
+				if (List.len(List.keep_if(owned, |o| Str.contains(o.key, s.t))) == 1 and GateKit.judge(owned, GateEmpty.view_marks(s.m, face)) == [] and GateChrome.chrome_clean(s.m, face)) [] else ["${s.t} at ${GateKit.size_name(s.m.win)}"]
+			},
+		),
+	)
+	List.join(List.map(GateEmpty.empty_models, |e| List.concat(bad(e.model, GateKit.measure), bad(GateKit.builtin_model(e.model), GateKit.builtin_measure)))) == []
 }

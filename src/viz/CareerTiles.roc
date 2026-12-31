@@ -108,6 +108,40 @@ CareerTiles :: [].{
 
 	tiles_bottom_of : Bool -> F32
 	tiles_bottom_of = |line| card_top + card_h_of(line)
+
+	# ── the character sheet's chips ──────────────────────────────────────
+	# Their geometry, ending on x1 (Career.sheet_end): level and tier with
+	# the XP bar, and the streak beside them; the page shows each only with
+	# hours on record and a streak running (Career.sheet).
+	level_box : F32 -> Labels.Rect
+	level_box = |x1| { x: x1 - level_w, y: 62.0, w: level_w, h: 26.0 }
+
+	# the level chip holds "level 2 - 52 h trained" and its XP bar at its right
+	level_w : F32
+	level_w = 250.0
+
+	streak_box : F32 -> Labels.Rect
+	streak_box = |x1| { x: x1 - level_w - 10.0 - streak_w, y: 62.0, w: streak_w, h: 26.0 }
+
+	# the streak chip holds its flame and "22 weeks in a row"
+	streak_w : F32
+	streak_w = 150.0
+
+	# the streak said in words
+	streak_text : I64 -> Str
+	streak_text = |weeks| if (weeks == 1) "1 week in a row" else "${I64.to_str(weeks)} weeks in a row"
+
+	# where the streak text starts, right of the flame; the draw site and the
+	# expect that keeps the flame clear of the text both read it
+	streak_text_x : F32 -> F32
+	streak_text_x = |x1| streak_box(x1).x + 26.0
+
+	# the flame's square at the chip's left, ending before streak_text_x
+	flame_box : F32 -> Labels.Rect
+	flame_box = |x1| {
+		sb = streak_box(x1)
+		{ x: sb.x + 5.0, y: sb.y + 4.0, w: 18.0, h: 18.0 }
+	}
 }
 
 # a card's moving time reads in minutes under an hour, in tenths of an hour
@@ -128,3 +162,14 @@ expect {
 # an average session reads in whole minutes under two hours, else in hours
 # to the tenth, and a dash with no session
 expect CareerTiles.average_text(80, 10) == "48 min" and CareerTiles.average_text(179, 6) == "3.0 h" and CareerTiles.average_text(0, 0) == "-" and CareerTiles.average_text(300, 10) == "3.0 h"
+
+# the flame sits wholly inside the streak chip and ends before the streak
+# text starts
+expect {
+	sb = CareerTiles.streak_box(1400.0)
+	fb = CareerTiles.flame_box(1400.0)
+	fb.x >= sb.x
+		and fb.y >= sb.y
+		and fb.y + fb.h <= sb.y + sb.h
+		and fb.x + fb.w <= CareerTiles.streak_text_x(1400.0)
+}

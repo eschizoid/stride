@@ -133,6 +133,14 @@ Segmented :: [].{
 		{ box: shift(c.box), segs: List.map(c.segs, |s| { ..s, box: shift(s.box), hit: shift(s.hit) }) }
 	}
 
+	# the same control moved right by dx, as a row laid out from the left is
+	# set to end where a control beside it starts
+	across : Control, F32 -> Control
+	across = |c, dx| {
+		shift = |r| { ..r, x: r.x + dx }
+		{ box: shift(c.box), segs: List.map(c.segs, |s| { ..s, box: shift(s.box), hit: shift(s.hit) }) }
+	}
+
 	# the same control ending on x1
 	ending : F32, List(Str), U64 -> Control
 	ending = |x1, labels, chosen| from(x1 - span(labels), labels, chosen)
