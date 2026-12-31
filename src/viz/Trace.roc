@@ -353,8 +353,35 @@ Trace :: [].{
 	pieces_texts = |measure, laid, top, chart| List.map(laid, |p| Scene.fixed(measure, Scene.data(p.text, work_size, if (p.lead) Theme.ink else Theme.ink_muted), { x: key_x0 + p.dx, y: top + U64.to_f32(p.row) * work_pitch, align: Left }, chart))
 
 	# the splits a pace session's panel prints, at most 14
+	# The splits the column shows: every row that fits the card whole, each
+	# split_pitch below the one before, and where some do not, the rows that
+	# fit above a line that counts the rest, more_gap under the last row.
+	split_pitch : F32
+	split_pitch = 16
+
+	splits_fit : Ui.Model, Bool -> U64
+	splits_fit = |model, counted| {
+		top = row1_y(model) + 18.0
+		bottom = cards_top(model) + cards_h(model) - Theme.card_pad - (if (counted) Scroll.more_gap + Scroll.more_size else 0.0)
+		room = bottom - top - column_size
+		if (room < 0.0) 0 else (F32.round_to_u64_try(F32.div_floor_by(room, split_pitch)) ?? 0) + 1
+	}
+
 	shown_splits : Ui.Model -> List(Series.Split)
-	shown_splits = |model| if (pace_axis(model.trace.unit)) List.take_first(model.trace.splits, 14) else []
+	shown_splits = |model|
+		if pace_axis(model.trace.unit) {
+			all = model.trace.splits
+			if (List.len(all) <= splits_fit(model, Bool.False)) all else List.take_first(all, splits_fit(model, Bool.True))
+		} else {
+			[]
+		}
+
+	# the line counting the splits the column leaves out, "" with none
+	splits_more : Ui.Model -> Str
+	splits_more = |model| {
+		n = List.len(model.trace.splits) - List.len(shown_splits(model))
+		if (pace_axis(model.trace.unit) and n > 0) Scroll.more_text(n, "below") else ""
+	}
 
 	split_row : Ui.Model, Series.Split -> Str
 	split_row = |model, r| "${I64.to_str(r.n)}  ${split_pace(model.trace.unit, model.units, r.distance_m, r.elapsed_s)}"
@@ -490,7 +517,7 @@ Trace :: [].{
 		splits = shown_splits(model)
 		if (from_laps(model)) List.join([[lap_head(model.trace.laps.pool)], (shown_list(model)).lines, [per_text(model.trace.unit, model.units)]])
 		else if (List.is_empty(splits)) []
-		else List.prepend(List.map(splits, |r| split_row(model, r)), split_head(model.trace.unit, model.units))
+		else List.keep_if(List.concat(List.prepend(List.map(splits, |r| split_row(model, r)), split_head(model.trace.unit, model.units)), [splits_more(model)]), |l| l != "")
 	}
 
 	column_size : F32
@@ -1433,7 +1460,7 @@ Trace :: [].{
 				List.join([
 					[col(split_head(model.trace.unit, model.units), ink_muted, row1_y(model))],
 					List.map_with_index(shown, |r, i| col(split_row(model, r), ink_faint, row1_y(model) + 18.0 + U64.to_f32(i) * 16.0)),
-					more(List.len(model.trace.splits) - List.len(shown), row1_y(model) + 18.0 + 13.0 * 16.0 + column_size + Scroll.more_gap),
+					more(List.len(model.trace.splits) - List.len(shown), row1_y(model) + 18.0 + U64.to_f32(U64.max(1, List.len(shown)) - 1) * split_pitch + column_size + Scroll.more_gap),
 				])
 			} else {
 				[]
