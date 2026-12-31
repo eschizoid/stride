@@ -76,7 +76,7 @@ LiftPage :: [].{
 		m = Scene.measure_of(model)
 		lead = lead_text(model)
 		beside = Chrome.title_row(m, model.win.w, lead, [Segmented.span(mode_labels)])
-		if (suggested(model)) {
+		if suggested(model) {
 			beside
 		} else {
 			alone = Chrome.title_row(m, model.win.w, lead, [])
