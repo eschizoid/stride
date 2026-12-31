@@ -19,7 +19,6 @@ app [Model, program] { core: "../core/package.roc", http: "https://github.com/ro
 
 import rr.App
 import rr.Assets
-import rr.Capture
 import rr.Camera
 import rr.Color
 import rr.Draw
@@ -38,7 +37,6 @@ import core.Units
 import Platform
 import net.Client
 import http.Response
-import map.Geo
 import map.Mvt
 import map.Tiles
 import Board
@@ -58,7 +56,6 @@ import Days
 import Weeks
 import Db
 import DbTrace
-import Scroll
 import LiftFacts
 import LiftPage
 import Strength
@@ -66,11 +63,8 @@ import Sync
 import DisplayScale
 import Hud
 import Labels
-import Gate
 import Glyphs
 import Agent
-import Shapes
-import GateLook
 import Scene
 import Segmented
 import Settings
