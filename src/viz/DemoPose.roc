@@ -479,39 +479,122 @@ DemoPose :: [].{
 	upto : U64 -> List(U64)
 	upto = |n| loop(0, n, List.with_capacity(n), |acc, i| List.append(acc, i))
 
-	# How equipment is coloured: the colour of plates, pads and frames, the
-	# colour of handles and bars, and how bright the light on them is.
-	KitShade : { plate : Rgb, handle : Rgb, bright : F32 }
+	# How equipment is coloured and lit: the colour of plates, pads and
+	# frames, the colour of handles and bars, how bright the light on them
+	# is, the colour a highlight runs to, and the least light a face keeps on
+	# its dark side, so no piece sinks into the ground behind it.
+	KitShade : { plate : Rgb, handle : Rgb, bright : F32, shine : Rgb, least : F32 }
+
+	# a colour from a file, as its brightness to the eye, 0 to 1
+	luma_of : U64 -> F32
+	luma_of = |colour| {
+		r = ((colour // 65536) % 256).to_f32()
+		g = ((colour // 256) % 256).to_f32()
+		b = (colour % 256).to_f32()
+		(0.2126 * r + 0.7152 * g + 0.0722 * b) / 255
+	}
 
 	# A colour from a file read as a role: a dark one (a plate, a pad) or the
 	# piece's largest group of triangles (its frame) takes the plate colour,
 	# every other (a handle, a bar, a pin) the handle colour.
 	role_colour : U64, Bool, KitShade -> Rgb
-	role_colour = |colour, largest, shade| {
-		r = ((colour // 65536) % 256).to_f32()
-		g = ((colour // 256) % 256).to_f32()
-		b = (colour % 256).to_f32()
-		luma = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255
-		if (largest or luma < 0.35) shade.plate else shade.handle
+	role_colour = |colour, largest, shade| if (largest or luma_of(colour) < 0.35) shade.plate else shade.handle
+
+	# What a piece is made of, read from its colour and where it goes: a
+	# light colour other than the piece's largest group is bare metal (a
+	# bar, a handle, a pin); on a weight that moves with the body (a bar's
+	# plates, a dumbbell's heads) the rest is rubber; on a machine the
+	# largest group is its painted frame and a dark one its padding.
+	Material : [Metal, Painted, Rubber, Padded]
+
+	material_of : U64, Bool, Bool -> Material
+	material_of = |colour, largest, free|
+		if !(largest or luma_of(colour) < 0.35) {
+			Metal
+		} else if free {
+			Rubber
+		} else if largest {
+			Painted
+		} else {
+			Padded
+		}
+
+	# A colour lit as its material answers the light, on a surface with
+	# normal n. Bare metal mirrors the room, brighter where it reflects the
+	# sky above than the floor below, with a small sharp highlight; painted
+	# metal has a broader, weaker highlight, padding a low sheen, and rubber
+	# none, a little darker. Every face keeps at least `least` of the light.
+	lit_as : Material, Rgb, Lights, KitShade, V3 -> Rgb
+	lit_as = |m, c, ls, shade, n| {
+		diffuse = F32.max(shade.least, shade.bright * light(ls, n))
+		nh = F32.max(0, dot(n, normalize(add(ls.key, ls.eye))))
+		n2 = nh * nh
+		n4 = n2 * n2
+		n16 = n4 * n4 * n4 * n4
+		(base, spec) =
+			match m {
+				Metal => {
+					# the height of the camera's view reflected off the surface
+					up = 2 * dot(n, ls.eye) * n.y - ls.eye.y
+					sky = 0.5 + 0.5 * F32.max(-1, F32.min(1, up))
+					(diffuse * (metal_low + metal_span * sky), metal_shine * n16 * n16)
+				}
+				Painted => (diffuse, painted_shine * n16)
+				Padded => (diffuse, padded_shine * n4)
+				Rubber => (diffuse * rubber_dark, 0)
+			}
+		r = c.r.to_f32() * base
+		g = c.g.to_f32() * base
+		b = c.b.to_f32() * base
+		{ r: to_u8(r + spec * (shade.shine.r.to_f32() - r)), g: to_u8(g + spec * (shade.shine.g.to_f32() - g)), b: to_u8(b + spec * (shade.shine.b.to_f32() - b)) }
 	}
 
-	lit_rgb : Rgb, F32 -> Rgb
-	lit_rgb = |c, lit| { r: to_u8(c.r.to_f32() * lit), g: to_u8(c.g.to_f32() * lit), b: to_u8(c.b.to_f32() * lit) }
+	# bare metal's light reflecting the floor, and what reflecting the sky adds
+	metal_low : F32
+	metal_low = 0.55
+
+	metal_span : F32
+	metal_span = 0.6
+
+	# how far each highlight runs to the shine colour at its middle
+	metal_shine : F32
+	metal_shine = 0.75
+
+	painted_shine : F32
+	painted_shine = 0.25
+
+	padded_shine : F32
+	padded_shine = 0.1
+
+	# rubber's share of the light a painted face takes
+	rubber_dark : F32
+	rubber_dark = 0.9
 
 	# Each point of a piece of equipment, placed and lit: `place` moves a
-	# point, `turn_n` turns a normal.
-	kit_points : DemoData.Kit, Lights, KitShade, (V3 -> V3), (V3 -> V3) -> List({ at : V3, tint : Rgb })
-	kit_points = |kit, ls, shade, place, turn_n| {
+	# point, `turn_n` turns a normal; `free` is a weight that moves with the
+	# body rather than a machine.
+	kit_points : DemoData.Kit, Lights, KitShade, Bool, (V3 -> V3), (V3 -> V3) -> List({ at : V3, tint : Rgb })
+	kit_points = |kit, ls, shade, free, place, turn_n| {
 		group = kit.group
 		nrm = kit.nrm
 		biggest = List.fold_with_index(kit.counts, { n: 0, at: 0 }, |m, c, i| if (c > m.n) { n: c, at: i } else m).at
-		roles = List.map_with_index(kit.colours, |c, i| role_colour(c, i == biggest, shade))
+		var $roles = []
+		var $made = []
+		var $i = 0
+		for c in kit.colours {
+			$roles = List.append($roles, role_colour(c, $i == biggest, shade))
+			$made = List.append($made, material_of(c, $i == biggest, free))
+			$i = $i + 1
+		}
+		roles = $roles
+		made = $made
 		List.map_with_index(
 			kit.pos,
 			|p, v| {
-				lit = shade.bright * light(ls, normalize(turn_n(List.get(nrm, v).ok_or(origin))))
-				colour = List.get(roles, List.get(group, v).ok_or(0).to_u64()).ok_or(shade.handle)
-				{ at: place(p), tint: lit_rgb(colour, lit) }
+				g = List.get(group, v).ok_or(0).to_u64()
+				colour = List.get(roles, g).ok_or(shade.handle)
+				m = List.get(made, g).ok_or(Metal)
+				{ at: place(p), tint: lit_as(m, colour, ls, shade, normalize(turn_n(List.get(nrm, v).ok_or(origin)))) }
 			},
 		)
 	}
@@ -522,6 +605,8 @@ DemoPose :: [].{
 	part_mesh : DemoData.Part, V3, V3, Lights, KitShade -> { verts : List({ at : V3, tint : Rgb }), indices : List(U32) }
 	part_mesh = |part, a, b, ls, shade| {
 		colour = role_colour(part.colour, Bool.False, shade)
+		# a dark shape is a painted part of the frame, a light one bare metal
+		made = if (luma_of(part.colour) < 0.35) Painted else Metal
 		axis0 = sub(b, a)
 		long = length(axis0)
 		dn = if (long > 0.000001) scale(axis0, 1 / long) else { x: 0, y: 1, z: 0 }
@@ -530,7 +615,7 @@ DemoPose :: [].{
 		v = cross(dn, u)
 		hw = part.width / 2
 		hd = part.depth / 2
-		vert = |at, n| { at, tint: lit_rgb(colour, shade.bright * light(ls, normalize(n))) }
+		vert = |at, n| { at, tint: lit_as(made, colour, ls, shade, normalize(n)) }
 		sides = 12
 		match part.shape {
 			Cylinder => {

@@ -31,6 +31,8 @@ DemoDraw :: [].{
 	#    much of it the middle of the region takes
 	#  - plate, handle, equipment_light: plates, pads and frames; handles,
 	#    bars and pins; and how bright the light on them is
+	#  - shine, equipment_least: the colour a highlight on equipment runs to,
+	#    and the least light its dark side keeps, so it stands off the ground
 	#  - water: the surface a swimming clip moves in
 	Look : {
 		ground : Rgb,
@@ -49,6 +51,8 @@ DemoDraw :: [].{
 		plate : Rgb,
 		handle : Rgb,
 		equipment_light : F32,
+		shine : Rgb,
+		equipment_least : F32,
 		water : Rgb,
 	}
 
@@ -71,13 +75,13 @@ DemoDraw :: [].{
 	facts_of : DemoCatalog.Entry -> Facts
 	facts_of = |e| { shares: List.map(e.muscles, |m| m.share), regions: List.map(e.mistakes, |m| { id: m.id, region: m.region }) }
 
-	# The designed look, in the window's tokens: the card behind the body,
-	# the window's own ground, its darkest, for the floor's shadows, the muted
-	# ink for the body and the faint
-	# ink while a mistake is shown, the alarm on a wrong form and the
-	# brightest ink on a right one, the first zone grey for plates, pads and
-	# frames and the faint ink for handles and bars. The muscles wear the working
-	# muscle's green.
+	# The designed look, in the window's tokens: the card behind the body;
+	# the window's own ground, its darkest, for the floor's shadows; the muted
+	# ink for the body and the faint ink while a mistake is shown; the alarm
+	# on a wrong form and the brightest ink on a right one; the first zone
+	# grey for plates, pads and frames, the faint ink for handles and bars,
+	# and the brightest ink for a highlight on them. The muscles wear the
+	# working muscle's green.
 	look : Look
 	look = {
 		ground: rgb_of(Theme.card),
@@ -96,6 +100,8 @@ DemoDraw :: [].{
 		plate: rgb_of(Theme.step(Theme.zone_ramp, 0)),
 		handle: rgb_of(Theme.ink_faint),
 		equipment_light: 1,
+		shine: rgb_of(Theme.ink),
+		equipment_least: 0.7,
 		water: rgb_of(Theme.water_c),
 	}
 
@@ -492,7 +498,7 @@ DemoDraw :: [].{
 		}
 		ls = DemoPose.lights_for(run.view_to.from, DemoView.seen_from(DemoView.ease(run.view_from, run.view_to, run.view_t), run.turn), rim)
 		tint = DemoPose.tints(body.rig, run.pts, ls, { muscle: run.muscle, mark: run.mark, figure, light: l.light, accent: l.muscle, accent_strength: 1, marker, marker_strength: strength })
-		kit_shade = { plate: l.plate, handle: l.handle, bright: l.equipment_light }
+		kit_shade = { plate: l.plate, handle: l.handle, bright: l.equipment_light, shine: l.shine, least: l.equipment_least }
 		pts = run.pts
 		verts = List.map(
 			body.rig.drawn,
@@ -512,15 +518,15 @@ DemoDraw :: [].{
 				placed =
 					match pl.how {
 						Still(_, _) if !List.is_empty(before) => []
-						Still(at, q) => DemoPose.kit_points(pl.kit, ls, kit_shade, |p| DemoPose.add(DemoPose.turn(q, p), at), |n| DemoPose.turn(q, n))
-						OnBar => DemoPose.kit_points(pl.kit, ls, kit_shade, |p| DemoPose.add(p, posed.bar), |n| n)
+						Still(at, q) => DemoPose.kit_points(pl.kit, ls, kit_shade, Bool.False, |p| DemoPose.add(DemoPose.turn(q, p), at), |n| DemoPose.turn(q, n))
+						OnBar => DemoPose.kit_points(pl.kit, ls, kit_shade, Bool.True, |p| DemoPose.add(p, posed.bar), |n| n)
 						InHand(j) => {
 							m = List.get(posed.mats, j).ok_or(DemoPose.zero_m)
-							DemoPose.kit_points(pl.kit, ls, kit_shade, |p| DemoPose.apply(m, p), |n| DemoPose.apply_turn(m, n))
+							DemoPose.kit_points(pl.kit, ls, kit_shade, Bool.True, |p| DemoPose.apply(m, p), |n| DemoPose.apply_turn(m, n))
 						}
 						Riding(k) => {
 							r = riding(form, posed, k, rigid_n)
-							DemoPose.kit_points(pl.kit, ls, kit_shade, |p| DemoPose.add(DemoPose.turn(r.q, p), r.at), |n| DemoPose.turn(r.q, n))
+							DemoPose.kit_points(pl.kit, ls, kit_shade, Bool.False, |p| DemoPose.add(DemoPose.turn(r.q, p), r.at), |n| DemoPose.turn(r.q, n))
 						}
 					}
 				if (List.is_empty(placed)) before else List.map(placed, vertex)

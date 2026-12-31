@@ -399,7 +399,7 @@ expect {
 
 # --- the machine's shapes and the floor -----------------------------------------------------
 shade_for_test : DemoPose.KitShade
-shade_for_test = { plate: { r: 77, g: 90, b: 104 }, handle: { r: 138, g: 155, b: 176 }, bright: 1 }
+shade_for_test = { plate: { r: 77, g: 90, b: 104 }, handle: { r: 138, g: 155, b: 176 }, bright: 1, shine: { r: 255, g: 255, b: 255 }, least: 0.55 }
 
 # a cylinder is two rings and two capped ends, a box six faces, a ball a
 # grid of rows and columns, a floor shadow a fan and rings round it
@@ -433,6 +433,30 @@ expect {
 expect DemoPose.role_colour(0x24282c, Bool.False, shade_for_test) == shade_for_test.plate
 expect DemoPose.role_colour(0xd4dbde, Bool.False, shade_for_test) == shade_for_test.handle
 expect DemoPose.role_colour(0xd4dbde, Bool.True, shade_for_test) == shade_for_test.plate
+
+# a light colour is bare metal unless it is the largest group; on a weight
+# that moves with the body the rest is rubber, on a machine the largest
+# group its painted frame and a dark one its padding
+expect DemoPose.material_of(0xd4dbde, Bool.False, Bool.False) == Metal and DemoPose.material_of(0xd4dbde, Bool.False, Bool.True) == Metal
+	and DemoPose.material_of(0xd4dbde, Bool.True, Bool.False) == Painted and DemoPose.material_of(0x24282c, Bool.False, Bool.False) == Padded
+	and DemoPose.material_of(0x24282c, Bool.False, Bool.True) == Rubber and DemoPose.material_of(0xd4dbde, Bool.True, Bool.True) == Rubber
+
+# metal mirrors the room: brighter than paint where it reflects the sky,
+# darker where it reflects the floor; facing its highlight it runs to the
+# shine colour, where rubber stays its own; and a face turned from the
+# lights keeps the least light
+expect {
+	seen = { x: 0, y: 0, z: 1 }
+	ls = DemoPose.lights_for(seen, seen, 1)
+	plate = shade_for_test.plate
+	at = |m, n| (DemoPose.lit_as(m, plate, ls, shade_for_test, DemoPose.normalize(n))).r
+	up = { x: 0, y: 0.7, z: 0.714 }
+	down = { x: 0, y: -0.7, z: 0.714 }
+	half = DemoPose.add(ls.key, ls.eye)
+	at(Metal, up) > at(Painted, up) and at(Metal, down) < at(Painted, down)
+		and at(Metal, half) > 180 and at(Rubber, half) < plate.r
+		and at(Painted, { x: 0, y: -0.9, z: 0.436 }) == 42
+}
 
 # a muscle with any share takes six tenths of the colour and more with more
 expect DemoPose.visible(0) == 0 and GateDemo.near(DemoPose.visible(0.5), 0.8) and DemoPose.visible(3) == 1
