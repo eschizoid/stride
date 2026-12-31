@@ -1296,6 +1296,11 @@ Marks :: [].{
 	swatch_bar : Rect, Color.Rgba -> List(Shape)
 	swatch_bar = |b, color| round({ x: b.x, y: b.y, w: Theme.swatch, h: Theme.swatch }, Theme.swatch_r, color)
 
+	# a key's square drawn as an outline, unfilled, as a chart draws a bar
+	# with nothing in it
+	swatch_outline : Rect, Color.Rgba -> List(Shape)
+	swatch_outline = |b, color| bar_outline({ x: b.x, y: b.y, w: Theme.swatch, h: Theme.swatch }, color)
+
 	# a key's square whose lower half wears a second colour, as a stack does
 	swatch_split : Rect, Color.Rgba, Color.Rgba -> List(Shape)
 	swatch_split = |b, top, base| {

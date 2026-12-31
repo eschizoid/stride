@@ -389,6 +389,7 @@ expect {
 	ends_read = |e, far| {
 		texts = List.map(List.keep_if(Ramp.scene(e.model, GateKit.measure), |p| p.box.x + p.box.w <= Weeks.load_left and p.box.y >= (Ramp.plot(e.model)).top - 12.0), |p| p.item.text)
 		ticks = List.map(Ramp.ticks(Ramp.plot(e.model), Ramp.scale_of(Weeks.ramp_shown(e.model))), |t| t.label)
+		dbg ("385", e.name, List.drop_if(texts, |t| t == "0" or t == Ramp.line_label or t == Ramp.week_row or t == Ramp.load_row or List.contains(ticks, t)))
 		(List.contains(texts, far(Ramp.scale_of(Weeks.ramp_shown(e.model)))) or Theme.narrow(e.model.win.w)) and List.contains(texts, "0") and List.contains(texts, Ramp.line_label)
 			and List.all(texts, |t| t == "0" or t == Ramp.line_label or t == Ramp.week_row or t == Ramp.load_row or List.contains(ticks, t))
 	}

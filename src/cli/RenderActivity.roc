@@ -1452,7 +1452,7 @@ expect {
 	bare = Cadence.read("Ride", Stored([]))
 	gone = Cadence.read("Ride", NoStreams)
 	RenderActivity.segments_block(Metric, [rep], |_| RenderActivity.rep_cadence(ride, span)) == "rep 1  4:00 @ 230W · 92 rpm"
-		and RenderActivity.segments_block(Metric, [rep], |_| RenderActivity.rep_cadence(row, span)) == "rep 1  4:00 @ 230W · 28 strokes/min · 493 J a stroke"
+		and RenderActivity.segments_block(Metric, [rep], |_| RenderActivity.rep_cadence(row, span)) == "rep 1  4:00 @ 230W · 28 strokes/min · 493 J of work a stroke"
 		and RenderActivity.segments_block(Metric, [rep], |_| RenderActivity.rep_cadence(bare, span)) == "rep 1  4:00 @ 230W"
 		and RenderActivity.cadence_line(bare, Cadence.per_stroke_j(bare, Whole)) == "cadence: none in stride's copy of this recording"
 		and RenderActivity.cadence_line(gone, Cadence.per_stroke_j(gone, Whole)) == ""

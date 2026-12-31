@@ -278,7 +278,7 @@ Board :: [].{
 	legend_marks : Ui.Model -> List(Marks.Shape)
 	legend_marks = |model|
 		if legend_shown(model) {
-			List.join(List.map2(legend_of(model), legend_keys(model), |l, k| if (l.line) Marks.swatch_line(k.mark.x, k.mark.y, l.c) else if (l.name == unloaded_item.name) Marks.bar_outline({ x: k.mark.x, y: k.mark.y, w: Theme.swatch, h: Theme.swatch }, l.c) else Marks.swatch_bar(k.mark, l.c)))
+			List.join(List.map2(legend_of(model), legend_keys(model), |l, k| if (l.line) Marks.swatch_line(k.mark.x, k.mark.y, l.c) else if (l.name == unloaded_item.name) Marks.swatch_outline(k.mark, l.c) else Marks.swatch_bar(k.mark, l.c)))
 		} else {
 			[]
 		}
@@ -709,7 +709,7 @@ Board :: [].{
 					_ => []
 				}
 			Fam => if (Load.split_shown(range_parts(model))) Wrap.items(m, fam_items(range_parts(model)), fam_size, Prose, room) else []
-			Unloaded => if (unloaded_text(model) == "") [] else Wrap.to_room(m, unloaded_text(model), 11.0, Prose, room)
+			Unloaded => List.join(List.map(unloaded_lines(model), |t| Wrap.to_room(m, t, 11.0, Prose, room)))
 			Filled => if (filled_text(model) == "") [] else Wrap.to_room(m, filled_text(model), 11.0, Prose, room)
 			Seed => if (seed_text(model) == "") [] else Wrap.to_room(m, seed_text(model), 11.0, Prose, room)
 		}
@@ -862,42 +862,53 @@ Board :: [].{
 	seed_text : Ui.Model -> Str
 	seed_text = |model| if (plotted(model)) Chrome.seed_note(model.seed, U64.to_i64_wrap(model.range)) else ""
 
-	# The note the board writes when the days it plots hold sessions the
-	# engine scored with no load yet (Db.DaySessions, the read day_notes
-	# comes from): how many of the plotted sessions, and the step that gives
-	# them one, in the coach's words when the window offers the coach
-	# (Say.step). The days themselves carry an outline (unloaded_bars). A
-	# board with no plot writes none.
-	unloaded_text : Ui.Model -> Str
-	unloaded_text = |model| {
+	# The note the board writes when the days it plots hold sessions with no
+	# load yet (Db.DaySessions, the read day_notes comes from), one line for
+	# each kind, by what gives them a load: those the engine scored with no
+	# load, which a rating scores, first, then those not scored yet, which
+	# analyze scores, each with how many of the plotted sessions it counts
+	# and its step, in the coach's words when a coach agent can answer
+	# (Chrome.answers). The days themselves carry an outline (unloaded_bars).
+	# A board with no plot writes none.
+	unloaded_lines : Ui.Model -> List(Str)
+	unloaded_lines = |model| {
 		plotted_days = List.take_last(model.days, U64.min(model.range, List.len(model.data)))
 		match (List.first(plotted_days), List.last(plotted_days)) {
 			(Ok(from), Ok(to)) if plotted(model) => {
 				in_range = List.keep_if(model.day_counts, |d| !(earlier(d.day, from)) and !(earlier(to, d.day)))
-				unloaded_note(List.fold(in_range, 0, |a, d| a + d.sessions), List.fold(in_range, 0, |a, d| a + d.unscored), model.coach.on)
+				count = |f| List.fold(in_range, 0, |a, d| a + f(d))
+				unloaded_note(count(|d| d.sessions), count(|d| d.unscored), count(|d| d.waiting), Chrome.answers(model))
 			}
-			_ => ""
+			_ => []
 		}
 	}
 
-	# `unscored` of `sessions` with no load yet, said with the step that
-	# scores them; "" when every session has a load
-	unloaded_note : I64, I64, Bool -> Str
-	unloaded_note = |sessions, unscored, agent| {
-		many = unscored > 1
-		said =
-			if (unscored <= 0) ""
-			else if (unscored == sessions and many) "your ${unscored.to_str()} sessions have no load yet"
-			else if (unscored == sessions) "your session has no load yet"
-			else "${unscored.to_str()} of your ${sessions.to_str()} sessions ${if (many) "have" else "has"} no load yet"
-		if (Str.is_empty(said)) "" else Say.step(agent, "${said} - ${Say.rate_step(many)}")
+	# `unscored` and `waiting` of `sessions`, each said with the step that
+	# gives them a load when there are any
+	unloaded_note : I64, I64, I64, Bool -> List(Str)
+	unloaded_note = |sessions, unscored, waiting, agent| {
+		of = |n, one, many| {
+			pl = n > 1
+			if (n == sessions and pl) "your ${n.to_str()} sessions ${many}"
+			else if (n == sessions) "your session ${one}"
+			else "${n.to_str()} of your ${sessions.to_str()} sessions ${if (pl) many else one}"
+		}
+		them = |n| if (n > 1) "them" else "it"
+		rated = if (unscored <= 0) [] else [Say.step(agent, "${of(unscored, "has no load yet", "have no load yet")} - ${Say.rate_step(unscored > 1)}")]
+		scored = if (waiting <= 0) [] else [Say.coach_or(agent, "${of(waiting, "is not scored yet", "are not scored yet")} - ask the coach to score ${them(waiting)}", "${of(waiting, "is not scored yet", "are not scored yet")} - `stride analyze`")]
+		List.concat(rated, scored)
 	}
 
-	expect unloaded_note(3, 2, Bool.True) == "2 of your 3 sessions have no load yet - rate how hard they felt on Strava, or tell the coach"
-		and unloaded_note(3, 1, Bool.True) == "1 of your 3 sessions has no load yet - rate how hard it felt on Strava, or tell the coach"
-		and unloaded_note(2, 2, Bool.False) == "your 2 sessions have no load yet - rate how hard they felt on Strava, or in a terminal: stride rate <id> <1-10>"
-		and unloaded_note(1, 1, Bool.True) == "your session has no load yet - rate how hard it felt on Strava, or tell the coach"
-		and unloaded_note(3, 0, Bool.True) == ""
+	expect unloaded_note(3, 2, 0, Bool.True) == ["2 of your 3 sessions have no load yet - rate how hard they felt on Strava, or tell the coach"]
+		and unloaded_note(3, 1, 0, Bool.True) == ["1 of your 3 sessions has no load yet - rate how hard it felt on Strava, or tell the coach"]
+		and unloaded_note(2, 2, 0, Bool.False) == ["your 2 sessions have no load yet - rate how hard they felt on Strava, or in a terminal: stride rate <id> <1-10>"]
+		and unloaded_note(1, 1, 0, Bool.True) == ["your session has no load yet - rate how hard it felt on Strava, or tell the coach"]
+		and unloaded_note(3, 0, 0, Bool.True) == []
+		and unloaded_note(3, 0, 1, Bool.True) == ["1 of your 3 sessions is not scored yet - ask the coach to score it"]
+		and unloaded_note(3, 0, 1, Bool.False) == ["1 of your 3 sessions is not scored yet - in a terminal: stride analyze"]
+		and unloaded_note(5, 0, 5, Bool.True) == ["your 5 sessions are not scored yet - ask the coach to score them"]
+		and unloaded_note(5, 0, 5, Bool.False) == ["your 5 sessions are not scored yet - in a terminal: stride analyze"]
+		and unloaded_note(13, 2, 1, Bool.True) == ["2 of your 13 sessions have no load yet - rate how hard they felt on Strava, or tell the coach", "1 of your 13 sessions is not scored yet - ask the coach to score it"]
 
 	# the key band's last row: the filled sessions' note and the seeded
 	# start's label, each when it has something to say

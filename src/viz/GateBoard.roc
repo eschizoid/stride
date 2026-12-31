@@ -2,6 +2,7 @@ import rr.Text
 import core.Load
 import Board
 import Chart
+import Chrome
 import Db
 import GateKit
 import Labels
@@ -803,24 +804,35 @@ expect {
 }
 
 # The board's key band says how many of the plotted sessions have no load
-# yet, with the step that gives them one, from the same per-day read the
-# outlines come from; a day outside the range counts for nothing
+# yet, one line for each kind by what gives them a load, the ones a rating
+# scores first, from the same per-day read the outlines come from; a day
+# outside the range counts for nothing. A history with nothing scored
+# draws no plot, so it writes no such line (its empty state says the
+# analyze still owed, GateEmpty).
 expect {
 	f = (List.first(List.keep_if(GateBoard.board_models, |x| Board.plotted(x.model)))) ?? { name: "", model: GateKit.empty_model(GateKit.default_size) }
 	days = List.take_last(f.model.days, U64.min(f.model.range, List.len(f.model.data)))
 	first = (List.first(days)) ?? ""
 	last = (List.last(days)) ?? ""
-	counts = [{ day: "1999-01-01", sessions: 4, unscored: 4 }, { day: first, sessions: 2, unscored: 1 }, { day: last, sessions: 1, unscored: 1 }]
-	m = { ..f.model, day_counts: counts, coach: { ..f.model.coach, on: Bool.True } }
-	Board.unloaded_text(m) == "2 of your 3 sessions have no load yet - rate how hard they felt on Strava, or tell the coach"
-		and Str.join_with(Board.key_lines(m, Unloaded), " ") == "2 of your 3 sessions have no load yet - rate how hard they felt on Strava, or tell the coach"
-		and List.first(List.keep_if(Board.key_notes, |n| n == Unloaded or n == Filled or n == Seed or n == Check)) == Ok(Unloaded)
-		and Board.unloaded_text({ ..m, day_counts: [] }) == ""
+	counts = [{ day: "1999-01-01", sessions: 4, unscored: 4, waiting: 0 }, { day: first, sessions: 2, unscored: 1, waiting: 0 }, { day: last, sessions: 2, unscored: 1, waiting: 1 }]
+	m = { ..f.model, day_counts: counts }
+	on = Chrome.answers(m)
+	rate = if (on) "rate how hard they felt on Strava, or tell the coach" else "rate how hard they felt on Strava, or in a terminal: stride rate <id> <1-10>"
+	score = if (on) "ask the coach to score it" else "in a terminal: stride analyze"
+	said = ["2 of your 4 sessions have no load yet - ${rate}", "1 of your 4 sessions is not scored yet - ${score}"]
+	bare = { ..m, data: [], days: [] }
+	Board.unloaded_lines(m) == said
+		and Str.join_with(Board.key_lines(m, Unloaded), " ") == Str.join_with(said, " ")
+		and List.first(List.drop_if(Board.key_notes, |n| n == Warn)) == Ok(Unloaded)
+		and Board.unloaded_lines({ ..m, day_counts: [] }) == []
+		and Board.unloaded_lines({ ..bare, day_counts: [{ day: first, sessions: 5, unscored: 0, waiting: 5 }] }) == []
 }
 
-# The legend names the outline exactly while the plot draws one: the
-# model-only test the legend reads agrees marked_m the outlines the geometry
-# places, and the legend's height can be measured clear_m the geometry
+# The legend names the outline exactly while the plot draws one. The
+# legend's test reads the model alone, since the plot's geometry stands
+# under the legend's height, and it agrees with the outlines the geometry
+# places; a legend read through the geometry would recurse, so measuring
+# the legend's height here is the guard on that
 expect {
 	f = (List.first(List.keep_if(GateBoard.board_models, |x| Board.plotted(x.model)))) ?? { name: "", model: GateKit.empty_model(GateKit.default_size) }
 	bare = { ..f.model, data: List.map(f.model.data, |p| { ..p, tss: 0.0 }) }

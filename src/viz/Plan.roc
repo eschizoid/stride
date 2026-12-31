@@ -1276,8 +1276,8 @@ Plan :: [].{
 	expect status_text({ ..blank_row, status: "done", done_day: "2026-11-03" }) == "done 2026-11-03"
 	expect status_text({ ..blank_row, status: "done", done_day: "2026-11-02" }) == "done"
 	expect status_text({ ..blank_row, past: Bool.False, today: Bool.True }) == ""
-	# a session on a day gone by, not done, says so; one ahead stays open
-	expect status_text({ ..blank_row, past: Bool.True, status: "open" }) == "not done" and status_text({ ..blank_row, past: Bool.False, status: "open" }) == "open"
+	# a session on a day gone by, not done, says so; today's says nothing yet
+	expect status_text({ ..blank_row, past: Bool.True, status: "open" }) == "not done" and status_text({ ..blank_row, past: Bool.False, today: Bool.True, status: "open" }) == ""
 
 	expect result_text({ ..blank_row, status: "done", act_name: "Ride", act_secs: 3600, act_load: 62, tgt_reps: 2, tgt_dur_s: 900, tgt_watts: 225.0, det_reps: 2, det_dur_s: 905, det_watts: 228.0 }) == "Ride - 1 h - load 62 - 2x15:05 @ 228W - 101% of 2x15:00 @ 225W"
 	expect result_text({ ..blank_row, status: "done", act_name: "Ride", act_secs: 3600, act_load: 62, tgt_reps: 2, tgt_dur_s: 900, tgt_watts: 225.0 }) == "Ride - 1 h - load 62 - target 2x15:00 @ 225W, no power intervals detected"
