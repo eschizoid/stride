@@ -2121,9 +2121,11 @@ font file and measures what the window measures.
 job) lays every view out headless over fixture athletes at the minimum window, the default window at 100%, and a wide
 display (the default window at the default scale is the minimum layout). Each `Gate<View>` module holds its view's
 fixtures and expects, `GateKit` the athletes, faces, sizes and judges they share, and `Gate` the source guards and the
-rules that read every view at once. The athletes come from the families in `core.Sports`: one per family, each pace
-family again in imperial units, and a mixed athlete with a single session of a strength-like sport no family holds. The
-fixtures per view:
+rules that read every view at once. The window imports none of them: roc works out the constants of every module a build
+reaches, and the fixtures would cost each build gigabytes, so an expect that reads them stands in a `Gate` module,
+`GateAll` is the root the runner reaches them from, and `tools/layer-check.sh` holds both. The athletes come from the
+families in `core.Sports`: one per family, each pace family again in imperial units, and a mixed athlete with a single
+session of a strength-like sport no family holds. The fixtures per view:
 
 - power: every curve each athlete has, at 30, 60 and 90 days (a usable fit, a test due on a fit through steady efforts,
   a marked test that set the threshold), power curves of sports outside every family under long Strava names, and on
