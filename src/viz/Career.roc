@@ -2295,16 +2295,20 @@ Career :: [].{
 			[fix(Scene.prose(hours_title, 13.0, Theme.ink), g.plot_l, g.titles.hours, Left, card)],
 		])
 		# a work page's sessions with no share, counted with the engine's
-		# reason after the share panel's title, or after the longest panel's
-		# where the share panel's leaves too little room, cut with three dots
-		# to the room left of the plot's right edge
+		# reason after the share panel's title, or after the longest panel's;
+		# where the reason does not fit before the plot's right edge, the
+		# count alone, then its shortest form, after either title, each whole
 		no_share =
 			if work {
-				said = CareerWork.no_share_note(work_sessions(model, g))
+				forms = CareerWork.no_share_forms(work_sessions(model, g))
 				share_x = g.plot_l + measure(share_title, 13.0, Prose) + 16.0
 				longest_x = g.plot_l + measure(work_key.map_ok(CareerWork.longest_title) ?? "", 13.0, Prose) + 16.0
-				at = if (g.plot_r - share_x >= no_share_least) { x: share_x, y: g.titles.fit } else { x: longest_x, y: g.titles.th }
-				if (said == "" or g.plot_r - at.x < no_share_least) [] else [fix(Scene.data(cut_to(measure, said, 11.0, g.plot_r - at.x), 11.0, ink_faint), at.x, at.y + 2.0, Left, card)]
+				spots = [{ x: share_x, y: g.titles.fit }, { x: longest_x, y: g.titles.th }]
+				fits = List.join(List.map(forms, |t| List.keep_oks(spots, |at| if (measure(t, 11.0, Data) <= g.plot_r - at.x) Ok({ t, at }) else Err(TooWide))))
+				match List.first(fits) {
+					Ok(f) => [fix(Scene.data(f.t, 11.0, ink_faint), f.at.x, f.at.y + 2.0, Left, card)]
+					Err(_) => []
+				}
 			} else {
 				[]
 			}

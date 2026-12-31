@@ -765,38 +765,51 @@ Trace :: [].{
 	# from plot_top to the date row over the card's inner foot. `pace` is
 	# the metres a pace axis counts per unit, 0 on a watts or heart-rate
 	# axis.
-	Geom : { left : F32, top : F32, pw : F32, ph : F32, s : Chart.Scale, pace : F32 }
+	Geom : { left : F32, top : F32, pw : F32, ph : F32, s : Chart.Scale, pace : F32, rows : U64 }
 
+	# The geometry with the sets' names on one row, or on two where one
+	# row cannot name every set (name_layout); a trace not drawn from laps
+	# keeps no row for names.
 	geom : Ui.Model, Scene.Measure -> Geom
 	geom = |model, measure| {
+		one = geom_at(model, measure, 1)
+		if (from_laps(model) and (name_layout(model, measure, one, 2)).rows == 2) geom_at(model, measure, 2) else one
+	}
+
+	geom_at : Ui.Model, Scene.Measure, U64 -> Geom
+	geom_at = |model, measure, rows0| {
+		rows = if (from_laps(model)) rows0 else 0
 		pace = if (pace_axis(model.trace.unit)) pace_dist(model.trace.unit, model.units) else 0.0
 		s = scale_for(model.trace.unit, model.trace.samples, model.trace.ghost, pace)
-		top = plot_top(model) + work_room(model, measure) + note_room(model, measure) + names_room(model)
+		top = plot_top(model) + work_room(model, measure) + note_room(model, measure) + names_room(rows)
 		ph = model.win.h - Theme.card_floor - Theme.card_pad - Theme.tick_gap - Theme.tick_size - top
 		top_w = List.fold(ticks_in(model.trace.unit, s, pace, { x: 0.0, y: top, w: 0.0, h: ph }), 0.0, |a, t| F32.max(a, measure(t.label, Theme.tick_size, Data)))
 		left = F32.max(Theme.pad_l + Theme.card_pad, tick_floor + top_w + Theme.tick_gap)
-		{ left, top, pw: model.win.w - left - right_pad(model, measure), ph, s, pace }
+		{ left, top, pw: model.win.w - left - right_pad(model, measure), ph, s, pace, rows }
 	}
 
 	# ── a swim's sets ───────────────────────────────────────────────────
 	# A swim drawn from its laps names every set above the plot: a thin
 	# bracket over the set's span (Marks.bracket) with its name centred
-	# under it, in the tick type and the muted ink, on a row of its own
-	# between the comparison row and the plot, which starts names_room
-	# lower. Each span runs through the trace's camera and is cut to the
-	# plot, so a zoomed or panned set keeps its name over what shows of it,
-	# and a set out of view draws neither. A name wider than the span it
-	# names, less label_gap at either end, is left out: the list carries
+	# under it, in the tick type and the muted ink, between the comparison
+	# row and the plot, which starts names_room lower. Each span runs
+	# through the trace's camera and is cut to the plot, so a zoomed or
+	# panned set keeps its name over what shows of it, and a set out of
+	# view draws neither. Every bracket drawn carries its name: where the
+	# names do not all stand on one row whole ("9 × 100 m"), they take
+	# their short form ("9×100"), then a second row in either form; a set
+	# that none of those can name draws no bracket, and the list carries
 	# it.
-	names_room : Ui.Model -> F32
-	names_room = |model| if (from_laps(model)) Theme.bracket_h + Theme.tick_size + 3.0 * Theme.label_gap else 0.0
+	names_room : U64 -> F32
+	names_room = |rows| if (rows == 0) 0.0 else Theme.bracket_h + U64.to_f32(rows) * Theme.tick_size + U64.to_f32(rows - 1) * Theme.label_gap + 3.0 * Theme.label_gap
 
-	# the bracket's top and the names' top, from the plot's top
+	# the bracket's top, from the plot's top
 	bracket_y : Geom -> F32
-	bracket_y = |g| g.top - Theme.bracket_h - Theme.tick_size - 3.0 * Theme.label_gap
+	bracket_y = |g| g.top - names_room(U64.max(1, g.rows))
 
-	name_y : Geom -> F32
-	name_y = |g| bracket_y(g) + Theme.bracket_h + Theme.label_gap / 2.0
+	# the top of the names on a row, the first under the brackets
+	name_y : Geom, U64 -> F32
+	name_y = |g, row| bracket_y(g) + Theme.bracket_h + Theme.label_gap / 2.0 + U64.to_f32(row) * (Theme.tick_size + Theme.label_gap)
 
 	# each set in view: its name and the part of its span on the plot
 	SetMark : { name : Str, x0 : F32, x1 : F32 }
@@ -846,16 +859,72 @@ Trace :: [].{
 		)
 	}
 
-	# the names drawn: each set's whose name fits its span
-	set_names : Ui.Model, Scene.Measure, Geom -> List({ name : Str, x : F32, w : F32 })
-	set_names = |model, measure, g|
-		List.keep_oks(
-			set_marks(model, g),
-			|m| {
-				w = measure(m.name, Theme.tick_size, Data)
-				if (w <= m.x1 - m.x0 - 2.0 * Theme.label_gap) Ok({ name: m.name, x: (m.x0 + m.x1) / 2.0, w }) else Err(TooWide)
-			},
-		)
+	# A set's name as drawn, the span it names and the row it stands on
+	SetName : { name : Str, x : F32, w : F32, row : U64, x0 : F32, x1 : F32 }
+
+	# A set's short name: its count and distance without the unit or the
+	# spaces round the times sign, "9×100" for "9 × 100 m", "500" for
+	# "500 m"
+	short_name : Str -> Str
+	short_name = |name| {
+		words = List.keep_if(Str.split_on(name, " "), |w| w != "")
+		bare =
+			match List.last(words) {
+				Ok(u) if !(List.any(Str.to_utf8(u), |b| b >= '0' and b <= '9')) => List.drop_last(words, 1)
+				_ => words
+			}
+		Str.join_with(bare, "")
+	}
+
+	# The names drawn and the rows they take: the first of every set named
+	# whole on one row, named short on one row, then the same on two rows,
+	# up to `most` rows, that names every set in view; else as many as the
+	# last of them names.
+	name_layout : Ui.Model, Scene.Measure, Geom, U64 -> { names : List(SetName), rows : U64 }
+	name_layout = |model, measure, g, most| {
+		marks = set_marks(model, g)
+		tries = List.keep_if([{ short: Bool.False, rows: 1 }, { short: Bool.True, rows: 1 }, { short: Bool.False, rows: 2 }, { short: Bool.True, rows: 2 }], |t| t.rows <= U64.max(1, most))
+		laid = List.map(tries, |t| lay_names(measure, marks, t.short, t.rows, g.left, g.left + g.pw))
+		names = (List.find_first(laid, |ns| List.len(ns) == List.len(marks))) ?? ((List.last(laid)) ?? [])
+		{ names, rows: List.fold(names, 1, |a, n| U64.max(a, n.row + 1)) }
+	}
+
+	# The names on `rows` rows from the left: each centred over its span,
+	# held inside the plot from lo to hi, on the first row where it stands
+	# name_gap clear of the name before it there; a name with no such row
+	# is left out.
+	lay_names : Scene.Measure, List(SetMark), Bool, U64, F32, F32 -> List(SetName)
+	lay_names = |measure, marks, short, rows, lo, hi|
+		(
+			List.fold(
+				marks,
+				{ out: [], ends: List.repeat(lo - name_gap, rows) },
+				|st, m| {
+					t = if (short) short_name(m.name) else m.name
+					w = measure(t, Theme.tick_size, Data)
+					x0 = F32.max(lo, F32.min(hi - w, (m.x0 + m.x1) / 2.0 - w / 2.0))
+					match List.find_first_index(st.ends, |e| x0 >= e + name_gap) {
+						Ok(k) if w <= hi - lo => { out: List.append(st.out, { name: t, x: x0 + w / 2.0, w, row: k, x0: m.x0, x1: m.x1 }), ends: List.set(st.ends, k, x0 + w) }
+						_ => st
+					}
+				},
+			)
+		).out
+
+	# the room between two names on one row
+	name_gap : F32
+	name_gap = 2.0 * Theme.label_gap
+
+	# the names drawn, on the rows the geometry keeps for them
+	set_names : Ui.Model, Scene.Measure, Geom -> List(SetName)
+	set_names = |model, measure, g| (name_layout(model, measure, g, g.rows)).names
+
+	# the brackets drawn: each set's whose name is drawn
+	named_marks : Ui.Model, Scene.Measure, Geom -> List(SetMark)
+	named_marks = |model, measure, g| {
+		names = set_names(model, measure, g)
+		List.keep_if(set_marks(model, g), |m| List.any(names, |n| n.x0 == m.x0 and n.x1 == m.x1))
+	}
 
 	# The value scale of both traces. Watts run from zero to a tenth over the
 	# higher trace's peak, and heart rate from its lowest beat rounded down
@@ -1535,7 +1604,7 @@ Trace :: [].{
 					zoom,
 					note_texts(model, measure, chart),
 					wbal_texts(model, measure, g, chart),
-					List.map(set_names(model, measure, g), |s| in_chart(Scene.data(s.name, Theme.tick_size, ink_muted), s.x, name_y(g), Center)),
+					List.map(set_names(model, measure, g), |s| in_chart(Scene.data(s.name, Theme.tick_size, ink_muted), s.x, name_y(g, s.row), Center)),
 				])
 			}
 		# the footer: the trace's own keys, then the keys every view shares.
@@ -1629,7 +1698,7 @@ Trace :: [].{
 				} else {
 					[]
 				}
-			live = if (from_laps(model)) [Repeats({ boxes: repeat_boxes(model, g), role: line_role(model.trace.unit, sel_sport(model)) }), Brackets({ spans: List.map(set_marks(model, g), |m| { x0: m.x0, x1: m.x1 }), y: bracket_y(g) })] else List.map(live_pieces(model, g), |pts| Line({ pts, role: live_role(model), how: Straight }))
+			live = if (from_laps(model)) [Repeats({ boxes: repeat_boxes(model, g), role: line_role(model.trace.unit, sel_sport(model)) }), Brackets({ spans: List.map(named_marks(model, measure, g), |m| { x0: m.x0, x1: m.x1 }), y: bracket_y(g) })] else List.map(live_pieces(model, g), |pts| Line({ pts, role: live_role(model), how: Straight }))
 			hr = if (hr_drawn(model)) hr_series(model, g) else if (wbal_drawn(model)) wbal_series(model, g) else []
 			blocks = if (blocks_drawn(model)) [Blocks({ spans: spans, sport: sel_sport(model) })] else []
 			key = List.map(keys(model, measure), |k| if (k.dot) Dots({ pts: [key_dot_c(k)], size: Event, role: k.role }) else if (k.square) Swatch({ box: key_box(k), role: k.role }) else Key({ x: k.x, y: (key_box(k)).y, role: k.role, beside: k.beside }))
@@ -1924,8 +1993,8 @@ expect {
 # the runs between them, and no point of it lies on the plot's edge. A
 # watts or heart-rate trace draws every sample, nothing included.
 expect {
-	g = { left: 0.0, top: 100.0, pw: 500.0, ph: 400.0, s: Trace.value_scale([2.5, 3.7, 3.0], [], 1000.0), pace: 1000.0 }
-	w = { left: 0.0, top: 100.0, pw: 500.0, ph: 400.0, s: Trace.value_scale([150.0, 300.0], [], 0.0), pace: 0.0 }
+	g = { left: 0.0, top: 100.0, pw: 500.0, ph: 400.0, s: Trace.value_scale([2.5, 3.7, 3.0], [], 1000.0), pace: 1000.0, rows: 0 }
+	w = { left: 0.0, top: 100.0, pw: 500.0, ph: 400.0, s: Trace.value_scale([150.0, 300.0], [], 0.0), pace: 0.0, rows: 0 }
 	runs = Trace.pieces(g, [0.0, 0.0, 2.5, 3.0, 3.7, 0.0, 3.0, 3.0, 50.0, 3.7], |i| U64.to_f32(i))
 	Trace.y_at(g, 3.7) < Trace.y_at(g, 3.0) and Trace.y_at(g, 3.0) < Trace.y_at(g, 2.5)
 		and Trace.y_at(g, 3.7) > 100.0 and Trace.y_at(g, 2.5) < 500.0
@@ -1955,3 +2024,6 @@ expect {
 expect Trace.hr_floor([0.0, 97.0, 125.0, 110.0]) == 75.0 and Trace.hr_floor([]) == 0.0
 	and (Trace.scale_for("bpm", [95.0, 125.0], [], 0.0)).lo == 75.0 and (Trace.scale_for("W", [150.0, 300.0], [], 0.0)).lo == 0.0
 	and List.all(Trace.grid_in({ lo: 75.0, hi: 140.0 }), |g| g.v > 75.0 and g.v < 140.0)
+
+# a set's short name keeps its count and distance and drops the unit
+expect Trace.short_name("9 × 100 m") == "9×100" and Trace.short_name("500 m") == "500" and Trace.short_name("400 yd") == "400" and Trace.short_name("") == ""

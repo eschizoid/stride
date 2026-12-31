@@ -1361,16 +1361,28 @@ Curve :: [].{
 		Labels.place(texts(model, measure, laid), obstacles(model, measure, laid))
 	}
 
-	# what the points' values keep off: the chrome, the dots and the lines
+	# What the points' values keep off: the chrome, the dots and the
+	# threshold's dashed level as boxes, so no value stands on the level,
+	# whose dashes would cut through its digits; the two windows' lines as
+	# lines, which a value crosses only where no spot avoids them.
 	obstacles : Ui.Model, Scene.Measure, Try(Story, [NoRecords]) -> Labels.Obstacles
 	obstacles = |model, measure, laid|
 		match laid {
 			Ok(s) => {
 				segs = |pts| List.map2(List.drop_last(pts, 1), List.drop_first(pts, 1), |a, b| { x0: a.x, y0: a.y, x1: b.x, y1: b.y })
-				{ boxes: List.concat(Chrome.boxes(model, measure), List.map(s.points, |q| dot_box(q.at))), segs: List.concat(segs(s.now), segs(s.before)) }
+				{ boxes: List.join([Chrome.boxes(model, measure), List.map(s.points, |q| dot_box(q.at)), level_box(s)]), segs: List.concat(segs(s.now), segs(s.before)) }
 			}
 
 			Err(_) => { boxes: [], segs: [] }
+		}
+
+	# the threshold's dashed level across the plot, as thick as it is drawn;
+	# none without a threshold
+	level_box : Story -> List(Labels.Rect)
+	level_box = |s|
+		match s.thr {
+			Ok(t) => [{ x: s.plot.x, y: t.y - Theme.line_w / 2.0, w: s.plot.w, h: Theme.line_w }]
+			Err(_) => []
 		}
 
 	dot_box : Chart.Pt -> Labels.Rect

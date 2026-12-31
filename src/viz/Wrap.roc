@@ -16,10 +16,11 @@ Wrap :: [].{
 	# where they do not, so a device-written token with no spaces still
 	# stays inside its column. Bytes stand in for columns: a multi-byte name
 	# wraps early, never past the edge. A run of spaces is one separator, and
-	# a leading or trailing run is dropped.
+	# a leading or trailing run is dropped. A number keeps its unit and a
+	# date stays whole as in to_room (phrases), where the phrase fits a line.
 	wrap : Str, U64 -> List(Str)
 	wrap = |s, n| {
-		words = List.keep_if(Str.split_on(s, " "), |w| w != "")
+		words = phrases(s)
 		pieces = List.keep_if(List.join_map(words, |w| chunk(w, n)), |p| p != "")
 		folded = List.fold(
 			pieces,
@@ -293,6 +294,10 @@ expect Wrap.fit("Maybe overtraining time trial", 24, 1) == ["Maybe overtraining 
 expect Wrap.fit("supercalifragilistic", 10, 1) == ["superca..."]
 expect Wrap.fit("abcdeéf ghij", 9, 1) == ["abcde..."]
 expect Wrap.fit("a b", 2, 1) == ["..."]
+
+# a number keeps its unit on the athlete's own words too, cut or not: no
+# line opens with the unit its number left behind
+expect Wrap.wrap("3 x 12 min at threshold", 7) == ["3 x", "12 min", "at", "threshold"] and Wrap.fit("3 x 12 min at threshold, 2 min easy", 8, 2) == ["3 x", "12 min..."]
 
 # A note wraps at a word and keeps a number with its unit, a slash and its
 # word included; a date stays whole; a list wraps between its items, each

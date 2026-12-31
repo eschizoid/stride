@@ -11,6 +11,7 @@ import Curve
 import Db
 import Theme
 import GateKit
+import Labels
 import StateCurve
 import Ui
 
@@ -279,6 +280,18 @@ expect {
 			},
 		)
 	ok(GateKit.measure, models) and ok(GateKit.builtin_measure, List.map(models, |f| { ..f, model: GateKit.builtin_model(f.model) }))
+}
+
+# On the power view, in both faces at every size, beside the coach panel
+# included: no point's value stands on the threshold's dashed level.
+expect {
+	models = List.keep_if(List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models]), |f| Curve.has_records(f.model))
+	on_level = |measure, f| {
+		s = Curve.story(f.model, measure)
+		values = List.map(s.points, |q| q.text)
+		List.keep_oks(Curve.scene(f.model, measure), |p| if (List.contains(values, p.item.text) and List.any(Curve.level_box(s), |b| Labels.intersects(p.box, b))) Ok("${f.name}: '${p.item.text}' stands on the threshold's level") else Err(Clear))
+	}
+	List.join(List.map(models, |f| on_level(GateKit.measure, f))) == [] and List.join(List.map(models, |f| on_level(GateKit.builtin_measure, { ..f, model: GateKit.builtin_model(f.model) }))) == []
 }
 
 # A curve asked for but not loaded yet (a chip clicked, 1/2/3 pressed or a
