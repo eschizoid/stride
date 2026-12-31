@@ -720,14 +720,16 @@ expect {
 		and (Heat.key_left(m) - lay.x0).abs() < 0.01
 }
 
-# the week opens on today's row with the days gone by counted above it,
-# while the list outruns its room; a scroll moves it from there
+# the week opens on today's row with the days gone by counted above it, a
+# rest day that passed without load among them, while the list outruns its
+# room; a scroll moves it from there
 expect {
 	m0 = { ..GateKit.empty_model({ w: 632.0, h: 520.0 }), view: 4 }
 	done = { ..Plan.blank_row, past: Bool.True, status: "done", act_name: "Run", act_secs: 1800, act_load: 30 }
 	today = { ..Plan.blank_row, today: Bool.True, status: "open", typ: "endurance", detail: "easy spin" }
 	ahead = { ..Plan.blank_row, status: "open", typ: "rest", detail: "rest day" }
-	m1 = GateKit.with_plan(m0, |t| { ..t, rows: [done, done, done, today, ahead, ahead, ahead, ahead] })
+	rested = { ..Plan.blank_row, past: Bool.True, typ: "rest", status: "open", day_load_known: Bool.True, day_load: 0.0 }
+	m1 = GateKit.with_plan(m0, |t| { ..t, rows: [done, done, rested, today, ahead, ahead, ahead, ahead] })
 	m = { ..m1, plan: { ..m1.plan, week_off: Plan.at_today } }
 	opened = (List.first(Plan.whole_rows(m))).map_ok(|r| r.p.today) == Ok(Bool.True) and (Plan.hidden_rows(m)).above == 3
 	scrolled = (List.first(Plan.whole_rows({ ..m, plan: { ..m.plan, week_off: 0.0 } }))).map_ok(|r| r.p.past) == Ok(Bool.True)
@@ -757,10 +759,10 @@ expect {
 # the week's title and its quest label are written at every size, beside
 # the pips or on the row under the control, and never dropped
 expect {
-	planned = List.keep_if(GateDays.plan_models, |e| e.model.plan.week.total > 0)
+	planned = List.keep_if(GateDays.plan_models, |e| (Plan.week_count(e.model)).total > 0)
 	written = |e| {
 		ks = List.map(Plan.owned(e.model, GateKit.measure), |o| o.key)
-		List.contains(ks, "'${Plan.title_text}'") and List.contains(ks, "'${Plan.quest_label(e.model.plan.week.done, e.model.plan.week.total)}'")
+		List.contains(ks, "'${Plan.title_text}'") and List.contains(ks, "'${Plan.quest_label((Plan.week_count(e.model)).done, (Plan.week_count(e.model)).total)}'")
 	}
 	!(List.is_empty(planned)) and List.all(planned, written)
 }

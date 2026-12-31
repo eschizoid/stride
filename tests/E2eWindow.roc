@@ -33,6 +33,15 @@ E2eWindow :: [].{
 		_ = stride!(fctx.bin, fctx.home, ["plan", "add", d!(3), "rest", "Off", "recover"])
 		_ = stride!(fctx.bin, fctx.home, ["plan", "add", d!(4), "threshold", "Tempo 3x10", "build"])
 		_ = stride!(fctx.bin, fctx.home, ["plan", "add", d!(6), "endurance", "Steady hour", "base", "1x1:00:00@HR125-147"])
+		# the plan line the window shows with no coach agent, read from its
+		# source and filled in with real words, plans a session: the command
+		# it names takes those four words
+		form = Str.trim(sh!("grep -o 'plan_add_form = \".*\"' src/viz/Plan.roc | head -1 | sed -e 's/^plan_add_form = \"//' -e 's/\"$//' -e 's/\\\\\"/\"/g'"))
+		quoted = Str.split_on(Str.replace_each(Str.replace_each(form, "<date>", d!(5)), "<type>", "endurance"), "\"")
+		words = List.drop_first(List.keep_if(Str.split_on(Str.trim(List.first(quoted) ?? ""), " "), |w| w != ""), 1)
+		filled = List.concat(words, ["easy spin", "aerobic base"])
+		added = stride!(fctx.bin, fctx.home, filled)
+		check!("the window's plan line names a plan add that plans a session once its placeholders are filled (${Str.join_with(filled, " ")})", List.len(quoted) == 5 and List.len(filled) == 6 and Str.contains(added, "\"data\"") and !(Str.contains(added, "\"error\"")))?
 		six = d!(6)
 		srcs = strjq!(fctx, ["project", six], "[.data.series[] | \"\\(.load_source):\\(.load * 100 | round / 100):\\(.load_known)\"] | join(\",\")")
 		check!("a prose plan's days carry loads from the athlete's history, each by its rule (got ${srcs})", srcs == "estimate:60:true,estimate:40:true,rest:0:true,estimate:56.25:true,habit:40:true,estimate:60:true")?

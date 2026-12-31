@@ -234,14 +234,9 @@ Ramp :: [].{
 	key_h : F32
 	key_h = 11.0
 
-	# the note's lines at an advance per character no data face exceeds, so
-	# the plot never stands under a second line the note draws
+	# the note's lines as the note row draws them
 	note_count : Ui.Model -> U64
-	note_count = |model| {
-		room = (span(model.win.w)).right - (Theme.edge_l + Theme.card_pad)
-		wide = |t, size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * size * 0.64
-		if (Str.is_empty(note_joined(model))) 0 else U64.min(2, List.len(Wrap.to_room(wide, note_joined(model), 10.0, Data, room)))
-	}
+	note_count = |model| List.len(note_lines(model, |_t, _s, _f| 0.0))
 
 	# the room past a bar's end at either edge of the plot, for its chip
 	chip_room : F32
@@ -468,14 +463,19 @@ Ramp :: [].{
 	# card's inner left edge; the key row's right belongs to the week in
 	# focus (focus_texts)
 	# The note row's lines: the note wrapped between words to the card's
-	# room, two lines at most, the second note_pitch under the first and
-	# still over the plot's top; never cut with three dots.
+	# room at an advance per character no data face exceeds (note_advance),
+	# so the plot's top (plot) and the drawing count the same lines, two at
+	# most, the second note_pitch under the first; never cut with three dots.
 	note_lines : Ui.Model, Scene.Measure -> List(Str)
-	note_lines = |model, measure| {
+	note_lines = |model, _measure| {
 		room = (span(model.win.w)).right - (Theme.edge_l + Theme.card_pad)
-		List.take_first(Wrap.to_room(measure, note_joined(model), 10.0, Data, room), 2)
+		wide = |t, size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * size * note_advance
+		if (Str.is_empty(note_joined(model))) [] else List.take_first(Wrap.to_room(wide, note_joined(model), 10.0, Data, room), 2)
 	}
 
+	# the note's advance per character, in points per point of size
+	note_advance : F32
+	note_advance = 0.7
 	note_pitch : F32
 	note_pitch = 13.0
 

@@ -143,14 +143,15 @@ Career :: [].{
 	# A sport that records no distance shows its average session in the
 	# distance's place, never a bare dash: its moving time, held in tenths of
 	# an hour, over its sessions, in whole minutes under two hours, else in
-	# hours to the tenth.
+	# hours rounded to the nearest tenth.
 	average_text : I64, I64 -> Str
 	average_text = |h10, sessions|
 		if sessions <= 0 {
 			"-"
 		} else {
 			mins = (h10 * 6 + sessions // 2) // sessions
-			if (mins < 120) "${I64.to_str(mins)} min" else "${I64.to_str(mins // 60)}.${I64.to_str((mins % 60) // 6)} h"
+			tenths = (mins + 3) // 6
+			if (mins < 120) "${I64.to_str(mins)} min" else "${I64.to_str(tenths // 10)}.${I64.to_str(tenths % 10)} h"
 		}
 
 	# a spine value at its kind's resolution (Db.spine_scale), in its
@@ -906,7 +907,8 @@ Career :: [].{
 	fit_least = 2.0 * (Theme.tick_size + 2.0) + 16.0
 
 	# A page whose sport has no threshold at all draws no threshold panel
-	# (`none`): its fitness and hours share the room.
+	# (`none`): its title row holds the one line that says why, and its
+	# fitness and hours share the rest.
 	# The three panels' rows inside the chart's card, from its inner top to
 	# the year names over its inner foot: each panel's title, then the
 	# panel. A threshold panel with a line to draw takes about a quarter of
@@ -926,7 +928,7 @@ Career :: [].{
 		gap = 14.0
 		top = chart_top(win_w) + Theme.card_pad
 		bot = win_h - Theme.card_floor - foot - Theme.card_gap - Theme.card_pad - years_h
-		avail = (bot - top - (if (none) 2.0 else 3.0) * title - (if (none) 1.0 else 2.0) * gap).max(60.0)
+		avail = (bot - top - 3.0 * title - 2.0 * gap).max(60.0)
 		short = win_h < I32.to_f32(DisplayScale.min_height)
 		share = if (short) 0.42 else 0.28
 		base2 = avail * share
@@ -937,8 +939,8 @@ Career :: [].{
 		t1 = top
 		p1t = t1 + title
 		p1b = p1t + p1
-		t2 = if (none) p1b else p1b + gap
-		p2t = if (none) p1b else t2 + title
+		t2 = p1b + gap
+		p2t = t2 + title
 		p2b = p2t + p2
 		t3 = p2b + gap
 		p3t = t3 + title
@@ -1183,6 +1185,20 @@ Career :: [].{
 			}
 		} else {
 			title
+		}
+
+	# The line a page with no threshold panel writes on that panel's title
+	# row, so a missing threshold always has its reason: for an endurance
+	# sport whose speed does not score, the power tab's sentence, longest
+	# form first, the first that fits the plot's width; else the page's own
+	# note ("strength has no threshold").
+	none_forms : Db.CareerSpine -> List(Str)
+	none_forms = |cur|
+		if Sports.class(cur.fam) != Endurance or Sports.speed_scores(Sports.population_family(cur.fam)) {
+			[strip_note(Metric, cur, "")]
+		} else {
+			name = Sports.plain_name(cur.fam)
+			["no threshold pace for ${name} - its speed follows the ground more than the effort, so it scores on heart rate, a rating or relative effort", "no threshold pace for ${name} - it scores on heart rate, a rating or relative effort", "no threshold pace for ${name}"]
 		}
 
 	# whether a page draws no threshold panel: its sport has no threshold to
@@ -1919,8 +1935,9 @@ Career :: [].{
 	# each month's hours bar as drawn: from the panel's base, a share of the
 	# panel's height by its moving time over the axis's top, risen with the
 	# sweep, seven tenths of its month's slot wide and never wider than
-	# bar_max_w, so a career of a few months draws bars, not blocks, and
-	# only when taller than half a pixel
+	# bar_max_w, so a career of a few months draws bars, not blocks. Once
+	# the sweep settles, a month with any hours stands at least a point
+	# tall, so a little training never reads as none.
 	bar_max_w : F32
 	bar_max_w = 28.0
 
@@ -1931,7 +1948,9 @@ Career :: [].{
 			List.map_with_index(g.months, |m, i| { m, i, s: (List.get(g.secs, i)) ?? 0 }),
 			|x| {
 				bx = xf(g, x.i) - bw / 2.0
-				bh = (I64.to_f32(x.s) / I64.to_f32(g.hspan * 3600)) * (g.bars_bot - g.bars_top) * bar_rise(g, bx)
+				risen = bar_rise(g, bx)
+				tall = (I64.to_f32(x.s) / I64.to_f32(g.hspan * 3600)) * (g.bars_bot - g.bars_top) * risen
+				bh = if (x.s > 0 and risen >= 1.0) F32.max(tall, 1.0) else tall
 				if (bh > 0.5) Ok({ box: { x: bx, y: g.bars_bot - bh, w: bw, h: bh }, partial: x.m.partial, month: x.m.month }) else Err(Flat)
 			},
 		)
@@ -2215,7 +2234,7 @@ Career :: [].{
 		share_title = work_key.map_ok(|k| CareerWork.share_title(k, family_keys, Theme.narrow(win_w))) ?? fit_title
 		titles = List.join([
 			[fix(Scene.prose(share_title, 13.0, Theme.ink), g.plot_l, g.titles.fit, Left, card)],
-			if (no_panel(g.cur)) [] else [fix(Scene.prose(work_key.map_ok(CareerWork.longest_title) ?? th_title, 13.0, Theme.ink), g.plot_l, g.titles.th, Left, card)],
+			if (no_panel(g.cur)) [fix(Scene.data(List.first(List.keep_if(none_forms(g.cur), |t| measure(t, 12.0, Data) <= g.plot_w)) ?? (List.last(none_forms(g.cur)) ?? ""), 12.0, ink_muted), g.plot_l, g.titles.th + 1.0, Left, card)] else [fix(Scene.prose(work_key.map_ok(CareerWork.longest_title) ?? th_title, 13.0, Theme.ink), g.plot_l, g.titles.th, Left, card)],
 			[fix(Scene.prose(hours_title, 13.0, Theme.ink), g.plot_l, g.titles.hours, Left, card)],
 		])
 		# a work page's sessions with no share, counted with the engine's
@@ -2276,7 +2295,7 @@ Career :: [].{
 			} else {
 				title_end = g.plot_l + measure(fit_title, 13.0, Prose) + 16.0
 				st = cut_to(measure, seed_text(model, g.cur), 11.0, g.plot_l + g.plot_w - title_end)
-				spots = [{ x: g.plot_l + g.plot_w, y: g.line_bot + 3.0, align: Right }, { x: g.plot_l + g.plot_w, y: g.titles.fit + 2.0, align: Right }, { x: title_end, y: g.titles.fit + 2.0, align: Left }]
+				spots = [{ x: g.plot_l + g.plot_w, y: g.line_bot + 1.0, align: Right }, { x: g.plot_l + g.plot_w, y: g.titles.fit + 2.0, align: Right }, { x: title_end, y: g.titles.fit + 2.0, align: Left }]
 				[Scene.free(measure, Scene.data(st, 11.0, ink_faint), spots, prio_year, card)]
 			}
 		# a threshold panel with too few months says what it has instead, in
@@ -2674,7 +2693,7 @@ expect {
 	mo = |v| { month: "2026-01", load: 100, spine_v: v, fit: 100, partial: Bool.False }
 	Career.bests_of([mo(0), mo(770), mo(770), mo(0), mo(770)]) == [{ i: 1, v: 770 }]
 		and Career.bests_of([mo(1790), mo(1850), mo(1700), mo(1850), mo(2710), mo(2350)]) == [{ i: 0, v: 1790 }, { i: 1, v: 1850 }, { i: 4, v: 2710 }]
-		and Career.month_name("2023-04") == "Apr 2023" and Career.average_text(80, 10) == "48 min" and Career.average_text(0, 0) == "-" and Career.average_text(300, 10) == "3.0 h" and Career.fit_word(375) == "38" and Career.fit_word(3) == "0.3" and Career.fit_word(94) == "9.4" and Career.fit_word(95) == "10"
+		and Career.month_name("2023-04") == "Apr 2023" and Career.average_text(80, 10) == "48 min" and Career.average_text(179, 6) == "3.0 h" and Career.average_text(0, 0) == "-" and Career.average_text(300, 10) == "3.0 h" and Career.fit_word(375) == "38" and Career.fit_word(3) == "0.3" and Career.fit_word(94) == "9.4" and Career.fit_word(95) == "10"
 }
 
 # a threshold panel draws its line from its second measured month, a
