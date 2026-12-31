@@ -86,6 +86,11 @@ CareerTiles :: [].{
 	tile_drop : F32
 	tile_drop = 0.2 * (value_size - caption_size)
 
+	# the sizes a value takes on one line, largest first, where the value
+	# and its caption must share a narrow tile
+	line_sizes : List(F32)
+	line_sizes = [value_size, 18.0, 15.0]
+
 	# A Narrow view (Theme.width) keeps the first two readings, moving time
 	# and distance, in a row of two (Theme.tile_cell); a wider one all four
 	shown_cards : F32 -> U64

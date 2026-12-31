@@ -1080,6 +1080,12 @@ Career :: [].{
 		mine = if (cur.fam == "") model.filled else List.keep_if(model.filled, |f| Sports.canonical(f.sport) == cur.fam)
 		Chrome.filled_note(mine, if (!(Theme.full(model.win.w))) "" else page_word(cur))
 	}
+	# A seeded start's label in the forms a narrower plot takes, longest
+	# first: the whole line, then without its date, which the month axis
+	# gives, then shortest; "your" says the start is the athlete's own
+	# training.
+	seed_forms : Str -> List(Str)
+	seed_forms = |whole| [whole, "fitness starts at the average of your first four weeks", "starts at your first four weeks' average"]
 
 	# The label of a seeded start (ADR 0029, Db.load_seed!) on a page whose
 	# fitness line holds a value in the history's first month, as the line
@@ -2170,9 +2176,13 @@ Career :: [].{
 			{ v: Db.grouped(ease_i(tot.ss)), f: Db.grouped(tot.ss), c: "sessions" },
 			{ v: Db.grouped(ease_i(trained)), f: Db.grouped(trained), c: "months trained" },
 		]
-		# on one line the caption stands after the final value's width, so it
-		# holds still while the value counts up, its baseline on the value's
+		# On one line the caption stands after the final value's width, so it
+		# holds still while the value counts up, its baseline on the value's.
+		# The value keeps its size where the value and the caption fit the
+		# tile, else takes the first smaller size (CareerTiles.line_sizes)
+		# at which they do, its baseline where the larger one's stands.
 		line = one_line(model)
+		cap_w = |t| measure(t, CareerTiles.caption_size, Data)
 		card_texts = List.join(
 			List.map_with_index(
 				List.take_first(cards, CareerTiles.shown_cards(win_w)),
@@ -2180,10 +2190,14 @@ Career :: [].{
 					b = card_box(model, U64.to_i64_wrap(i))
 					x = b.x + Theme.card_pad
 					y = b.y + Theme.card_pad
-					after = measure(c.f, CareerTiles.value_size, Data) + CareerTiles.tile_space
-					cap = CareerTiles.card_caption(c.c, word, b.w - 2.0 * Theme.card_pad - (if (line) after else 0.0), |t| measure(t, CareerTiles.caption_size, Data))
+					inner = b.w - 2.0 * Theme.card_pad
+					after_at = |s| measure(c.f, s, Data) + CareerTiles.tile_space
+					fits = |s| after_at(s) + cap_w(CareerTiles.card_caption(c.c, word, inner - after_at(s), cap_w)) <= inner
+					size = if (line) ((List.first(List.keep_if(CareerTiles.line_sizes, fits))) ?? ((List.last(CareerTiles.line_sizes)) ?? CareerTiles.value_size)) else CareerTiles.value_size
+					after = after_at(size)
+					cap = CareerTiles.card_caption(c.c, word, inner - (if (line) after else 0.0), cap_w)
 					at = if (line) { x: x + after, y: y + CareerTiles.value_size - CareerTiles.caption_size - CareerTiles.tile_drop } else { x, y: y + CareerTiles.value_size + 6.0 }
-					[fix(Scene.data(c.v, CareerTiles.value_size, Theme.ink), x, y, Left, b), fix(Scene.data(cap, CareerTiles.caption_size, ink_faint), at.x, at.y, Left, b)]
+					[fix(Scene.data(c.v, size, Theme.ink), x, y + 0.8 * (CareerTiles.value_size - size), Left, b), fix(Scene.data(cap, CareerTiles.caption_size, ink_faint), at.x, at.y, Left, b)]
 				},
 			),
 		)
@@ -2299,23 +2313,28 @@ Career :: [].{
 				[Scene.kept(measure, Scene.data(ft, 11.0, ink_faint), spots, prio_note, card)]
 			}
 		# a seeded start's label (seed_text) belongs to the fitness chart,
-		# placed after the filled note, whole on one line: under the chart,
+		# placed after the filled note, whole on one line: the first of its
+		# forms (seed_forms) whose width the plot holds, under the chart,
 		# right-aligned to its right end, else at the fitness title row's
-		# right end, else after the fitness title, the first clear of the
-		# line's dots and the filled note among the spots whose room holds it
-		# whole. With no such spot clear it yields whole, never cut; the form
-		# board and the weeks tab's load mode say the same start.
+		# right end, else after the fitness title where the room after it
+		# holds the form, the first clear of the line's dots and the filled
+		# note. With no form or spot that holds it, it yields whole, never
+		# cut; the form board and the weeks tab's load mode say the same start.
 		seeded =
 			if work or seed_text(model, g.cur) == "" {
 				[]
 			} else {
-				st = seed_text(model, g.cur)
-				st_w = measure(st, 11.0, Data)
-				title_end = g.plot_l + measure(fit_title, 13.0, Prose) + 16.0
-				wide = if (st_w <= g.plot_w) [{ x: g.plot_l + g.plot_w, y: g.line_bot - 1.0, align: Right }, { x: g.plot_l + g.plot_w, y: g.titles.fit + 2.0, align: Right }] else []
-				after = if (st_w <= g.plot_l + g.plot_w - title_end) [{ x: title_end, y: g.titles.fit + 2.0, align: Left }] else []
-				spots = List.concat(wide, after)
-				if (List.is_empty(spots)) [] else [Scene.free(measure, Scene.data(st, 11.0, ink_faint), spots, prio_year, card)]
+				fits = List.keep_if(seed_forms(seed_text(model, g.cur)), |t| measure(t, 11.0, Data) <= g.plot_w)
+				match List.first(fits) {
+					Ok(st) => {
+						title_end = g.plot_l + measure(fit_title, 13.0, Prose) + 16.0
+						after = if (measure(st, 11.0, Data) <= g.plot_l + g.plot_w - title_end) [{ x: title_end, y: g.titles.fit + 2.0, align: Left }] else []
+						spots = List.concat([{ x: g.plot_l + g.plot_w, y: g.line_bot - 1.0, align: Right }, { x: g.plot_l + g.plot_w, y: g.titles.fit + 2.0, align: Right }], after)
+						[Scene.free(measure, Scene.data(st, 11.0, ink_faint), spots, prio_year, card)]
+					}
+
+					Err(_) => []
+				}
 			}
 		# a threshold panel with too few months says what it has instead, in
 		# the lines its panel holds (note_fit); the room is counted with a

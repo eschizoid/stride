@@ -210,7 +210,7 @@ Plan :: [].{
 	# today the card says so, and with no activity on record at all it names
 	# the first run instead. An unlinked activity is never today's card: it
 	# lists in the ladder, as `week` lists it.
-	today_card : Ui.Model -> { today : Db.PlanRow, head : Str, dlines : List(Str), rlines : List(Str), h : F32 }
+	today_card : Ui.Model -> { today : Db.PlanRow, head : Str, dlines : List(Str), rlines : List(Str), alines : List(Str), h : F32 }
 	today_card = |model| {
 		plan = model.plan.rows
 		win_w = model.win.w
@@ -225,8 +225,17 @@ Plan :: [].{
 		cols = if (card_cell(model) == Blank or !(wx_shown(model))) Wrap.cols_for(win_w - 160.0, 7.8) else Wrap.cols_for(wx_x(model) - 16.0 - 76.0, 7.8)
 		dlines = Wrap.fit(body, cols, if (narrow(win_w)) 3 else 6)
 		rlines = Wrap.fit(note, cols + 8, if (narrow(win_w)) 1 else 3)
-		h = 46.0 + U64.to_f32(List.len(dlines)) * 19.0 + U64.to_f32(List.len(rlines)) * 16.0 + 14.0
-		{ today, head, dlines, rlines, h }
+		# a forecast's absence says why on the head line where it fits beside
+		# the head at a generous advance per character, else on lines of its
+		# own under the card's words, whole
+		beside = |w| 76.0 + U64.to_f32(Str.count_utf8_bytes(head)) * 9.0 + 16.0 + U64.to_f32(Str.count_utf8_bytes(w)) * 7.2 <= Theme.right_edge(win_w) - Theme.card_pad
+		alines =
+			match card_absent(model) {
+				Ok(w) if !(beside(w)) => Wrap.wrap(w, cols + 8)
+				_ => []
+			}
+		h = 46.0 + U64.to_f32(List.len(dlines)) * 19.0 + U64.to_f32(List.len(rlines)) * 16.0 + U64.to_f32(List.len(alines)) * 16.0 + 14.0
+		{ today, head, dlines, rlines, alines, h }
 	}
 
 	# a ladder row's prescription lines: the whole prescription, wrapped
@@ -1102,6 +1111,7 @@ Plan :: [].{
 			# a card with no forecast says why on its head line, right-aligned to
 			# the card's inside right edge; a forecast draws its block
 			match card_absent(model) {
+				Ok(_) if !(List.is_empty(card.alines)) => List.map_with_index(card.alines, |ln, i| fix(Scene.data(ln, 11.0, ink_faint), 76.0, card_head_y(model) + 22.0 + nd * 19.0 + 4.0 + U64.to_f32(List.len(card.rlines) + i) * 16.0, Left, cb))
 				Ok(words) => [fix(Scene.data(words, 11.0, ink_faint), cb.x + cb.w - Theme.card_pad, card_head_y(model) + 2.0, Right, cb)]
 				Err(_) => line_texts(measure, card_lines(model), wx_x(model), card_wx_y(model), cb)
 			},
