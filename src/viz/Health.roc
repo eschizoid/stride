@@ -532,7 +532,16 @@ Health :: [].{
 	# the counts' places: the scrollbar's, the count below under the last
 	# block shown
 	counts_at : Shelf -> { x : F32, top : F32, bottom : F32, hint_x : F32 }
-	counts_at = |l| { ..scroll_at(l), bottom: List.fold(placed_blocks(l), l.room.top, |a, pb| F32.max(a, pb.top + pb.block.h)) }
+	counts_at = |l| { x: l.panel.x + l.panel.w, top: l.room.top, bottom: List.fold(placed_blocks(l), l.room.top, |a, pb| F32.max(a, pb.top + pb.block.h)), hint_x: l.panel.x + Theme.card_pad }
+
+	# the cards a list's counts are written in: the one at its top for the
+	# count above, the one at its foot for the count below, its panel where
+	# it draws no card of its own
+	top_card : Shelf -> Labels.Rect
+	top_card = |l| ((List.first(runs(l))).map_ok(|r| r.box)) ?? l.panel
+
+	foot_card : Shelf -> Labels.Rect
+	foot_card = |l| ((List.last(runs(l))).map_ok(|r| r.box)) ?? l.panel
 
 	# which list a wheel at (x, y) scrolls: 1 over the easy list, 0 for the
 	# thresholds list anywhere else
@@ -603,7 +612,7 @@ Health :: [].{
 								|l| List.join([
 									if (Str.is_empty(l.heading)) [] else [Scene.fixed(measure, Scene.prose(l.heading, title_size, Theme.ink), { x: l.room.x, y: l.panel.y + Theme.card_pad, align: Left }, l.panel)],
 									List.join(List.map(placed_in(l), |pb| block_labels(measure, pb.block, l.room.x, pb.top, pb.region))),
-									Scroll.hints(measure, counts_at(l), off_of(l), shown_of(l), List.len(l.blocks), l.panel),
+									Scroll.hints_in(measure, counts_at(l), off_of(l), shown_of(l), List.len(l.blocks), top_card(l), foot_card(l)),
 								]),
 							),
 						),

@@ -947,7 +947,16 @@ Settings :: [].{
 	# the counts' places: the scrollbar's, the count below under the last
 	# block shown
 	counts_at : Shelf -> { x : F32, top : F32, bottom : F32, hint_x : F32 }
-	counts_at = |l| { ..scroll_at(l), bottom: List.fold(placed_blocks(l), l.room.top, |a, pb| F32.max(a, pb.top + pb.block.h)) }
+	counts_at = |l| { x: l.panel.x + l.panel.w, top: l.room.top, bottom: List.fold(placed_blocks(l), l.room.top, |a, pb| F32.max(a, pb.top + pb.block.h)), hint_x: l.panel.x + Theme.card_pad }
+
+	# the cards a list's counts are written in: the one at its top for the
+	# count above, the one at its foot for the count below, its panel where
+	# it draws no card of its own
+	top_card : Shelf -> Labels.Rect
+	top_card = |l| ((List.first(runs(l))).map_ok(|r| r.box)) ?? l.panel
+
+	foot_card : Shelf -> Labels.Rect
+	foot_card = |l| ((List.last(runs(l))).map_ok(|r| r.box)) ?? l.panel
 
 	# ── input ──────────────────────────────────────────────────────────────
 	# what a click at (x, y) lands on: the last hit that holds it, so a
@@ -1069,7 +1078,7 @@ Settings :: [].{
 		foot = Chrome.foot(model, measure, hint_text)
 		body = List.join(List.map(lay.placed, |p| block_labels(measure, p)))
 		segs = List.join(List.map(controls_of(ps), |c| Segmented.texts(c, measure, [])))
-		hints = List.join(List.map(lay.shelves, |l| Scroll.hints(measure, counts_at(l), off_of(l), shown_of(l), List.len(l.blocks), l.panel)))
+		hints = List.join(List.map(lay.shelves, |l| Scroll.hints_in(measure, counts_at(l), off_of(l), shown_of(l), List.len(l.blocks), top_card(l), foot_card(l))))
 		List.join([lead, body, segs, hints, foot])
 	}
 

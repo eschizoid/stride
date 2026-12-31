@@ -317,7 +317,7 @@ expect {
 				reach =
 					List.len(Curve.table_rows(Curve.model_bests(m))) == List.len(List.keep_if(s.xs, |x| x.secs != Curve.card_skips))
 						and !(List.any(s.rows, |r| r.name == Curve.row_name(Curve.card_skips)))
-						and s.scroll.shown >= 1
+						and (s.hidden == Both or s.scroll.shown >= 1)
 						and (
 							if s.scroll.shown == s.scroll.total and s.scroll.off == 0 {
 								Bool.True
@@ -465,4 +465,31 @@ expect {
 		and List.any(words, |w| Str.contains(w, "stride tell run"))
 		and Curve.unjudged_words_of("Ride", d) == []
 		and Curve.unjudged_words_of("pace:Run", Unasked) == []
+}
+
+# Where the stacked chart and the bests card do not both fit, the chart
+# gives way: one line takes its place and the card keeps a row and its
+# count; where the card cannot either, the line counts the bests and the
+# card is not drawn. Neither card is drawn in part, in both faces, and the
+# built-in face at the smallest share beside the panel meets it.
+expect {
+	ok = |measure, fs|
+		List.all(
+			List.keep_if(fs, |f| Curve.has_records(f.model)),
+			|f| {
+				s = Curve.story(f.model, measure)
+				texts = List.map(Curve.scene(f.model, measure), |p| p.item.text)
+				keys = List.map(Curve.marks(f.model, measure), |k| k.key)
+				line = Curve.hidden_line(s.hidden, List.len(Curve.table_rows(Curve.model_bests(f.model))))
+				match s.hidden {
+					Drawn => List.contains(keys, "the chart card") and List.contains(keys, "the table card")
+					Curve => List.contains(texts, line) and !(List.contains(keys, "the chart card")) and List.contains(keys, "the table card") and s.scroll.shown >= 1
+					Both => List.contains(texts, line) and !(List.contains(keys, "the chart card")) and !(List.contains(keys, "the table card"))
+				}
+			},
+		)
+	all = List.join([GateCurve.curve_models, GateCurve.long_models, GateCurve.story_models])
+	built = List.map(all, |f| { ..f, model: GateKit.builtin_model(f.model) })
+	ok(GateKit.measure, all) and ok(GateKit.builtin_measure, built)
+		and List.any(built, |f| Curve.has_records(f.model) and (Curve.story(f.model, GateKit.builtin_measure)).hidden != Drawn)
 }

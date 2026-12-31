@@ -236,7 +236,7 @@ Board :: [].{
 	# the legend names the lines the board draws, so a board that draws no
 	# plot carries none
 	legend_shown : Ui.Model -> Bool
-	legend_shown = |model| plotted(model)
+	legend_shown = |model| drawn(model)
 
 	legend_keys : Ui.Model -> List(Marks.KeyItem)
 	legend_keys = |model| {
@@ -623,6 +623,19 @@ Board :: [].{
 	# the plot draws once the series holds two days and no error stands
 	plotted : Ui.Model -> Bool
 	plotted = |model| !(model.has_error) and List.len(model.data) >= 2
+
+	# A plot that cannot keep plot_least once the notes and the tiles have
+	# given way gives way itself, its key with it: one line takes the
+	# chart's place (gone_text), and no day card opens.
+	plot_gone : Ui.Model -> Bool
+	plot_gone = |model| plotted(model) and plot_h_for(model, key_rows(model), compact(model)) < plot_least
+
+	# whether the board draws its plot
+	drawn : Ui.Model -> Bool
+	drawn = |model| plotted(model) and !(plot_gone(model))
+
+	gone_text : Str
+	gone_text = "the chart is hidden - make the window taller"
 
 	# The day axis: the plot's width cut into one slot per day, each day at
 	# its slot's centre, so the first and last days stand half a slot in
@@ -1228,7 +1241,7 @@ Board :: [].{
 					Sparse => said(Scene.prose(one_day_text, 16.0, ink_muted))
 					# the footer shares its row with the stale note, its hints ending
 					# foot_gap short of it
-					Plot => List.concat(plot_texts(model, measure, g), Chrome.foot_to(model, measure, hint_text, if (model.board.stale_found) win_w - 40.0 - measure(stale_text(model.days), 13.0, Prose) - Chrome.foot_gap else Theme.right_edge(win_w)))
+					Plot => List.concat(if (plot_gone(model)) said(Scene.prose(gone_text, 13.0, Theme.ink_faint)) else plot_texts(model, measure, g), Chrome.foot_to(model, measure, hint_text, if (model.board.stale_found) win_w - 40.0 - measure(stale_text(model.days), 13.0, Prose) - Chrome.foot_gap else Theme.right_edge(win_w)))
 				}
 			}
 		List.join([verdict, tiles, ev_tile, chips, sub, legend_texts(model, measure), warn, stale, body])
@@ -1321,7 +1334,7 @@ Board :: [].{
 	obstacles : Ui.Model, Scene.Measure -> Labels.Obstacles
 	obstacles = |model, measure| {
 		shapes = List.join([Chrome.boxes(model, measure), List.map((range_of(model)).segs, |s| s.hit), [verdict_box(model)], List.map(tiles_shown(model), |i| tile_box(model, i))])
-		if plotted(model) {
+		if drawn(model) {
 			g = geom(model)
 			{ boxes: List.join([shapes, List.map(bars(g), |b| b.box), List.map(end_values(g), Chart.dot_box)]), segs: series_segs(g) }
 		} else {
@@ -1339,7 +1352,7 @@ Board :: [].{
 			if (List.is_empty(model.data)) [] else [{ key: "the form chip", box: verdict_box(model) }],
 			boxes(model),
 		])
-		if (plotted(model)) List.concat(shapes, List.map(bars(geom(model)), |b| { key: if (b.planned) "the planned load bar on ${b.day}" else "the load bar on ${b.day}", box: b.box })) else shapes
+		if (drawn(model)) List.concat(shapes, List.map(bars(geom(model)), |b| { key: if (b.planned) "the planned load bar on ${b.day}" else "the load bar on ${b.day}", box: b.box })) else shapes
 	}
 
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
@@ -1350,7 +1363,7 @@ Board :: [].{
 		Scene.draw!(frame, model, placed)
 		# hover OR arrow-cursor: the selected day gets a crosshair and dots,
 		# and its values print in a card over everything
-		if plotted(model) {
+		if drawn(model) {
 			g = geom(model)
 			match hovered(model, g) {
 				Ok(i) =>
@@ -1402,7 +1415,7 @@ Board :: [].{
 		}
 		kpi_dots = if (List.is_empty(model.data)) [] else Chart.shapes(List.map_with_index(model.board.kpis, |k, i| Dots({ pts: [kpi_dot(model, i)], size: Event, role: sel_role(k.sel) })))
 		chips = Segmented.shapes(range_of(model), model.mouse_x, model.mouse_y)
-		List.join([verdict, Marks.boxes(boxes(model)), legend_marks(model), kpi_dots, chips, if (plotted(model)) plot_shapes(model, geom(model)) else []])
+		List.join([verdict, Marks.boxes(boxes(model)), legend_marks(model), kpi_dots, chips, if (drawn(model)) plot_shapes(model, geom(model)) else []])
 	}
 
 	# The plot as the chart module draws it: the grid at the ticks, the zero

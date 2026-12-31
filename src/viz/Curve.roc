@@ -60,12 +60,14 @@ Curve :: [].{
 		chips = List.join(List.map(controls(crow), |c| Segmented.shapes(c, model.mouse_x, model.mouse_y)))
 		if has_records(model) {
 			s = story(model, measure)
+			curve_drawn = s.hidden == Drawn
+			card_drawn = s.hidden != Both
 			List.join([
 				chips,
-				Marks.card(s.chart),
-				Marks.card(s.side),
-				note_shapes(s),
-				Chart.shapes(series(s, now_role(model.curve.shown.fam))),
+				if (curve_drawn) Marks.card(s.chart) else [],
+				if (card_drawn) Marks.card(s.side) else [],
+				if (card_drawn) note_shapes(s) else [],
+				if (curve_drawn) Chart.shapes(series(s, now_role(model.curve.shown.fam))) else [],
 			])
 		} else {
 			chips
@@ -797,7 +799,28 @@ Curve :: [].{
 		scroll : Shown,
 		caption_y : F32,
 		caption_lines : List(Str),
+		# what a window too short for both cards leaves out (hidden_line)
+		hidden : Hidden,
 	}
+
+	# Where the stacked chart and the bests card do not both fit, the chart
+	# gives way: the card keeps its rows, its count and its note, and one
+	# line takes the chart's place. Where the card cannot show one row and
+	# its count either, it gives way too, and the line counts the bests.
+	Hidden : [Drawn, Curve, Both]
+
+	# the line in the place of what gave way, none while both are drawn
+	hidden_line : Hidden, U64 -> Str
+	hidden_line = |h, n|
+		match h {
+			Drawn => ""
+			Curve => "the curve is hidden - make the window taller"
+			Both => "your bests, ${U64.to_str(n)} durations - make the window taller"
+		}
+
+	# the height of the line in the chart's place
+	hidden_h : F32
+	hidden_h = 22
 
 	legend_size : F32
 	legend_size = 13.0
@@ -1004,9 +1027,14 @@ Curve :: [].{
 		under = if (wide or top + chart_low + cards_gap + need_of(under0) <= bottom) under0 else card_rows(bs, advice, note_ws, content - 2.0 * inset, Bool.True)
 		stacked = !wide
 		ls = if (stacked) under else beside
-		side_y = F32.max(top + chart_low + cards_gap, bottom - need_of(ls))
+		one_h = card_head + ((List.first(ls)).map_ok(|l| l.h) ?? table_pitch) + Scroll.more_room + card_foot
+		gone =
+			if (!stacked or top + chart_need(key_stack, top) + cards_gap + one_h <= bottom) Drawn
+			else if (top + hidden_h + cards_gap + one_h <= bottom) Curve
+			else Both
+		side_y = if (gone == Drawn) F32.max(top + chart_low + cards_gap, bottom - need_of(ls)) else top + hidden_h + cards_gap
 		side = if (stacked) { x: left, y: side_y, w: content, h: bottom - side_y } else { x: right - side_w, y: top, w: side_w, h: bottom - top }
-		chart = if (stacked) { x: left, y: top, w: content, h: side.y - cards_gap - top } else { x: left, y: top, w: side.x - cards_gap - left, h: bottom - top }
+		chart = if (gone != Drawn) { x: left, y: top, w: content, h: hidden_h } else if (stacked) { x: left, y: top, w: content, h: side.y - cards_gap - top } else { x: left, y: top, w: side.x - cards_gap - left, h: bottom - top }
 		chg_x = side.x + side.w - inset
 		prev_x = chg_x - chg_w - col_gap
 		now_x = prev_x - prev_w - col_gap
@@ -1114,6 +1142,7 @@ Curve :: [].{
 			scroll,
 			caption_y,
 			caption_lines,
+			hidden: gone,
 		}
 	}
 
@@ -1135,7 +1164,7 @@ Curve :: [].{
 		if has_records(model) {
 			s = story(model, measure)
 			c = s.side
-			x >= c.x and x <= c.x + c.w and y >= c.y and y <= c.y + c.h and s.scroll.shown < s.scroll.total
+			s.hidden != Both and x >= c.x and x <= c.x + c.w and y >= c.y and y <= c.y + c.h and s.scroll.shown < s.scroll.total
 		} else {
 			Bool.False
 		}
@@ -1371,7 +1400,11 @@ Curve :: [].{
 		advice = List.map(s.advice, |l| fix(Scene.prose(l.text, note_size, muted), side.x + inset, l.y, Left, side))
 		note = BestsNote.texts(measure, s.note, side.x + inset, side)
 		hints = if (s.scroll.hinted and !(model.reloading)) Scroll.hints(measure, { ..s.scroll.at, bottom: s.scroll.rows_bottom }, s.scroll.off, s.scroll.shown, s.scroll.total, side) else []
-		List.join([head, legend, ticks, xs, cap, title, loading, heads, rows, advice, note, hints, points])
+		gone = hidden_line(s.hidden, List.len(table_rows(model_bests(model))))
+		line = if (gone == "") [] else [fix(Scene.prose(gone, 13.0, faint), s.chart.x, s.chart.y + 4.0, Left, panel)]
+		curve_texts = if (s.hidden == Drawn) List.join([legend, ticks, xs, cap, points]) else line
+		card_texts = if (s.hidden == Both) [] else List.join([title, loading, heads, rows, advice, note, hints])
+		List.join([head, curve_texts, card_texts])
 	}
 
 	# The duration names a plot has room for: from the left, each that
@@ -1409,7 +1442,8 @@ Curve :: [].{
 			s = story(model, measure)
 			dots = List.map(s.points, |q| { key: "the dot of '${q.text}'", box: dot_box(q.at) })
 			samples = List.keep_oks(s.legend, |e| if (e.kind == Note or e.kind == Aside) Err(NoSample) else Ok({ key: "the ${e.label} sample", box: key_box(e) }))
-			List.join([chrome_chips, [{ key: "the chart card", box: s.chart }, { key: "the table card", box: s.side }], dots, samples])
+			cards = List.concat(if (s.hidden == Drawn) [{ key: "the chart card", box: s.chart }] else [], if (s.hidden == Both) [] else [{ key: "the table card", box: s.side }])
+			List.join([chrome_chips, cards, if (s.hidden == Drawn) List.concat(dots, samples) else []])
 		} else {
 			chrome_chips
 		}

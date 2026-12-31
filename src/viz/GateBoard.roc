@@ -192,12 +192,14 @@ GateBoard :: [].{
 		List.concat(per_athlete, bare)
 	}
 
-	# a note the band dropped whole into its count: the board writes it, the
-	# band leaves it out, and the count's line stands for it
+	# a note the board writes but leaves out: dropped whole into the band's
+	# count, the count's line standing for it, or gone with the chart on a
+	# window too short for the plot
 	dropped_note : Ui.Model, Board.KeyNote -> Bool
 	dropped_note = |m, note| {
 		b = Board.notes_band(m)
-		!(List.is_empty(Board.key_lines(m, note))) and List.is_empty(Board.lines_in(b, note)) and b.dropped > 0
+		written = !(List.is_empty(Board.key_lines(m, note)))
+		written and (Board.plot_gone(m) or (List.is_empty(Board.lines_in(b, note)) and b.dropped > 0))
 	}
 
 	# the day card the cursor opens over every day a plotted board with a
@@ -211,7 +213,7 @@ GateBoard :: [].{
 	card_failures = |boards, face_measure|
 		List.join(
 			List.map(
-				List.keep_if(boards, |f| Board.plotted(f.model) and !(List.is_empty(f.model.board.proj_keys))),
+				List.keep_if(boards, |f| Board.drawn(f.model) and !(List.is_empty(f.model.board.proj_keys))),
 				|f| {
 					g = Board.geom(f.model)
 					plot = Board.plot_box(g)
@@ -364,7 +366,7 @@ expect List.all(
 # plot, the first and the last included, at every range, event state and
 # size; and the boards hold both kinds of bar, the last day's among them.
 expect {
-	plotted = List.keep_if(GateBoard.board_models, |f| Board.plotted(f.model))
+	plotted = List.keep_if(GateBoard.board_models, |f| Board.drawn(f.model))
 	List.all(
 		plotted,
 		|f| {
@@ -655,7 +657,7 @@ expect {
 expect {
 	ok = |models, measure|
 		List.all(
-			List.keep_if(models, |f| Board.plotted(f.model)),
+			List.keep_if(models, |f| Board.drawn(f.model)),
 			|f| {
 				g = Board.geom(f.model)
 				keys = List.join(List.map([Key, Check, Fam], |n| Board.key_lines(f.model, n)))
@@ -690,7 +692,7 @@ expect List.all(
 expect {
 	ok = |models, measure|
 		List.all(
-			List.keep_if(models, |f| Board.plotted(f.model)),
+			List.keep_if(models, |f| Board.drawn(f.model)),
 			|f| {
 				g = Board.geom(f.model)
 				ts = Board.ticks(g)
@@ -711,7 +713,7 @@ expect {
 # wearing its line's colour on the dot at the line's end, and no text the
 # board places is in the fatigue violet.
 expect {
-	plotted = List.keep_if(GateBoard.board_models, |f| Board.plotted(f.model))
+	plotted = List.keep_if(GateBoard.board_models, |f| Board.drawn(f.model))
 	List.all(
 		plotted,
 		|f| {
@@ -818,11 +820,28 @@ expect List.all(
 # A measured day whose session has no load takes an outline at its place,
 # where a day with no session takes none (ADR 0009)
 expect {
-	f = (List.first(List.keep_if(GateBoard.board_models, |x| Board.plotted(x.model)))) ?? { name: "", model: GateKit.empty_model(GateKit.default_size) }
+	f = (List.first(List.keep_if(GateBoard.board_models, |x| Board.drawn(x.model)))) ?? { name: "", model: GateKit.empty_model(GateKit.default_size) }
 	bare = { ..f.model, data: List.map(f.model.data, |p| { ..p, tss: 0.0 }) }
 	g = Board.geom(bare)
 	day = (List.first(g.days)) ?? ""
 	marked = Board.unloaded_bars({ ..bare, unloaded: [day] }, g)
 	List.len(marked) == 1 and List.all(marked, |b| b.h == Board.unloaded_h and (b.y + b.h - (g.top + g.ph)).abs() < 0.01)
 		and Board.unloaded_bars({ ..bare, unloaded: [] }, g) == []
+}
+
+# A plot too short for plot_least once the notes and tiles have given way
+# gives way with its key: the chart's card says so in one line and draws
+# no load bar; every plot the board draws keeps plot_least; and the
+# smallest share beside the panel meets the first case.
+expect {
+	ok = |f|
+		if Board.plot_gone(f.model) {
+			texts = List.map(Board.owned(f.model, GateKit.measure), |o| o.key)
+			List.any(texts, |t| GateKit.opens(t, Board.gone_text)) and !(List.any(Board.marks(f.model), |k| Str.starts_with(k.key, "the load bar")))
+		} else if Board.drawn(f.model) {
+			(Board.geom(f.model)).ph >= Board.plot_least - 0.5
+		} else {
+			Bool.True
+		}
+	List.all(GateBoard.board_models, ok) and List.any(GateBoard.board_models, |f| Board.plot_gone(f.model))
 }

@@ -138,6 +138,15 @@ Scroll :: [].{
 		more_lines(measure, at, h.above, h.below, region)
 	}
 
+	# the two counts where a list runs through several cards: the count above
+	# written in the card it stands in at the list's top, the count below in
+	# the one at its foot
+	hints_in : Scene.Measure, { x : F32, top : F32, bottom : F32, hint_x : F32 }, U64, U64, U64, Labels.Rect, Labels.Rect -> List(Labels.Label(Scene.Item))
+	hints_in = |measure, at, off, n_shown, total, top_card, foot_card| {
+		h = hidden(off, n_shown, total)
+		List.concat(more_lines(measure, at, h.above, 0, top_card), more_lines(measure, at, 0, h.below, foot_card))
+	}
+
 	# ── the pixel offset, for a list whose rows differ in height ───────────
 	# The lifts list's rows are near one height, so a row a notch reads as a
 	# steady glide; a list of tall wrapped rows stepped a row a notch jumps.
