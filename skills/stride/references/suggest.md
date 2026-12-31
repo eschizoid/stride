@@ -118,8 +118,8 @@ shell's words, to a file under `~/.stride`, for example `~/.stride/coach/picks.j
 ```
 
 The ask is the athlete's words as they said them; `left_out` is the one sentence of section 2 or 3, without the words
-`left out:`, or empty; three to five picks in your order, each with its reason of about 90 characters; stride refuses a
-reason past 110, or none with `left_out` saying why. Then run `stride viz picks ~/.stride/coach/picks.json --json`.
+`left out:`, or empty; three to five picks in your order, each with its reason (about 90 characters; stride refuses a
+reason past 110), or none with `left_out` saying why. Then run `stride viz picks ~/.stride/coach/picks.json --json`.
 `bad_picks` says what to fix. `shown_code: steered` means the lifts tab now shows the picks, the first open on the 3D
 body; say so in a line. `no_window` means no window is running: answer in words alone; the set waits behind the lifts
 tab's `suggested` switch, since a window opens on the athlete's own lifts. With no pick (`no_picks`), a running window
