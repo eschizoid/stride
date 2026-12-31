@@ -2401,8 +2401,9 @@ ReportHealth :: [].{
 	# from the evidence of the last Health.test_due_days: a marked test of the
 	# row's population in force, and the population's critical power fit
 	# (power_fit!) or critical speed fit (speed_fit!) over those days, with
-	# which of its 5-, 10- and 20-minute rungs hold a best and which of those
-	# heart rate did not judge hard; critical swim speed reads its own
+	# which of its 5-, 10- and 20-minute rungs hold a best, which of those
+	# stand for a flat-out effort, and which of the rest heart rate judged
+	# (rungs_judged!) or had too little heart rate to judge; critical swim speed reads its own
 	# evidence instead, the days' 400 m and 200 m efforts (Db.css_status!).
 	# A row with no threshold, or one a test or a told effort sets, reads
 	# nothing.
@@ -2417,18 +2418,41 @@ ReportHealth :: [].{
 			secs_of = |xs| List.map(xs, |g| g.secs)
 			fit =
 				if Health.is_css(r.signal, Sports.population_family(r.sport)) {
-					{ status: Db.css_status!(path, cutoff, r.sport, r.setting)?, rungs: [] }
+					{ status: Db.css_status!(path, cutoff, r.sport, r.setting)?, rungs: [], judged: [] }
 				} else if r.signal == "power" {
 					rungs = power_rungs!(path, cutoff, power_filters(r.sport, ""))?
 					f = Curves.gated_fit(rungs, |_, w| Fit.usable_power(w))
-					{ status: f.status, rungs: List.keep_oks(rungs, |g| if (g.y > 0.0 and List.any(Fit.fit_secs, |s| s.to_f64() == g.dur_s)) Ok({ secs: g.dur_s.round_to_i64_try().ok_or(0), hard: g.qualified }) else Err({})) }
+					{ status: f.status, rungs: List.keep_oks(rungs, |g| if (g.y > 0.0 and List.any(Fit.fit_secs, |s| s.to_f64() == g.dur_s)) Ok({ secs: g.dur_s.round_to_i64_try().ok_or(0), hard: g.qualified }) else Err({})), judged: rungs_judged!(path, cutoff, "activity_power_ladder", (power_filters(r.sport, "")).view, Power)? }
 				} else {
 					ladder = speed_ladder!(path, today, r.sport, r.setting, days.to_u64_wrap())?
 					s = speed_fit!(path, cutoff, r.sport, ladder, days.to_u64_wrap())?
-					{ status: s.fit.status, rungs: List.keep_oks(ladder, |g| if (g.speed > 0.0 and List.contains(Fit.fit_secs, g.dur_s)) Ok({ secs: g.dur_s.to_i64_wrap(), hard: g.qualified }) else Err({})) }
+					{ status: s.fit.status, rungs: List.keep_oks(ladder, |g| if (g.speed > 0.0 and List.contains(Fit.fit_secs, g.dur_s)) Ok({ secs: g.dur_s.to_i64_wrap(), hard: g.qualified }) else Err({})), judged: rungs_judged!(path, cutoff, "activity_pace_ladder", (pace_filters(r.sport, r.setting)).view, Speed)? }
 				}
-			Ok(Health.test_due({ known: r.known, source: r.source, signal: r.signal, sport: r.sport, next: r.next, test_in_force: t.value > 0.0, fit_status: fit.status, bests: secs_of(fit.rungs), unhard: secs_of(List.drop_if(fit.rungs, |g| g.hard)) }))
+			Ok(Health.test_due({ known: r.known, source: r.source, signal: r.signal, sport: r.sport, next: r.next, test_in_force: t.value > 0.0, fit_status: fit.status, hard: secs_of(List.keep_if(fit.rungs, |g| g.hard)), unhard: secs_of(List.keep_if(fit.rungs, |g| !(g.hard) and List.contains(fit.judged, g.secs))), unjudged: secs_of(List.keep_if(fit.rungs, |g| !(g.hard) and !(List.contains(fit.judged, g.secs)))) }))
 		}
+
+	# The 5-, 10- and 20-minute rungs of a ladder view (`ladder`, its rows
+	# narrowed by `filter`, a fragment on the view as `a`) whose bests since
+	# `cutoff` heart rate judged (Report.fit_judged_at_sql), in seconds: a
+	# rung holding a best none of whose sessions carries enough heart rate to
+	# judge it is missing here, so test_due! tells its bests apart from those
+	# heart rate judged not hard
+	rungs_judged! : Str, Str, Str, { frag : Str, binds : List({ name : Str, value : [Null, Real(F64), Integer(I64), String(Str), Bytes(List(U8))] }) }, [Power, Speed, Swim] => Try(List(I64), _)
+	rungs_judged! = |path, cutoff, ladder, filter, signal| {
+		j = |secs| "CASE WHEN ${Curves.fit_evidence_sql("a.secs = ${secs.to_str()}", Report.fit_judged_at_sql(secs, signal))} THEN 1 ELSE 0 END"
+		r = Sql.query!({
+			path: Path.utf8(path),
+			query: "SELECT ${j(300)} AS j300, ${j(600)} AS j600, ${j(1200)} AS j1200 FROM ${ladder} a JOIN activity_metrics m ON m.activity_id = a.activity_id LEFT JOIN threshold_tests t ON t.activity_id = a.activity_id WHERE a.start_local >= :cutoff${filter.frag}",
+			bindings: List.concat([{ name: ":cutoff", value: String(cutoff) }], filter.binds),
+			row: |cols| |stmt| {
+				j300 = Sql.i64("j300")(cols)(stmt)?
+				j600 = Sql.i64("j600")(cols)(stmt)?
+				j1200 = Sql.i64("j1200")(cols)(stmt)?
+				Ok({ j300, j600, j1200 })
+			},
+		})?
+		Ok(List.keep_oks([{ s: 300, v: r.j300 }, { s: 600, v: r.j600 }, { s: 1200, v: r.j1200 }], |e| if (e.v == 1) Ok(e.s) else Err({})))
+	}
 
 	# every row with its test-due answer (test_due!)
 	with_test_due! : Str, I64, List(Health.Row) => Try(List(Health.Row), _)

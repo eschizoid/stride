@@ -599,7 +599,9 @@ Db :: [].{
 
 	# Whether a window's 400 m and 200 m efforts give a critical swim speed
 	# (css_window): `fitted` when they do, else why not, as test_due_code
-	# names it
+	# names it. Over a window holding the derivation's own days a standing
+	# derived CSS never reads `css_too_few`, since those days already hold
+	# its two 400 m efforts and its 200 m.
 	css_status! : Str, Str, Str, Str => Try(Str, _)
 	css_status! = |path, cutoff, family, setting| {
 		covers = swim_covers!(path, cutoff, family, setting)?
