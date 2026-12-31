@@ -37,6 +37,7 @@ import "Board.roc" as board_src : Str
 import "BestsNote.roc" as bests_note_src : Str
 import "Career.roc" as career_src : Str
 import "CareerRaces.roc" as career_races_src : Str
+import "CareerTiles.roc" as career_tiles_src : Str
 import "CareerWork.roc" as career_work_src : Str
 import "Chart.roc" as chart_src : Str
 import "Chrome.roc" as chrome_src : Str
@@ -180,6 +181,7 @@ Gate :: [].{
 		{ name: "BestsNote", src: bests_note_src },
 		{ name: "Career", src: career_src },
 		{ name: "CareerRaces", src: career_races_src },
+		{ name: "CareerTiles", src: career_tiles_src },
 		{ name: "CareerWork", src: career_work_src },
 		{ name: "Chart", src: chart_src },
 		{ name: "Chrome", src: chrome_src },
@@ -374,7 +376,6 @@ expect List.all(Theme.tokens, |t| Str.contains(design_doc, "`${t.path}`")) and L
 expect {
 	window = List.map(Gate.sources, |f| f.name)
 	marked = List.map(Gate.marked, |f| f.name)
-	dbg ("374", List.take_first(List.join(List.map(Gate.marked, |f| Marks.findings(f.name, f.src, window, marked))), 6))
 	List.join(List.map(Gate.marked, |f| Marks.findings(f.name, f.src, window, marked))) == []
 }
 expect {
@@ -456,7 +457,6 @@ expect {
 # in a comment.
 expect {
 	charted = List.keep_if(Gate.sources, |f| f.name != "Chart" and Str.contains(f.src, "\nimport Chart\n"))
-	dbg ("456", List.take_first(List.join(List.map(charted, |f| Chart.findings(f.name, f.src))), 6))
 	List.contains(List.map(charted, |f| f.name), "Board") and List.contains(List.map(charted, |f| f.name), "Career")
 		and List.join(List.map(charted, |f| Chart.findings(f.name, f.src))) == []
 		and Chart.findings("V", "s = Marks.line(pts, Theme.ctl_c)") == ["V draws a chart outside Chart: Marks.line("]
@@ -642,7 +642,6 @@ expect {
 	page = |fit| { fam: "Ride", kind: Career.no_trend, rows: [month(fit), month(40)] }
 	label = "fitness starts on 2026-08-15 at the average of the history's first four weeks"
 	seeded = List.keep_if(GateCareer.career_models, |f| Str.contains(f.name, "career seeded"))
-	dbg ("637", Career.seed_text(m, page(12)), Career.seed_text(m, page(0)), List.len(seeded), List.take_first(List.map(seeded, |f| (f.name, List.map(List.keep_if(Career.owned(f.model, GateKit.measure), |o| Str.contains(o.key, "fitness starts")), |o| o.box.y), (Career.geom(f.model)).titles.fit)), 3))
 	Career.seed_text(m, page(12)) == label
 		and Career.seed_text(m, page(0)) == label
 		and Career.seed_text(m, page(-1)) == ""

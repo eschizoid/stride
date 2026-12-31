@@ -65,7 +65,7 @@ UpdateList :: [].{
 	# the rows a page key moves the highlight by: one rows box less a row
 	page_rows : Ui.Model -> U64
 	page_rows = |model| {
-		r = Map.rect(model.win)
+		r = Map.rect_of(model)
 		room = match Map.panel_at(model) {
 			Ok(p) => MapList.rows_fit(p.list.h, List.len(model.map.data.places))
 			Err(_) => MapList.rows_room(r.y + r.h - 12.0 - MapList.top_y)

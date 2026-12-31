@@ -27,6 +27,7 @@ import Segmented
 import StateMap
 import Theme
 import Ui
+import Wrap
 
 Map :: [].{
 	# The map view: every GPS session drawn over the street map, in Web
@@ -275,7 +276,7 @@ Map :: [].{
 	list_view : Ui.Model, Scene.Measure -> Try(MapList.View, [Closed])
 	list_view = |model, measure|
 		if list_open(model) {
-			r = rect(model.win)
+			r = rect_of(model)
 			match picker_panel(model) {
 				Ok(p) => MapList.view(model, measure, p.list, Bool.True)
 				Err(_) => MapList.view(model, measure, { x: list_left(model), y: MapList.top_y, w: MapList.width_of(model.win.w), h: r.y + r.h - 12.0 - MapList.top_y }, Bool.False)
@@ -297,12 +298,12 @@ Map :: [].{
 	# where the map of the places stands with the list at this window
 	# (MapPicker.arranged): beside it, above it, or nowhere
 	arrangement : Ui.Model -> MapPicker.Arrangement
-	arrangement = |model| MapPicker.arranged(rect(model.win), model.win.w)
+	arrangement = |model| MapPicker.arranged(rect_of(model), model.win.w)
 
 	# the panel that would hold the list and the map of the places at this
 	# window, open or not, and the panel while the list is open
 	panel_at : Ui.Model -> Try(MapPicker.Panel, [NoPanel])
-	panel_at = |model| (MapPicker.panel(rect(model.win), model.win.w, list_left(model), List.len(model.map.data.places))).map_err(|_| NoPanel)
+	panel_at = |model| (MapPicker.panel(rect_of(model), model.win.w, list_left(model), List.len(model.map.data.places))).map_err(|_| NoPanel)
 
 	picker_panel : Ui.Model -> Try(MapPicker.Panel, [NoPanel])
 	picker_panel = |model| if (list_open(model)) panel_at(model) else Err(NoPanel)
@@ -455,19 +456,34 @@ Map :: [].{
 	# the map's rectangle: the panel between the title row and the hint row,
 	# starting where every card does and ending on the content's right edge;
 	# where the modes' titles take a row of their own under the switch
-	# (title_below), the map starts under that row
+	# (title_low), the map starts under that row
+	rect_of : Ui.Model -> Geo.Rect
+	rect_of = |model| rect_at(model.win, title_low(model))
+
+	# the map's rectangle at a window with no places row, as the width alone
+	# decides it (title_below)
 	rect : { w : F32, h : F32 } -> Geo.Rect
-	rect = |win| {
-		top = 100.0 + (if (title_below(win.w)) title_row else 0.0)
+	rect = |win| rect_at(win, title_below(win.w))
+
+	rect_at : { w : F32, h : F32 }, Bool -> Geo.Rect
+	rect_at = |win, low| {
+		top = 100.0 + (if (low) title_row else 0.0)
 		{ x: Theme.edge_l, y: top, w: Theme.right_edge(win.w) - Theme.edge_l, h: win.h - top - 48.0 }
 	}
 
 	# A mode's title shares the switch's row while the longest of the three
-	# fits there at a generous advance per character of its 15-point face,
-	# so no face measures it short of the row; else every mode's title takes
-	# a row of its own under the switch, at the same size, never dropped.
+	# fits there, after the places' row where one is drawn (title_at), at a
+	# generous advance per character of its 15-point face, so no face
+	# measures it short of the row; else every mode's title takes a row of
+	# its own under the switch, at the same size, never dropped.
+	title_low : Ui.Model -> Bool
+	title_low = |model| title_below_at(title_at(model), model.win.w)
+
 	title_below : F32 -> Bool
-	title_below = |win_w| List.any([10, 11, 12], |v| title_x + U64.to_f32(Str.count_utf8_bytes(title_text(v))) * 8.6 > Theme.right_edge(win_w))
+	title_below = |win_w| title_below_at(title_x, win_w)
+
+	title_below_at : F32, F32 -> Bool
+	title_below_at = |x, win_w| List.any([10, 11, 12], |v| x + U64.to_f32(Str.count_utf8_bytes(title_text(v))) * 8.6 > Theme.right_edge(win_w))
 
 	title_row : F32
 	title_row = 26.0
@@ -475,11 +491,14 @@ Map :: [].{
 	# The rectangle an opening fits the routes into: the map less the rows
 	# its overlays take at its top (the play clock) and its bottom (the key),
 	# so no route opens under them.
+	fit_rect_of : Ui.Model -> Geo.Rect
+	fit_rect_of = |model| inset_fit(rect_of(model))
+
 	fit_rect : { w : F32, h : F32 } -> Geo.Rect
-	fit_rect = |win| {
-		r = rect(win)
-		{ ..r, y: r.y + overlay_row, h: F32.max(0.0, r.h - 2.0 * overlay_row) }
-	}
+	fit_rect = |win| inset_fit(rect(win))
+
+	inset_fit : Geo.Rect -> Geo.Rect
+	inset_fit = |r| { ..r, y: r.y + overlay_row, h: F32.max(0.0, r.h - 2.0 * overlay_row) }
 
 	overlay_row : F32
 	overlay_row = 32.0
@@ -499,8 +518,8 @@ Map :: [].{
 			model.map.cam
 		} else {
 			match away(model) {
-				Ok(p) => Geo.opening(p.box, { box: p.box, anchor: p.anchor }, fit_rect(model.win))
-				Err(_) => Geo.opening(model.map.data.fit, model.map.data.focus, fit_rect(model.win))
+				Ok(p) => Geo.opening(p.box, { box: p.box, anchor: p.anchor }, fit_rect_of(model))
+				Err(_) => Geo.opening(model.map.data.fit, model.map.data.focus, fit_rect_of(model))
 			}
 		}
 
@@ -633,7 +652,7 @@ Map :: [].{
 
 	# the tiles the camera shows, at the zoom its scale needs (Tiles.view)
 	cells : Ui.Model, Geo.Cam -> List(Tiles.Cell)
-	cells = |model, c| (Tiles.view(c, rect(model.win), model.map.data.origin)).cells
+	cells = |model, c| (Tiles.view(c, rect_of(model), model.map.data.origin)).cells
 
 	# The tiles a camera shows, the nearest first: nearest the pointer while
 	# it is over the map, else the map's middle, by the distance from each
@@ -641,8 +660,8 @@ Map :: [].{
 	# for, and drawn, before the edges.
 	cells_near : Ui.Model, Geo.Cam -> List(Tiles.Cell)
 	cells_near = |model, c| {
-		r = rect(model.win)
-		at = if (on_map(model.win, model.mouse_x, model.mouse_y)) { x: model.mouse_x, y: model.mouse_y } else { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 }
+		r = rect_of(model)
+		at = if (on_map(model, model.mouse_x, model.mouse_y)) { x: model.mouse_x, y: model.mouse_y } else { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 }
 		apart = |cell| {
 			p = Tiles.place(c, r, model.map.data.origin, cell.key.z, cell.col, U64.to_i64_wrap(cell.key.y))
 			half = p.k * Mvt.extent_units / 2.0
@@ -755,7 +774,7 @@ Map :: [].{
 	# draws once, whole.
 	paint_tiles! : Ui.Model, Geo.Cam, [Whole, Squared(F32)], Draw.Frame => {}
 	paint_tiles! = |model, c, how, frame| {
-		r = rect(model.win)
+		r = rect_of(model)
 		o = model.map.data.origin
 		shown = List.keep_oks(cells(model, c), |cell| Tiles.shown(model.map.tiles, cell).map_ok(|s| { cell, s }))
 		match how {
@@ -842,7 +861,7 @@ Map :: [].{
 					}
 					NoText => draw_names!(frame, model, k, 0.0, placed)
 				}
-				_ = frame.with_scissor!(clip_px(rect(model.win), k), |g| g.with_camera!(zoom, |h| Ok(paint_over!(model, c, h))))
+				_ = frame.with_scissor!(clip_px(rect_of(model), k), |g| g.with_camera!(zoom, |h| Ok(paint_over!(model, c, h))))
 				{}
 			}
 			_ => {}
@@ -961,28 +980,28 @@ Map :: [].{
 		}
 
 	# The corner's text as the map holds it: whole while it fits between the
-	# map's insets, else cut with three dots to the room, as a narrow window
-	# beside the coach panel leaves a long note.
-	fitted : Ui.Model, Scene.Measure, Scene.Item -> Scene.Item
-	fitted = |model, measure, it| {
-		room = (rect(model.win)).w - 28.0 - chip_pad
-		if (measure(it.text, it.size, it.face) <= room) it else { ..it, text: cut_to(measure, it, it.text, room) }
+	# map's insets, else wrapped by phrase onto as many lines as it needs
+	# (Wrap.to_room), as a narrow window beside the coach panel leaves a
+	# long note; every word of it stays.
+	corner_lines : Ui.Model, Scene.Measure, Scene.Item -> List(Scene.Item)
+	corner_lines = |model, measure, it| {
+		room = (rect_of(model)).w - 28.0 - chip_pad
+		List.map(Wrap.to_room(measure, it.text, it.size, it.face, room), |t| { ..it, text: t })
 	}
 
-	cut_to : Scene.Measure, Scene.Item, Str, F32 -> Str
-	cut_to = |measure, it, s, room| {
-		shorter = Str.trim_end(Glyphs.shorter(s))
-		if (shorter == "") "..."
-		else if (measure("${shorter}...", it.size, it.face) <= room) "${shorter}..."
-		else cut_to(measure, it, shorter, room)
-	}
+	# the room from one of the corner's lines to the next
+	corner_pitch : Scene.Item -> F32
+	corner_pitch = |it| it.size + 4.0
 
-	# the corner's chip, sized to the text it backs
+	# the corner's chip, sized to the lines it backs
 	corner_chip : Ui.Model, Scene.Measure -> Try(Labels.Rect, [NoCorner])
 	corner_chip = |model, measure| {
-		r = rect(model.win)
-		it = fitted(model, measure, corner_text(model)?)
-		box = { x: r.x + corner_in - chip_pad, y: r.y + corner_in - chip_pad, w: Scene.width(measure, it) + 2.0 * chip_pad, h: it.size + 2.0 + 2.0 * chip_pad }
+		r = rect_of(model)
+		it = corner_text(model)?
+		lines = corner_lines(model, measure, it)
+		w = List.fold(lines, 0.0, |a, l| F32.max(a, Scene.width(measure, l)))
+		n = U64.to_f32(U64.max(1, List.len(lines)))
+		box = { x: r.x + corner_in - chip_pad, y: r.y + corner_in - chip_pad, w: w + 2.0 * chip_pad, h: (n - 1.0) * corner_pitch(it) + it.size + 2.0 + 2.0 * chip_pad }
 		if (under_list(model, measure, box)) Err(NoCorner) else Ok(box)
 	}
 
@@ -1043,7 +1062,7 @@ Map :: [].{
 	key_chip : Ui.Model, Scene.Measure -> Try({ box : Labels.Rect, items : List({ swatch : Labels.Rect, word_x : F32, word : Str, color : Color.Rgba }), lo_x : F32, run : List(Labels.Rect), hi_x : F32, y : F32, key : Key }, [NoKey])
 	key_chip = |model, measure| {
 		key = key_of(model)?
-		r = rect(model.win)
+		r = rect_of(model)
 		y = r.y + r.h - 14.0 - 2.0 * chip_pad - 8.0
 		x = r.x + 8.0
 		ramp_w = if (key.lo == "") 0.0 else measure(key.lo, 11.0, Data) + Theme.group_gap + U64.to_f32(List.len(key.steps)) * 16.0 + measure(key.hi, 11.0, Data) + Theme.group_gap
@@ -1111,7 +1130,7 @@ Map :: [].{
 		if List.is_empty(runs) {
 			[]
 		} else {
-			r = rect(model.win)
+			r = rect_of(model)
 			g = MapNames.grid(r, route_lines(model, c), |p| Geo.to_screen(c, r, p))
 			MapNames.place(runs, c.mpp, measure, r, g, { boxes: held(model, measure), segs: [] })
 		}
@@ -1140,7 +1159,7 @@ Map :: [].{
 	# than every name the tiles carry.
 	name_runs : Ui.Model, Geo.Cam -> List(MapNames.Run)
 	name_runs = |model, c| {
-		r = rect(model.win)
+		r = rect_of(model)
 		o = model.map.data.origin
 		shown = List.keep_oks(cells(model, c), |cell| Tiles.shown(model.map.tiles, cell))
 		once = List.fold(shown, [], |acc, s| if (List.any(acc, |x| x.z == s.z and x.col == s.col and x.row == s.row)) acc else List.append(acc, s))
@@ -1163,7 +1182,7 @@ Map :: [].{
 	# repaint at this zoom draws
 	route_lines : Ui.Model, Geo.Cam -> List(List(Geo.Pt))
 	route_lines = |model, c| {
-		r = rect(model.win)
+		r = rect_of(model)
 		List.keep_oks(model.map.data.routes, |l| if (Geo.visible(c, r, l.box)) Ok(if (c.mpp > far_mpp) l.far else l.pts) else Err(Hidden))
 	}
 
@@ -1231,7 +1250,7 @@ Map :: [].{
 
 	route_series : Ui.Model, Geo.Cam, (Db.MapLine -> Chart.Role) -> List(Chart.Series)
 	route_series = |model, c, role_of| {
-		r = rect(model.win)
+		r = rect_of(model)
 		List.keep_oks(model.map.data.routes, |l| if (Geo.visible(c, r, l.box)) Ok(Line({ pts: Geo.strip(c, r, if (c.mpp > far_mpp) l.far else l.pts, 1.0), role: role_of(l), how: Straight })) else Err(Hidden))
 	}
 
@@ -1247,7 +1266,7 @@ Map :: [].{
 	# a route not yet run never wears a speed.
 	trail_series : Ui.Model, Geo.Cam -> List(Chart.Series)
 	trail_series = |model, c| {
-		r = rect(model.win)
+		r = rect_of(model)
 		t = Motion.play_time(model.map.play.secs, longest(model))
 		wide = c.mpp > far_mpp
 		List.join(
@@ -1276,7 +1295,7 @@ Map :: [].{
 
 	speed_series : Ui.Model, Geo.Cam -> List(Chart.Series)
 	speed_series = |model, c| {
-		r = rect(model.win)
+		r = rect_of(model)
 		wide = c.mpp > far_mpp
 		List.join(
 			List.keep_oks(
@@ -1300,7 +1319,7 @@ Map :: [].{
 	paint_heat! : Ui.Model, Geo.Cam, Draw.Frame => {}
 	paint_heat! = |model, c, frame| {
 		_ = frame.with_scissor!(
-			clip_px(rect(model.win), model.ui_scale),
+			clip_px(rect_of(model), model.ui_scale),
 			|f| {
 				paint_routes!(model, c, |_l| Count, f)
 				Ok({})
@@ -1355,7 +1374,7 @@ Map :: [].{
 
 	marker_shapes : Ui.Model, Geo.Cam -> List(Marks.Shape)
 	marker_shapes = |model, c| {
-		r = rect(model.win)
+		r = rect_of(model)
 		ms = match model.map.marks {
 			Held(kept) => kept
 			Stale => markers(model)
@@ -1428,9 +1447,9 @@ Map :: [].{
 				}
 		}
 
-	on_map : { w : F32, h : F32 }, F32, F32 -> Bool
-	on_map = |win, x, y| {
-		r = rect(win)
+	on_map : Ui.Model, F32, F32 -> Bool
+	on_map = |model, x, y| {
+		r = rect_of(model)
 		x >= r.x and x <= r.x + r.w and y >= r.y and y <= r.y + r.h
 	}
 
@@ -1507,7 +1526,7 @@ Map :: [].{
 
 	# the selected route on screen, as the zoom draws it, cut to the map
 	picked_parts : Ui.Model, Geo.Cam, Db.MapLine -> List(List(Geo.Pt))
-	picked_parts = |model, c, l| MapNames.clip(Geo.strip(c, rect(model.win), if (c.mpp > far_mpp) l.far else l.pts, 1.0), rect(model.win))
+	picked_parts = |model, c, l| MapNames.clip(Geo.strip(c, rect_of(model), if (c.mpp > far_mpp) l.far else l.pts, 1.0), rect_of(model))
 
 	# The selected route drawn over every mode's picture: a dark casing under
 	# a chart line in the focus ink, so it reads over the sport colours, the
@@ -1598,7 +1617,7 @@ Map :: [].{
 	card = |model, measure|
 		match (picked(model), model.map.card) {
 			(Ok(l), Open(o)) => {
-				r = rect(model.win)
+				r = rect_of(model)
 				ls = card_lines(l.session, model.units, o.state)
 				w = 2.0 * card_pad + List.fold(ls, 0.0, |m, x| F32.max(m, measure(x.text, x.size, x.face)))
 				h = 2.0 * card_pad + List.fold(ls, 0.0, |acc, x| acc + x.size) + U64.to_f32(List.len(ls) - 1) * card_gap
@@ -1668,7 +1687,7 @@ Map :: [].{
 					if on_card {
 						{ card: up, open: ready }
 					} else {
-						r = rect(model.win)
+						r = rect_of(model)
 						c = cam(model)
 						match hit(model.map.data.routes, c, r, p.x, p.y) {
 							Ok(s) => { card: Open({ id: s.id, at: Geo.to_world(c, r, p.x, p.y), state: Ready }), open: -1 }
@@ -1753,19 +1772,19 @@ Map :: [].{
 	texts : Ui.Model, Scene.Measure -> List(Labels.Label(Scene.Item))
 	texts = |model, measure| {
 		panel = Labels.panel(model.win)
-		r = rect(model.win)
+		r = rect_of(model)
 		fix = |it, x, y, align, region| Scene.fixed(measure, it, { x, y, align }, region)
 		corner =
 			match (corner_chip(model, measure), note(model)) {
 				(Err(_), _) => []
-				(Ok(_), Ok(it)) => [fix(fitted(model, measure, it), r.x + corner_in, r.y + corner_in, Left, r)]
+				(Ok(_), Ok(it)) => List.map_with_index(corner_lines(model, measure, it), |l, i| fix(l, r.x + corner_in, r.y + corner_in + U64.to_f32(i) * corner_pitch(it), Left, r))
 				(Ok(_), Err(_)) => if (model.view == 12) [fix(Scene.data(clock_text(Motion.play_time(model.map.play.secs, longest(model))), 12.0, Theme.ink_muted), r.x + corner_in, r.y + corner_in, Left, r)] else []
 			}
 		# the title on the switch's row, or on its own row under the switch
-		# where the modes' titles do not fit beside it (title_below), at its
+		# where the modes' titles do not fit beside it (title_low), at its
 		# size, never dropped
 		tx = title_at(model)
-		title_fits = !(title_below(model.win.w)) and tx + measure(title_text(model.view), 15.0, Prose) <= Theme.right_edge(model.win.w)
+		title_fits = !(title_low(model))
 		List.join([
 			if (title_fits) [fix(Scene.prose(title_text(model.view), 15.0, Theme.ink_muted), tx, 70.0, Left, panel)] else [fix(Scene.prose(title_text(model.view), 15.0, Theme.ink_muted), Theme.edge_l, 70.0 + title_row, Left, panel)],
 			Chrome.foot(model, measure, hint_line(model)),
@@ -1795,7 +1814,7 @@ Map :: [].{
 	# in the part of its card over the map (list_region).
 	marks : Ui.Model, Scene.Measure -> List(Labels.Mark)
 	marks = |model, measure| {
-		r = rect(model.win)
+		r = rect_of(model)
 		on_list = match list_box(model, measure) {
 			Ok(l) => [{ key: "the list of places", box: l }]
 			Err(_) => []
@@ -1807,7 +1826,7 @@ Map :: [].{
 	# the map, which holds every line it writes
 	list_region : Ui.Model, Labels.Rect -> Labels.Rect
 	list_region = |model, l| {
-		r = rect(model.win)
+		r = rect_of(model)
 		x0 = F32.max(r.x, l.x)
 		y0 = F32.max(r.y, l.y)
 		{ x: x0, y: y0, w: F32.min(r.x + r.w, l.x + l.w) - x0, h: F32.min(r.y + r.h, l.y + l.h) - y0 }
@@ -1851,7 +1870,7 @@ Map :: [].{
 
 	draw! : Ui.Model, Draw.Frame => Try({}, [Exit(I64)])
 	draw! = |model, frame| {
-		r = rect(model.win)
+		r = rect_of(model)
 		c = cam(model)
 		measure = Scene.measure_of(model)
 		draw_chips!(model, frame)

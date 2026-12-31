@@ -989,8 +989,6 @@ expect {
 # sports its `other` item lists
 expect {
 	rowing = |f| List.any(GateCareer.strip_band(f.model, GateKit.measure), |p| p.item.text == "rowing" or (Str.starts_with(p.item.text, "other (") and Str.contains(p.item.text, "rowing")))
-	dbg ("989", List.take_first(List.map(List.drop_if(Shapes.career_fixtures, |f| GateCareer.strip_lined(f.model, GateKit.measure) and GateCareer.strip_lined(f.model, GateKit.builtin_measure)), |f| f.name), 3), List.take_first(List.join(List.map(Shapes.career_fixtures, |f| GateCareer.legend_failures(f.model, GateKit.measure))), 3), List.take_first(List.map(List.drop_if(List.keep_if(Shapes.career_fixtures, |f| Str.starts_with(f.name, "no power meter career")), rowing), |f| f.name), 3))
-	dbg ("989b", List.map(List.take_first(List.drop_if(List.keep_if(Shapes.career_fixtures, |f| Str.starts_with(f.name, "no power meter career")), rowing), 1), |f| (List.map(GateCareer.strip_band(f.model, GateKit.measure), |p| p.item.text), Career.strip_shown(f.model), List.len(f.model.career_sports))))
 	List.all(Shapes.career_fixtures, |f| GateCareer.strip_lined(f.model, GateKit.measure) and GateCareer.strip_lined(f.model, GateKit.builtin_measure))
 		and List.all(Shapes.career_fixtures, |f| GateCareer.legend_failures(f.model, GateKit.measure) == [] and GateCareer.legend_failures(f.model, GateKit.builtin_measure) == [])
 		and List.all(List.keep_if(Shapes.career_fixtures, |f| Str.starts_with(f.name, "no power meter career")), rowing)

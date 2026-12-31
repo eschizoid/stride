@@ -590,6 +590,18 @@ E2eWindow :: [].{
 		local_sites = Str.trim(sh!("cat src/viz/Db*.roc | grep -c \"'now', 'localtime')\\|date('now', '-'\\|strftime('%Y-%m', 'now')\""))
 		check!("the window's calendar anchor, read from its source, names the athlete's day under a far zone and never the machine's (${window_today} vs ${athlete_today}/${machine_today})", !Str.is_empty(anchor_expr) and window_today == athlete_today and window_today != machine_today)?
 		check!("...and every window loader that reads the calendar spells that anchor (the plan strip, the plan rows, the unlinked activities, the week's load strip, both curve windows, the most-trained family, the open month, the strength weeks, the strength month in progress, the lifts' trends' today, the lifts' next days in the plan and the coach corner's day); none anchors on localtime or on UTC's now (${anchor_sites}/${local_sites})", anchor_sites == "13" and local_sites == "0")?
+		# the coach corner's day and time are the athlete's: the window's bus
+		# note query, read from its source with the modifier a zone at UTC+14
+		# resolves to, reads a directive five minutes past the athlete's
+		# midnight as today at 00:05, though its UTC day is the day before, and
+		# one five minutes before that midnight as yesterday at 23:55
+		bus_q = Str.trim(sh!("cat src/viz/DbBus.roc | grep -oE \"SELECT CAST\\(CASE WHEN date\\(created_at[^\\\"]*FROM viz_directives ORDER BY id DESC LIMIT 1\" | head -1 | sed 's/..today_mod./840 minutes/g'"))
+		local_midnight = "datetime(date('now', '840 minutes'), '-840 minutes')"
+		note_at! = |at| Str.trim(sql!(ctx.db, "SELECT dy || '/' || tm FROM (WITH viz_directives AS (SELECT 1 AS id, datetime(${local_midnight}, '${at}') AS created_at, 0 AS view, -1 AS range, '' AS cursor_day) ${bus_q});"))
+		after_midnight = note_at!("+5 minutes")
+		before_midnight = note_at!("-5 minutes")
+		yesterday = Str.trim(sql!(ctx.db, "SELECT strftime('%m-%d', date('now', '840 minutes', '-1 day'));"))
+		check!("the coach corner, read by the window's bus note query from its source, names the athlete's day across their midnight (${after_midnight}, ${before_midnight})", !Str.is_empty(bus_q) and after_midnight == "/00:05" and before_midnight == "${yesterday}/23:55")?
 		# end-of-week CTL: weekly_ramp's newest week vs the load series on that
 		# week's last loaded day, both in thousandths
 		wk_ctl = Str.trim(sql!(ctx.db, "SELECT CAST(ROUND(ctl_end * 1000) AS INTEGER) FROM weekly_ramp ORDER BY wk DESC LIMIT 1;"))

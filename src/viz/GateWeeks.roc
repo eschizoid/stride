@@ -184,13 +184,11 @@ expect List.all(
 # mode's edges, in the brand faces and in the built-in face
 expect {
 	bad = GateKit.failures(|m| GateKit.judge(Zones.owned(m, GateKit.measure), Zones.marks(m, GateKit.measure)), GateWeeks.weeks_models(6))
-	dbg List.take_first(bad, 3)
 	bad == []
 }
 expect GateKit.failures(|m| GateKit.judge(Zones.owned(m, GateKit.builtin_measure), Zones.marks(m, GateKit.builtin_measure)), GateWeeks.weeks_models(6)) == []
 expect {
 	bad = GateKit.failures(|m| GateKit.judge(Ramp.owned(m, GateKit.measure), Ramp.marks(m, GateKit.measure)), GateWeeks.weeks_models(7))
-	dbg List.take_first(bad, 4)
 	bad == []
 }
 expect GateKit.failures(|m| GateKit.judge(Ramp.owned(m, GateKit.builtin_measure), Ramp.marks(m, GateKit.builtin_measure)), GateWeeks.weeks_models(7)) == []
@@ -207,8 +205,6 @@ expect List.all(
 		h = lay.bot - lay.top
 		bs = Zones.bars(e.model, GateKit.measure)
 		ks = List.map(Zones.marks(e.model, GateKit.measure), |m| m.key)
-		ok_h = h <= Zones.plot_max + 0.01 and h <= F32.max(Zones.plot_least, (Weeks.bars_bot(e.model.win.h) - Weeks.bars_top) / 3.0) + 0.01 and h >= Zones.plot_floor
-		dbg (if (ok_h) "" else e.name, if (ok_h) 0.0 else h, List.len(lay.head))
 		h <= Zones.plot_max + 0.01 and h <= F32.max(Zones.plot_least, (Weeks.bars_bot(e.model.win.h) - Weeks.bars_top) / 3.0) + 0.01 and h >= Zones.plot_floor
 			and List.all(bs, |b| if (Zones.split_s(b.w) > 0 or Zones.unknown_week(b.w)) ((b.box.h - h).abs() < 0.01) else (b.box.h - 3.0).abs() < 0.01)
 			and List.any(bs, |b| b.w.wk == "2026-09-21" and Zones.split_s(b.w) == 0)
@@ -318,8 +314,6 @@ expect List.all(
 		placed0 = List.keep_if(Ramp.scene(e.model, GateKit.measure), |p| p.item.text != Ramp.week_row and p.item.text != Ramp.load_row)
 		cols0 = List.map(List.keep_if(Ramp.bars(e.model), |b| List.contains(named, b.cx)), |b| { cx: b.cx, date: Weeks.week_label(b.w.wk), under: if (Ramp.down(b)) b.box.y else (Ramp.chip_box(b, GateKit.measure)).y, running: b.drawn and b.running and List.contains(chips, b.cx) and Ramp.so_far_room(e.model, GateKit.measure), figure: Weeks.load_text(b.w) != "" })
 		ok = GateWeeks.week_rows(placed0, cols0, e.model.win.h) and List.any(named, |x| Ok(x) == (List.last(Ramp.bars(e.model))).map_ok(|b| b.cx))
-		dates = List.map(cols0, |c| (c.date, List.count_if(placed0, |p| p.item.text == c.date and (p.box.y - Weeks.date_row(e.model.win.h)).abs() < 0.01)))
-		dbg (if (ok) "" else e.name, if (ok) [] else dates, if (ok) [] else List.map(List.keep_if(cols0, |c| c.running), |c| (c.cx, c.under)), if (ok) [] else List.map(List.keep_if(placed0, |p| p.item.text == "so far"), |p| (p.box.x, p.box.y, p.box.w, p.box.h)))
 		ok
 	},
 )
@@ -383,7 +377,9 @@ expect List.all(
 # foot and with losses alone at its head, the scale's far end labelled in
 # the gutter where a view wider than Narrow has room for it
 expect {
-	# on windows that show all twelve weeks (Weeks.ramp_shown); a narrower # one shows the last six, held by the six-weeks gate pick = |tag| List.keep_if(GateWeeks.weeks_models(7), |e| Str.contains(e.name, tag) and List.len(Weeks.ramp_shown(e.model)) == List.len(e.model.weeks.ramp))
+	# on windows that show all twelve weeks (Weeks.ramp_shown); a narrower
+	# one shows the last six, held by the six-weeks gate
+	pick = |tag| List.keep_if(GateWeeks.weeks_models(7), |e| Str.contains(e.name, tag) and List.len(Weeks.ramp_shown(e.model)) == List.len(e.model.weeks.ramp))
 	# the plot's gutter reads the line's name, its 0 and the scale's ticks
 	# alone, the far end among them
 	ends_read = |e, far| {

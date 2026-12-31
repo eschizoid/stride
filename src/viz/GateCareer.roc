@@ -5,9 +5,11 @@ import core.Sports
 import core.Units
 import Career
 import CareerRaces
+import CareerTiles
 import CareerWork
 import Chrome
 import Db
+import DisplayScale
 import GateKit
 import GateTrace
 import Labels
@@ -454,7 +456,6 @@ GateCareer :: [].{
 # load bar, a legend swatch or the strip
 expect {
 	bad = GateKit.failures(|m| GateKit.judge(Career.owned(m, GateKit.measure), Career.marks(m, GateKit.measure)), GateCareer.career_models)
-	dbg List.take_first(bad, 6)
 	bad == []
 }
 
@@ -534,8 +535,32 @@ expect {
 		f = floors(e)
 		f.hours >= Career.hours_floor(e.model.win.h) - 0.01 and (!(f.scored) or f.fit >= Career.fit_least - 0.01) and (!(f.ready) or f.th >= Career.th_least - 0.01) and f.bars == f.months
 	}
-	dbg ("floors", List.map(List.take_first(List.drop_if(small, ok), 4), |e| (e.name, floors(e))))
 	!(List.is_empty(small)) and List.all(small, ok)
+}
+
+# the readings' tiles go to one line only on a window under the default
+# height, which some page at 500x566 or 432x566 needs (steps); on one
+# line each tile holds its value and its caption side by side, the
+# caption's box inside the value's rows and after its end, both in the
+# tile
+expect {
+	short = |m| m.win.h < I32.to_f32(DisplayScale.min_height)
+	tiled = |m| {
+		placed = Career.scene(m, GateKit.measure)
+		List.all(
+			Career.tiles(m),
+			|t| {
+				inside = List.keep_if(placed, |p| Labels.same(p.region, t.box))
+				match List.map(inside, |p| p.box) {
+					[v, c] => Labels.inside(v, t.box) and Labels.inside(c, t.box) and c.x >= v.x + v.w and c.y >= v.y and c.y + c.h <= v.y + v.h + 0.01
+					_ => Bool.False
+				}
+			},
+		)
+	}
+	lined = List.keep_if(GateCareer.career_models, |e| Career.one_line(e.model))
+	!(List.is_empty(lined))
+		and List.all(lined, |e| short(e.model) and tiled(e.model))
 }
 
 # a scored fitness panel keeps fit_least at every size, however many sports
@@ -581,8 +606,6 @@ expect {
 	flat = sparse(" flat career at ")
 	one = sparse(" one threshold month career at ")
 	bare = List.keep_if(GateCareer.career_models, |e| (cur(e)).kind == Career.no_trend and (cur(e)).fam != "")
-	names = |es, ok| List.map(List.take_first(List.drop_if(es, ok), 3), |e| e.name)
-	dbg ("528", names(flat, flat_ok), names(flat, lined), names(one, one_ok), names(one, lined), names(bare, |e| lined(e)), names(bare, |e| List.is_empty(Career.threshold_dots(Career.geom(e.model)))), names(bare, |e| GateCareer.writes_note(e.model)), List.len(flat), List.len(one), List.len(bare))
 	List.any(flat, |e| (cur(e)).kind == "power") and List.any(flat, |e| (cur(e)).kind == "pace")
 		and List.any(one, |e| (cur(e)).kind == "power") and List.any(one, |e| (cur(e)).kind == "pace")
 		and List.all(flat, |e| flat_ok(e) and lined(e)) and List.all(one, |e| one_ok(e) and lined(e))
@@ -689,7 +712,6 @@ expect {
 # pages draws the strip.
 expect {
 	got = List.concat(GateKit.failures(|m| GateCareer.legend_failures(m, GateKit.measure), GateCareer.legend_models), GateKit.failures(|m| GateCareer.legend_failures(m, GateKit.builtin_measure), GateCareer.legend_models))
-	dbg List.take_first(got, 4)
 	List.len(GateCareer.legend_sizes) == 2 and List.all(GateCareer.legend_models, |f| GateCareer.strip_card(f.model).is_ok()) and got == []
 }
 
@@ -717,15 +739,6 @@ expect {
 		)
 }
 
-expect {
-	out = |e| {
-		g = Career.geom(e.model)
-		List.keep_if(Career.owned(e.model, GateKit.builtin_measure), |o| !(o.box.x + o.box.w <= g.plot_r + 4.0 or o.box.y < Career.tiles_bottom(e.model.win.w) or o.box.y > g.bars_bot))
-	}
-	dbg ("722", List.take_first(List.join(List.map(GateCareer.career_models, |e| List.map(out(e), |o| (e.name, o.key, o.box.x + o.box.w, (Career.geom(e.model)).plot_r)))), 4))
-	Bool.True
-}
-
 # the margin right of the plot holds no text from the cards down to the
 # hours panel's base: every label on the three panels stays inside the
 # plot, in either face
@@ -737,7 +750,7 @@ expect List.all(
 			[GateKit.measure, GateKit.builtin_measure],
 			|measure| List.all(
 				Career.owned(e.model, measure),
-				|o| o.box.x + o.box.w <= g.plot_r + 4.0 or o.box.y < Career.tiles_bottom(e.model.win.w) or o.box.y > g.bars_bot,
+				|o| o.box.x + o.box.w <= g.plot_r + 4.0 or o.box.y < Career.tiles_bottom(e.model) or o.box.y > g.bars_bot,
 			),
 		)
 	},
@@ -749,7 +762,7 @@ expect List.all(
 expect {
 	short = |e| { ..e.model, career_sports: [{ sport: "Ride", sessions: 1, hours10: 7, dist_m: 400.0 }] }
 	rides = List.keep_if(GateCareer.career_models, |e| Str.starts_with(e.name, "Ride only career at ") and (Career.spine_at(e.model.career.spines, e.model.career.spine_idx)).fam == "Ride")
-	keys = |m| List.map(List.keep_if(Career.owned(m, GateKit.measure), |o| o.box.y < Career.tiles_bottom(m.win.w)), |o| o.key)
+	keys = |m| List.map(List.keep_if(Career.owned(m, GateKit.measure), |o| o.box.y < Career.tiles_bottom(m)), |o| o.key)
 	!(List.is_empty(rides))
 		and List.all(rides, |e| List.contains(keys(short(e)), "'42 min'") and List.contains(keys(short(e)), "'0.4 km'") and !(List.contains(keys(short(e)), "'0 h'")) and !(List.contains(keys(short(e)), "'0 km'")))
 }
@@ -817,20 +830,6 @@ expect {
 		g = Career.geom(m)
 		List.any(Career.carry_runs(g), |c| List.len(c) == 3 and (List.get(c, 1) ?? { x: 0.0, y: 0.0 }).x == Career.xf(g, 3))
 	}
-	dbg List.map(
-		List.take_first(List.keep_if(pages, |e| !(stale_ok(stale(e.model)))), 1),
-		|e| {
-			m = stale(e.model)
-			g = Career.geom(m)
-			c = cur(m)
-			said = match Career.stale_of(g) {
-				Ok(st) => "${Career.stale_note(c.fam, c.kind, st.month)} | ${Career.stale_text(m.units, c.kind, c.fam, st)}"
-				Err(_) => "not stale"
-			}
-			(e.name, said, List.keep_if(keys(m), |k| Str.contains(k, "since") or Str.contains(k, "hard") or Str.contains(k, "now") or Str.contains(k, "row")))
-		},
-	)
-	dbg (List.map(List.keep_if(pages, |e| !(stale_ok(stale(e.model)))), |e| e.name), List.map(List.keep_if(pages, |e| !(gap_ok(gapped(e.model)))), |e| e.name), List.take_first(GateKit.failures(|m| GateKit.judge(Career.owned(m, GateKit.measure), Career.marks(m, GateKit.measure)), List.map(pages, |e| { ..e, model: stale(e.model) })), 3))
 	!(List.is_empty(pages))
 		and List.all(pages, |e| stale_ok(stale(e.model)) and gap_ok(gapped(e.model)))
 		and List.all(pages, |e| Career.stale_of(Career.geom(e.model)) == Err(Current))
@@ -925,7 +924,6 @@ expect {
 # them, at every size, in the brand faces and in the built-in face
 expect {
 	bad = GateKit.failures(|m| GateKit.judge(Career.owned(m, GateKit.measure), Career.marks(m, GateKit.measure)), GateCareer.work_models)
-	dbg List.take_first(bad, 4)
 	bad == []
 }
 expect GateKit.failures(|m| GateKit.judge(Career.owned(m, GateKit.builtin_measure), Career.marks(m, GateKit.builtin_measure)), List.map(GateCareer.work_models, |e| { ..e, model: { ..e.model, font: GateKit.builtin_font } })) == []
@@ -971,16 +969,6 @@ expect {
 			and !(List.any(texts, |t| Str.starts_with(t, "now ") or Str.starts_with(t, "not set") or Str.starts_with(t, "threshold")))
 			and List.map((Career.kind_chips(m)).control.segs, |s| s.label) == ["work share", "fitness"]
 	}
-	why = |e| {
-		m = e.model
-		g = Career.geom(m)
-		ds = Career.work_dots(m, g)
-		texts = List.map(Career.scene(m, GateKit.measure), |p| p.item.text)
-		first = (List.first(ds)) ?? { share: { x: 0.0, y: 0.0 }, longest: { x: 0.0, y: 0.0 } }
-		last = (List.last(ds)) ?? first
-		(e.name, List.len(ds), told, List.all(ds, |d| d.share.y >= g.line_top and d.share.y <= g.line_bot and d.longest.y >= g.th_top and d.longest.y <= g.th_bot and d.share.x >= g.plot_l and d.share.x <= g.plot_r), last.share.y < first.share.y and last.longest.y < first.longest.y, List.keep_if(texts, |t| Str.contains(t, "running") or Str.contains(t, "%") or Str.contains(t, "20:00") or Str.starts_with(t, "now ") or Str.starts_with(t, "not set") or Str.starts_with(t, "threshold")), List.map((Career.kind_chips(m)).control.segs, |s| s.label))
-	}
-	dbg ("902", List.len(runs), List.map(List.take_first(List.drop_if(runs, ok), 2), why))
 	List.len(runs) == List.len(GateKit.sizes) and List.all(runs, ok)
 }
 
@@ -1050,7 +1038,7 @@ expect {
 			and !(List.is_empty(table)) and List.all(table, |p| Labels.inside(p.box, Marks.room(card)))
 			and GateCareer.strip_lined(m, GateKit.measure) and GateCareer.strip_lined(m, GateKit.builtin_measure)
 			and GateCareer.legend_failures(m, GateKit.measure) == [] and GateCareer.legend_failures(m, GateKit.builtin_measure) == []
-			and List.len(List.keep_if(Career.boxes(m), |b| Str.contains(b.key, " tile"))) == Career.shown_cards(m.win.w)
+			and List.len(List.keep_if(Career.boxes(m), |b| Str.contains(b.key, " tile"))) == CareerTiles.shown_cards(m.win.w)
 	}
 	!(List.is_empty(races)) and List.all(races, clean)
 }
@@ -1084,9 +1072,9 @@ expect {
 	race = List.map(GateCareer.race_pages(GateCareer.race_models), |e| (one_month(e)).model)
 	tiled = |m| {
 		texts = List.map(Career.scene(m, GateKit.measure), |p| p.item.text)
-		List.len(List.keep_if(Career.boxes(m), |b| Str.contains(b.key, " tile"))) == Career.shown_cards(m.win.w)
+		List.len(List.keep_if(Career.boxes(m), |b| Str.contains(b.key, " tile"))) == CareerTiles.shown_cards(m.win.w)
 			and List.any(texts, |t| Str.starts_with(t, "moving time"))
-			and (Career.shown_cards(m.win.w) < 4 or List.any(texts, |t| Str.starts_with(t, "sessions")))
+			and (CareerTiles.shown_cards(m.win.w) < 4 or List.any(texts, |t| Str.starts_with(t, "sessions")))
 	}
 	(Career.geom(first)).n == 1 and tiled(first) and !(List.is_empty(race)) and List.all(race, tiled)
 }
@@ -1139,7 +1127,7 @@ expect List.all(
 expect List.all(
 	[980.0, 1280.0, 1470.0],
 	|w| {
-		b = |i| Career.card_box(w, i)
+		b = |i| CareerTiles.card_box_at(w, Bool.False, i)
 		List.all([0, 1, 2], |i| ((b(i + 1)).x - ((b(i)).x + (b(i)).w) - Theme.card_gap).abs() < 0.01 and ((b(i + 1)).w - (b(i)).w).abs() < 0.01)
 			and ((b(3)).x + (b(3)).w - Theme.right_edge(w)).abs() < 0.01
 			and ((b(0)).x - Theme.edge_l).abs() < 0.01

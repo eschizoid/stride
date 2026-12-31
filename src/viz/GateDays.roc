@@ -280,17 +280,14 @@ GateDays :: [].{
 # event days, for every athlete at every size
 expect {
 	bad = GateKit.failures(|m| GateKit.judge(Plan.owned(m, GateKit.measure), Plan.marks(m)), GateDays.plan_models)
-	dbg List.take_first(bad, 3)
 	bad == []
 }
 expect {
 	bad = GateKit.failures(|m| GateKit.judge(Table.owned(m, GateKit.measure), Table.marks(m)), GateDays.table_models)
-	dbg List.take_first(bad, 4)
 	bad == []
 }
 expect {
 	bad = GateKit.failures(|m| GateKit.judge(Heat.owned(m, GateKit.measure), Heat.marks(m, GateKit.measure)), GateDays.heat_models)
-	dbg List.take_first(bad, 4)
 	bad == []
 }
 
@@ -298,14 +295,12 @@ expect {
 # faces, and the heat tab's hover card in both faces
 expect {
 	bad = GateKit.failures(|m| GateKit.judge(Plan.owned(m, GateKit.builtin_measure), Plan.marks(m)), GateDays.plan_models)
-	dbg List.take_first(bad, 4)
 	bad == []
 }
 expect GateKit.failures(|m| GateKit.judge(Table.owned(m, GateKit.builtin_measure), Table.marks(m)), GateDays.table_models) == []
 expect GateKit.failures(|m| GateKit.judge(Heat.owned(m, GateKit.builtin_measure), Heat.marks(m, GateKit.builtin_measure)), GateDays.heat_models) == []
 expect {
 	bad = GateKit.failures(|m| GateDays.tip_judge(m, GateKit.measure), GateDays.heat_models)
-	dbg List.take_first(bad, 4)
 	bad == []
 }
 expect GateKit.failures(|m| GateDays.tip_judge(m, GateKit.builtin_measure), GateDays.heat_models) == []
