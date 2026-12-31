@@ -497,10 +497,11 @@ expect {
 		and Ramp.unscored_note({ ..m, weeks: { ..m.weeks, ramp: [{ ..lift, tss: 40 }] } }) == ""
 }
 
-# the load view's notes wrap between words onto a second line, never cut
-# with three dots, at every size, each note starting a line of its own:
-# one line holds a whole note, or a count of the notes left out, the
-# no-load note first
+# The load view's notes wrap between words, never cut with three dots, at
+# every size, each note starting a line of its own, the no-load note
+# first: two lines hold every note whole, or the notes that fit and a
+# count of the rest; a third line stands only for that count, and every
+# note is either drawn whole or counted.
 expect List.all(
 	GateKit.sizes,
 	|sz| {
@@ -508,11 +509,14 @@ expect List.all(
 		lift = { wk: "2026-12-07", days: 3, tss: 0, ctl10: 11, ramp10: -1, ctl_start: 1.2, sessions: 1, est: 0, four: Unjudged }
 		m = { ..m0, weeks: { ..m0.weeks, ramp: List.append(Ramp.real_weeks, lift) } }
 		lines = Ramp.note_lines(m, GateKit.measure)
-		joined = Ramp.note_joined(m)
-		joined != "" and List.len(lines) >= 1 and List.len(lines) <= 2
+		all = Str.join_with(lines, " ")
+		counted = Str.contains(all, " more note")
+		bare = |t| Str.join_with(Str.split_on(t, " "), "")
+		whole = bare(all) == bare(Str.join_with(Ramp.note_parts(m), ""))
+		List.len(lines) >= 1 and List.len(lines) <= (if (counted) 3 else 2)
 			and !(List.any(lines, |l| Str.ends_with(l, "...") or Str.ends_with(l, "…")))
-			and (List.len(lines) == 2 or Str.join_with(lines, " ") == joined or Str.contains(Str.join_with(lines, " "), " more note"))
-			and Str.starts_with(Str.join_with(lines, " "), "unscored weeks")
+			and (counted or whole)
+			and Str.starts_with(all, "unscored weeks")
 	},
 )
 
