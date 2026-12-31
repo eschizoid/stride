@@ -471,22 +471,23 @@ Ramp :: [].{
 	# where the filled note sits: the note row under the key, from the
 	# card's inner left edge; the key row's right belongs to the week in
 	# focus (focus_texts)
-	# The note row's lines: the notes wrapped between words to the card's
+	# The note row's lines: each note wrapped between words to the card's
 	# room at an advance per character no data face exceeds (note_advance),
 	# so the plot's top (plot) and the drawing count the same lines, the
-	# second note_pitch under the first. Two lines hold the most notes that
-	# fit them whole, " - " between them; the notes past those drop whole,
-	# from the end, into a count of them (Chrome.more_notes); the first note
-	# never drops: where it and the count take more than two lines, the
-	# no-load note takes its short form (unscored_short), and stands alone
-	# where that and the count still do. Never cut with three dots.
+	# second note_pitch under the first. Each note starts a line of its own.
+	# Two lines hold the most notes that fit them whole; the notes past
+	# those drop whole, from the end, into a count of them
+	# (Chrome.more_notes). The first note never drops: where it and the
+	# count take more than two lines, the no-load note takes its short form
+	# (unscored_short), and stands alone where that and the count still do.
+	# Never cut with three dots.
 	note_lines : Ui.Model, Scene.Measure -> List(Str)
 	note_lines = |model, _measure| {
 		room = (span(model.win.w)).right - (Theme.edge_l + Theme.card_pad)
 		wide = |t, size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * size * note_advance
 		parts = note_parts(model)
 		n = List.len(parts)
-		lines_of = |ps, k| Wrap.to_room(wide, Str.join_with(List.concat(List.take_first(ps, k), if (k < n) [Chrome.more_notes(n - k)] else []), " - "), 10.0, Data, room)
+		lines_of = |ps, k| List.join(List.map(List.concat(List.take_first(ps, k), if (k < n) [Chrome.more_notes(n - k)] else []), |p| Wrap.to_room(wide, p, 10.0, Data, room)))
 		fitted = |ps| List.find_first(List.map(List.map_with_index(List.repeat({}, n), |_u, i| n - i), |k| lines_of(ps, k)), |ls| List.len(ls) <= 2)
 		short = if (unscored_note(model) != "") List.prepend(List.drop_first(parts, 1), unscored_short) else parts
 		first = Wrap.to_room(wide, (List.first(short)) ?? "", 10.0, Data, room)

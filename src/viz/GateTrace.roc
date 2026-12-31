@@ -873,8 +873,8 @@ expect {
 
 # On every pool swim at every size, beside the coach panel included, in
 # both faces: every set in view is named, but for a sliver a zoom leaves
-# at the plot's edge, and every bracket drawn carries its name, all names
-# in one form, whole or short; a name stands centred over its span or
+# at the plot's edge, and every bracket drawn carries its name, each name
+# whole or in its short form; a name stands centred over its span or
 # against the plot's edge, inside the plot and above it, and no two names
 # on a row come closer than the gap between them.
 expect {
@@ -897,14 +897,13 @@ expect {
 		right = |n| n.x + n.w / 2.0
 		centred = |n| (n.x - (n.x0 + n.x1) / 2.0).abs() < 0.5 or (left(n) - lo).abs() < 0.5 or (right(n) - hi).abs() < 0.5
 		apart = List.all(names, |a| List.all(names, |b| a.x0 == b.x0 or a.row != b.row or right(a) + Trace.name_gap <= left(b) + 0.01 or right(b) + Trace.name_gap <= left(a) + 0.01))
-		whole = List.all(names, |n| List.any(marks, |sm| sm.x0 == n.x0 and sm.name == n.name))
-		short = List.all(names, |n| List.any(marks, |sm| sm.x0 == n.x0 and Trace.short_name(sm.name) == n.name))
+		formed = List.all(names, |n| List.any(marks, |sm| sm.x0 == n.x0 and (sm.name == n.name or Trace.short_name(sm.name) == n.name)))
 		# a zoomed swim may show a sliver of a set too narrow for any name
 		all_named = Str.contains(f.name, "zoomed") or List.len(names) == List.len(marks)
 		ok = all_named
 			and spans == [List.map(names, |n| { x0: n.x0, x1: n.x1 })]
 			and List.all(names, |n| centred(n) and left(n) >= lo - 0.01 and right(n) <= hi + 0.01 and Trace.name_y(g, n.row) + Theme.tick_size <= g.top)
-			and apart and (whole or short)
+			and apart and formed
 		if (ok) [] else ["${f.name}: ${Str.join_with(List.map(names, |n| n.name), ", ")} over ${U64.to_str(List.len(marks))} sets"]
 	}
 	List.join(List.map(pools, |f| bad(GateKit.measure, f))) == [] and List.join(List.map(pools, |f| bad(GateKit.builtin_measure, { ..f, model: GateKit.builtin_model(f.model) }))) == []

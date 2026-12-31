@@ -877,9 +877,9 @@ Trace :: [].{
 	}
 
 	# The names drawn and the rows they take: the first of every set named
-	# whole on one row, named short on one row, then the same on two rows,
-	# up to `most` rows, that names every set in view; else as many as the
-	# last of them names.
+	# whole on one row, named whole where it fits and short where not on one
+	# row, then the same on two rows, up to `most` rows, that names every
+	# set in view; else as many as the last of them names.
 	name_layout : Ui.Model, Scene.Measure, Geom, U64 -> { names : List(SetName), rows : U64 }
 	name_layout = |model, measure, g, most| {
 		sets = set_marks(model, g)
@@ -891,8 +891,9 @@ Trace :: [].{
 
 	# The names on `rows` rows from the left: each centred over its span,
 	# held inside the plot from lo to hi, on the first row where it stands
-	# name_gap clear of the name before it there; a name with no such row
-	# is left out.
+	# name_gap clear of the name before it there, whole where it fits so
+	# and, when `short`, in its short form where only that fits; a name
+	# with no such row is left out.
 	lay_names : Scene.Measure, List(SetMark), Bool, U64, F32, F32 -> List(SetName)
 	lay_names = |measure, sets, short, rows, lo, hi|
 		(
@@ -900,12 +901,21 @@ Trace :: [].{
 				sets,
 				{ out: [], ends: List.repeat(lo - name_gap, rows) },
 				|st, m| {
-					t = if (short) short_name(m.name) else m.name
-					w = measure(t, Theme.tick_size, Data)
-					x0 = F32.max(lo, F32.min(hi - w, (m.x0 + m.x1) / 2.0 - w / 2.0))
-					match List.find_first_index(st.ends, |e| x0 >= e + name_gap) {
-						Ok(k) if w <= hi - lo => { out: List.append(st.out, { name: t, x: x0 + w / 2.0, w, row: k, x0: m.x0, x1: m.x1 }), ends: List.set(st.ends, k, x0 + w) ?? st.ends }
-						_ => st
+					at = |t| {
+						w = measure(t, Theme.tick_size, Data)
+						x0 = F32.max(lo, F32.min(hi - w, (m.x0 + m.x1) / 2.0 - w / 2.0))
+						match List.find_first_index(st.ends, |e| x0 >= e + name_gap) {
+							Ok(k) if w <= hi - lo => Ok({ name: t, x: x0 + w / 2.0, w, row: k, x0: m.x0, x1: m.x1 })
+							_ => Err(NoRoom)
+						}
+					}
+					placed = match at(m.name) {
+						Ok(n) => Ok(n)
+						Err(_) => if (short) at(short_name(m.name)) else Err(NoRoom)
+					}
+					match placed {
+						Ok(n) => { out: List.append(st.out, n), ends: List.set(st.ends, n.row, n.x + n.w / 2.0) ?? st.ends }
+						Err(_) => st
 					}
 				},
 			)

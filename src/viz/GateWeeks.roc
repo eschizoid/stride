@@ -498,8 +498,9 @@ expect {
 }
 
 # the load view's notes wrap between words onto a second line, never cut
-# with three dots, at every size: one line holds every note whole, or the
-# notes that fit it and a count of the rest, the no-load note first
+# with three dots, at every size, each note starting a line of its own:
+# one line holds a whole note, or a count of the notes left out, the
+# no-load note first
 expect List.all(
 	GateKit.sizes,
 	|sz| {
