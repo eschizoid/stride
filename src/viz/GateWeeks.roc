@@ -383,7 +383,9 @@ expect List.all(
 # foot and with losses alone at its head, the scale's far end labelled in
 # the gutter where a view wider than Narrow has room for it
 expect {
-	# on windows that show all twelve weeks (Weeks.ramp_shown); a narrower # one shows the last six, held by the six-weeks gate pick = |tag| List.keep_if(GateWeeks.weeks_models(7), |e| Str.contains(e.name, tag) and List.len(Weeks.ramp_shown(e.model)) == List.len(e.model.weeks.ramp))
+	# on windows that show all twelve weeks (Weeks.ramp_shown); a narrower
+	# one shows the last six, held by the six-weeks gate
+	pick = |tag| List.keep_if(GateWeeks.weeks_models(7), |e| Str.contains(e.name, tag) and List.len(Weeks.ramp_shown(e.model)) == List.len(e.model.weeks.ramp))
 	# the plot's gutter reads the line's name, its 0 and the scale's ticks
 	# alone, the far end among them
 	ends_read = |e, far| {
