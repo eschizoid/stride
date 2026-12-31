@@ -519,7 +519,7 @@ screen is one line.
 _Show the athlete what I picked._ Stores the coach's picks for an ask in place of the last set, in the bus's
 coordination tables, so the window and the coach read the same set; with no file it reads the last set back. The picks
 come as JSON,
-`{"ask": "<the athlete's words>", "left_out": "<what was left out and why, or empty>", "picks": [{"id": "<exercise id>", "reason": "<why>"}]}`,
+`{"asked": "<the athlete's words>", "left_out": "<what was left out and why, or empty>", "picks": [{"id": "<exercise id>", "reason": "<why>"}]}`,
 from a file the coach wrote or from stdin (`-`), never through a shell's words, so the athlete's sentence is stored as
 text. The picks are the coach's (ADR 0012): Stride checks only that there are three to five, each an exercise of the
 library named once by its id with a reason of at most 110 characters, or none with `left_out` saying why, and that

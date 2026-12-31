@@ -622,10 +622,10 @@ ExerciseWords :: [].{
 	# vocabulary phrase ("no equipment") or a run of words a catalogue name
 	# holds ("no overhead press") is read as itself first.
 	negators : List(Str)
-	negators = ["no", "not", "without", "except", "avoid", "nothing", "never", "dont", "skip", "skipping", "exclude", "minus", "but", "instead", "other"]
+	negators = ["no", "not", "without", "except", "avoid", "nothing", "never", "dont", "skip", "skipping", "exclude", "minus", "but", "instead", "other", "cant", "cannot", "couldnt", "wont", "shouldnt", "unable"]
 
 	pain_words : List(Str)
-	pain_words = ["hurt", "hurting", "pain", "painful", "sore", "injured", "injury", "injure", "ache", "aching", "achy", "tweaked", "tweak", "strained", "strain", "sprained", "sprain", "tender", "killing", "bothering", "bother", "bad", "stiff", "inflamed", "swollen", "pulled", "torn", "tear"]
+	pain_words = ["hurt", "hurting", "pain", "painful", "sore", "injured", "injury", "injure", "ache", "aching", "achy", "tweaked", "tweak", "strained", "strain", "sprained", "sprain", "tender", "killing", "bothering", "bother", "bad", "stiff", "inflamed", "swollen", "pulled", "torn", "tear", "kill", "surgery", "broken", "fracture", "fractured", "herniated", "arthritis", "pregnant", "pregnancy", "postpartum"]
 
 	# the most words of an ask that are read; the rest are named as not read
 	read_at_most : U64
@@ -741,7 +741,7 @@ ExerciseWords :: [].{
 			here
 		} else if List.contains(negators, first) {
 			{ len: 1, reading: Negation }
-		} else if List.contains(pain_words, first) {
+		} else if List.any(pain_words, |p| DemoNames.key(p) == first) {
 			{ len: 1, reading: Pain }
 		} else if List.contains(filler, first) {
 			{ len: 1, reading: Filler }

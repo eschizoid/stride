@@ -336,6 +336,7 @@ rule and what "unjudged" means for each population.
 ## Update, 2026-12-26: the split against an unjudged threshold is not known (#1219)
 
 Point 5 keeps a power window with no heart rate in it deriving as it always did, and the update of 2026-12-13 lets a
-pace window with none derive on its runs' contrast; either threshold is `unjudged`. Its load stands, labelled. The easy,
-moderate and hard split read against it does not: ADR 0025's update of the same date holds it as not known on every
-surface, says what settles it, and names what still stands on the threshold and why. The derivation itself is unchanged.
+pace window with none derive on its runs' contrast; either threshold is `unjudged`. Its load stands, labelled, at medium
+confidence. The easy, moderate and hard split read against it does not: ADR 0025's update of the same date holds it as
+not known on every surface, says what settles it, and names what still stands on the threshold and why. The derivation
+itself is unchanged.

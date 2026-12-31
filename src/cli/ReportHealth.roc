@@ -1583,12 +1583,13 @@ ReportHealth :: [].{
 		# every field the request gives must be one the running window
 		# published: a window from before a field answers applied to it and
 		# shows nothing. A database whose window published no field list is
-		# not judged
+		# not judged, and neither is one with no window running, whose list an
+		# older window may have left
 		published = match Sql.query_many!({ path: Path.utf8(path), query: "SELECT CAST(field AS TEXT) AS pf FROM viz_fields", bindings: [], rows: Sql.str("pf") }) {
 			Ok(fs) => fs
 			Err(_) => []
 		}
-		unknown = if (List.is_empty(published)) [] else List.keep_if(given, |f| !(List.contains(published, f)))
+		unknown = if (List.is_empty(published) or !(window_live!(path))) [] else List.keep_if(given, |f| !(List.contains(published, f)))
 		lift = (Bus.lift_named(lifts, d.lift)) ?? d.lift
 		if (List.is_empty(views))
 			Output.err_out!("no_viz_capabilities", "the window has not published its views to ${path} (home from ${home.variable}) — launch the Stride app once, then ask again; nothing was written")
@@ -1675,11 +1676,11 @@ ReportHealth :: [].{
 									bindings: [{ name: ":ex", value: String(first) }],
 									rows: Sql.i64("id"),
 								})?
-								(List.first(ids)) ?? -1
+								(List.first(ids)) ?? -1.I64
 							} else {
-								-1
+								-1.I64
 							}
-						out = { known: Bool.True, asked: g.ask, asked_on, left_out: g.left_out, picks: List.map_with_index(g.picks, |p, i| { ord: (i + 1).to_i64_wrap(), id: p.id, name: Picks.name_of(p.id), reason: p.reason }), shown_code, directive_id, window_live: live }
+						out = { known: Bool.True, asked: g.asked, asked_on, left_out: g.left_out, picks: List.map_with_index(g.picks, |p, i| { ord: (i + 1).to_i64_wrap(), id: p.id, name: Picks.name_of(p.id), reason: p.reason }), shown_code, directive_id, window_live: live }
 						Output.out!(out, |o| picks_screen(o))
 					}
 				}
@@ -1716,15 +1717,15 @@ ReportHealth :: [].{
 		})?
 		live = window_live!(path)
 		out = match ask {
-			[s, ..] => { known: Bool.True, asked: s.a, asked_on: s.d, left_out: s.l, picks: List.map_with_index(rows, |p, i| { ord: (i + 1).to_i64_wrap(), id: p.x, name: Picks.name_of(p.x), reason: p.r }), shown_code: "", directive_id: -1, window_live: live }
-			[] => { known: Bool.False, asked: "", asked_on: "", left_out: "", picks: [], shown_code: "", directive_id: -1, window_live: live }
+			[s, ..] => { known: Bool.True, asked: s.a, asked_on: s.d, left_out: s.l, picks: List.map_with_index(rows, |p, i| { ord: (i + 1).to_i64_wrap(), id: p.x, name: Picks.name_of(p.x), reason: p.r }), shown_code: "", directive_id: -1.I64, window_live: live }
+			[] => { known: Bool.False, asked: "", asked_on: "", left_out: "", picks: [], shown_code: "", directive_id: -1.I64, window_live: live }
 		}
 		Output.out!(out, |o| if (o.known) picks_screen(o) else "no picks stored yet")
 	}
 
 	store_picks! = |run!, g, asked_on| {
 		_ = run!("DELETE FROM viz_picks", [])?
-		_ = run!("INSERT OR REPLACE INTO viz_ask (id, asked, asked_on, left_out) VALUES (1, :a, :d, :l)", [{ name: ":a", value: String(g.ask) }, { name: ":d", value: String(asked_on) }, { name: ":l", value: String(g.left_out) }])?
+		_ = run!("INSERT OR REPLACE INTO viz_ask (id, asked, asked_on, left_out) VALUES (1, :a, :d, :l)", [{ name: ":a", value: String(g.asked) }, { name: ":d", value: String(asked_on) }, { name: ":l", value: String(g.left_out) }])?
 		store_rows!(run!, List.map_with_index(g.picks, |p, i| { p, ord: (i + 1).to_i64_wrap() }))
 	}
 

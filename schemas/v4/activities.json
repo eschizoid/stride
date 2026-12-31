@@ -58,7 +58,7 @@
       },
       "hard_known": {
         "type": "boolean",
-        "description": "Whether hard_s is a reading: true when the session holds heart rate through it or power or pace against a threshold to split it by (the activity_intensity view's split), false when it holds none or its split stands on an unjudged FTP (split_unjudged), and hard_s is then 0 with no meaning."
+        "description": "Whether hard_s is a reading: true when the session holds heart rate through it or power or pace against a threshold to split it by (the activity_intensity view's split), false when it holds none or its split stands on an unjudged threshold (split_unjudged), and hard_s is then 0 with no meaning."
       },
       "hr_known": {
         "type": "boolean"
@@ -150,7 +150,7 @@
       },
       "split_unjudged": {
         "type": "boolean",
-        "description": "True when the session's easy/moderate/hard split was read against an FTP heart rate judged none of the bests behind, which no marked test or told effort sets (`unjudged`): such an FTP may be the athlete's easy output, so how hard the session was is not known, hard_known is false and the session is no hard session anywhere. A heart-rate strap on one hard session, a marked test or a told best effort settles it."
+        "description": "True when the session's easy/moderate/hard split was read against a threshold (an FTP or a threshold pace) heart rate judged none of the bests behind, which no marked test or told effort sets (`unjudged`): such a threshold may be the athlete's easy output, so how hard the session was is not known, hard_known is false and the session is no hard session anywhere. A heart-rate strap on one hard session, a marked test or a told best effort settles it."
       }
     }
   }
