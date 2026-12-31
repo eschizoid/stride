@@ -220,7 +220,7 @@ GateBoard :: [].{
 				|f| {
 					g = Board.geom(f.model)
 					plot = Board.plot_box(g)
-					key_heads = List.concat(List.keep_oks(f.model.board.proj_keys, |k| if (k.r == f.model.range) Ok(k.t.s) else Err(Other)), List.map(f.model.board.proj_check, |t| t.s))
+					key_heads = List.concat(List.keep_oks(f.model.board.proj_keys, |k| if (k.r == f.model.range) Ok(Board.key_said(Chrome.answers(f.model), k.t.s)) else Err(Other)), List.map(f.model.board.proj_check, |t| t.s))
 					key = List.keep_if(Board.owned(f.model, face_measure), |o| List.any(key_heads, |h| GateKit.opens(o.key, h)))
 					cursors = List.concat(
 						List.map_with_index(List.repeat({}, g.meas), |_u, b| { back: U64.to_i64_wrap(b), ahead: 0, at: "day -${U64.to_str(b)}" }),
