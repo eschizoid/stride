@@ -75,7 +75,8 @@ Health :: [].{
 	cards_top = |measure, win_w| Theme.body_top + (Chrome.title_row(measure, win_w, title_text, [])).drop
 
 	# a line wrapped between words to a width (Wrap.to_room), the age
-	# formula's words ("208 - 0.7 x your age of 40 = 180 bpm") kept on one line
+	# formula's words ("208 - 0.7 x your age of 40 = 180 bpm") kept on one
+	# line where a line holds them
 	wrap_to : Scene.Measure, Str, F32, Scene.Face, F32 -> List(Str)
 	wrap_to = |measure, s, size, face, room| {
 		ps = Wrap.phrases(s)
@@ -84,7 +85,11 @@ Health :: [].{
 		match start {
 			Ok(i) if measure(s, size, face) > room =>
 				match ends(i) {
-					Ok(n) => Wrap.wrap_phrases(measure, List.join([List.take_first(ps, i), [Str.join_with(List.sublist(ps, { start: i, len: n + 1 }), " ")], List.drop_first(ps, i + n + 1)]), size, face, room)
+					Ok(n) => {
+						formula = Str.join_with(List.sublist(ps, { start: i, len: n + 1 }), " ")
+						if (measure(formula, size, face) <= room) Wrap.wrap_phrases(measure, List.join([List.take_first(ps, i), [formula], List.drop_first(ps, i + n + 1)]), size, face, room)
+						else Wrap.to_room(measure, s, size, face, room)
+					}
 					Err(_) => Wrap.to_room(measure, s, size, face, room)
 				}
 			_ => Wrap.to_room(measure, s, size, face, room)
@@ -754,8 +759,15 @@ expect {
 }
 
 # the age formula stays on one line where the zone check's summary wraps
+# and a line holds it, and on a card narrower than the formula, as the five
+# area cards of the default window are, it breaks between words
 expect {
 	measure = |t, _size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * 7.0
-	lines = Health.wrap_to(measure, "from Tanaka's age formula: 208 - 0.7 x your age of 40 = 180 bpm; zone 4 starts at 153 bpm", 11.0, Data, 300.0)
-	List.len(lines) > 1 and List.any(lines, |l| Str.contains(l, "208 - 0.7 x your age of 40 = 180 bpm"))
+	said = "from Tanaka's age formula: 208 - 0.7 x your age of 40 = 180 bpm; zone 4 starts at 153 bpm"
+	lines = |room| Health.wrap_to(measure, said, 11.0, Data, room)
+	card = (Health.content_w(980.0) - 4.0 * 16.0) / 5.0 - 2.0 * 16.0
+	List.len(lines(300.0)) > 1 and List.any(lines(300.0), |l| Str.contains(l, "208 - 0.7 x your age of 40 = 180 bpm"))
+		and measure("208 - 0.7 x your age of 40 = 180 bpm", 11.0, Data) > card
+		and List.all(lines(card), |l| measure(l, 11.0, Data) <= card)
+		and Str.join_with(lines(card), " ") == said
 }
