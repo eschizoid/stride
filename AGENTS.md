@@ -280,6 +280,20 @@ and a gate keeps equal, and the rules there for empty states, the highlight, box
 live `just viz` run before calling it working (docs/viz.md, "Building on the window"). A mockup or design starts from
 docs/design.md and the tokens, never from memory.
 
+1. **One page per question.** A new figure on a subject a view already holds is a mode of that view, as the plan has
+   week, log and year, never a second page on it.
+2. **The charts stay.** On the default window with the coach panel open at its opening split the views are 500 by 566,
+   and every chart still draws there; text gives way first, in design.md rule 10's order.
+3. **Words a first-month athlete knows.** A line says what is so and what to do next. Where the chosen agent is
+   installed the next step is what to tell the coach, and no command is named; elsewhere it is the step itself, or the
+   command in a terminal. "Tell the coach" never shows without an agent to tell.
+4. **One number, one value.** Before merging, read a changed number beside every other view and command that states it,
+   on a long real history as well as the fake athletes. Two that differ on purpose carry names that say how they differ.
+5. **Two reads of the pictures.** Before and after, at full width and beside the coach panel: one read for the look,
+   against docs/design.md, one for what a beginner makes of it. The pull request says what each read changed.
+6. **Fixtures are functions.** roc works out a module's constants for everything that imports it, so a list of whole
+   pages as a constant slows every check; the window itself never imports a gate (`tools/layer-check.sh`).
+
 ### A doc or an ADR
 
 - A new file under `docs/` or `docs/adr/` moves `EXPECTED_NFILES` in `tools/command-claims.sh`; a changed mention of
