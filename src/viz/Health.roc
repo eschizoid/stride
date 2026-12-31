@@ -117,15 +117,20 @@ Health :: [].{
 
 	# ── the tiles ──────────────────────────────────────────────────────────
 	# What a card writes under its verdict: the area's summary, and for the
-	# data areas each thing found as its label and value, the unrated
-	# sessions with the step that rates them, and a run of sessions with no
-	# heart rate as its evidence and what fills it. THRESHOLDS and ZONES name
-	# theirs in the lists under the cards.
+	# data areas each thing found as its label and value; the unrated
+	# sessions, a config that cannot be read and the sessions waiting to be
+	# scored again with the step that settles each (stepped), and a run of
+	# sessions with no heart rate as its evidence and what fills it.
+	# THRESHOLDS and ZONES name theirs in the lists under the cards.
 	card_texts : Db.HealthArea -> List(Str)
 	card_texts = |a| {
-		found = if (a.area == "THRESHOLDS" or a.area == "ZONES") [] else List.map(a.items, |i| if (i.label == "ratings" and i.next != "") "${i.label}: ${i.value} - ${i.next}" else if (i.label == "heart rate" and i.evidence != "") "${i.evidence} - ${i.next}" else "${i.label}: ${i.value}")
+		found = if (a.area == "THRESHOLDS" or a.area == "ZONES") [] else List.map(a.items, |i| if (List.contains(stepped, i.label) and i.next != "") "${i.label}: ${i.value} - ${i.next}" else if (i.label == "heart rate" and i.evidence != "") "${i.evidence} - ${i.next}" else "${i.label}: ${i.value}")
 		List.concat([a.summary], found)
 	}
+
+	# the labels of the items a card writes with their step
+	stepped : List(Str)
+	stepped = ["ratings", "config", "scoring"]
 
 	# a card's block `w` wide: the dot and the area's name, the verdict in
 	# words, then its texts wrapped
@@ -759,4 +764,15 @@ expect {
 	measure = |t, _size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * 7.0
 	lines = Health.wrap_to(measure, "from Tanaka's age formula: 208 - 0.7 x 40, your age, = 180 bpm; zone 4 starts at 153 bpm", 11.0, Data, 300.0)
 	List.len(lines) > 1 and List.any(lines, |l| Str.contains(l, "208 - 0.7 x 40, your age, = 180 bpm"))
+}
+
+# a card writes the step beside an unrated session, a config that cannot be
+# read and the sessions waiting to be scored again, and only the value
+# beside any other item, as the window says each step
+expect {
+	it = |label, value, next| { label, value, evidence: "", next, reason_code: "" }
+	data = { area: "DATA", state: "problem", summary: "79 activities, each dated; a setting can't be read, named below", items: [it("config", "unreadable", "ask the coach to fix it"), it("scoring", "9 to score again", "press U to update"), it("lifting", "2 without sets", "paste the share summary")] }
+	Health.card_texts(data) == ["79 activities, each dated; a setting can't be read, named below", "config: unreadable - ask the coach to fix it", "scoring: 9 to score again - press U to update", "lifting: 2 without sets"]
+		and Health.card_texts({ ..data, items: [it("config", "unreadable", "")] }) == ["79 activities, each dated; a setting can't be read, named below", "config: unreadable"]
+		and Health.card_texts({ ..data, area: "ZONES" }) == ["79 activities, each dated; a setting can't be read, named below"]
 }

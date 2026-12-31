@@ -82,7 +82,8 @@ Say :: [].{
 	# Without a coach, a marked test reads as the test it is before its
 	# command: "or a 5K test you mark - in a terminal: stride mark <id> 5k",
 	# and an effort marked for its zones says what it is before the command
-	# that marks it.
+	# that marks it. A step that is a command and what it does reads as the
+	# command alone (terminal_steps).
 	for_terminal : Str -> Str
 	for_terminal = |text| {
 		zoned = Str.replace_each(
@@ -90,15 +91,27 @@ Say :: [].{
 			"marked with `stride mark <id> tt30 --apply-zones`",
 			"marked as a test - `stride mark <id> tt30 --apply-zones`",
 		)
-		List.fold(tests, zoned, |acc, t| Str.replace_each(acc, "or a marked test: ${mark(t.kind)}", "or ${t.words} you mark - ${mark(t.kind)}"))
+		marked = List.fold(tests, zoned, |acc, t| Str.replace_each(acc, "or a marked test: ${mark(t.kind)}", "or ${t.words} you mark - ${mark(t.kind)}"))
+		List.fold(terminal_steps, marked, |acc, c| Str.replace_each(acc, c.terminal, c.plain))
 	}
+
+	# The steps a terminal reads as their command alone: the analyze that
+	# scores sessions never scored, and a command that fixes a setting.
+	terminal_steps : List({ terminal : Str, plain : Str })
+	terminal_steps = [
+		{ terminal: " not scored yet - `stride analyze` scores them", plain: " not scored yet - `stride analyze`" },
+		{ terminal: " not scored yet - `stride analyze` scores it", plain: " not scored yet - `stride analyze`" },
+		{ terminal: "` fixes it", plain: "`" },
+	]
 
 	expect step(Bool.False, "one 20-minute effort sets it, or a marked test: `stride mark <id> ftp20`") == "one 20-minute effort sets it, or a 20-minute test you mark - in a terminal: stride mark <id> ftp20"
 
 	# A sync the engine names as `stride sync` is the window's U, with a
 	# coach or without one; the full resync (`--all`) stays a command. So is
-	# the analyze that scores again the sessions stride's earlier rules
-	# scored, since U's sync settles analyze.
+	# the analyze that scores again the sessions waiting to be scored again,
+	# since U's sync settles analyze; the engine writes that step only while
+	# a Strava account is connected, as sync refuses without one
+	# (Health.again_step).
 	windowed : Str -> Str
 	windowed = |text| List.fold(syncs, text, |acc, c| Str.replace_each(acc, c.terminal, c.coach))
 
@@ -115,12 +128,14 @@ Say :: [].{
 
 	# an engine text with each command clause the engine writes (clauses)
 	# in the coach's words, and any command no clause names said as what the
-	# coach does for the athlete (coach_does), so no command is left
+	# coach does for the athlete (coach_does), so no command is left; a
+	# command that fixes a setting is the athlete's to ask the coach for
 	for_coach : Str -> Str
 	for_coach = |text| {
 		said = List.fold(clauses, text, |acc, c| Str.replace_each(acc, c.terminal, c.coach))
 		parts = Str.split_on(said, "`")
-		Str.join_with(List.map_with_index(parts, |p, i| if (i % 2 == 1 and Str.starts_with(p, "stride ")) coach_does(p) else if (i % 2 == 1) "`${p}`" else p), "")
+		done = Str.join_with(List.map_with_index(parts, |p, i| if (i % 2 == 1 and Str.starts_with(p, "stride ")) coach_does(p) else if (i % 2 == 1) "`${p}`" else p), "")
+		Str.replace_each(done, "the coach fixes it", "ask the coach to fix it")
 	}
 
 	# a command no clause names, as what the coach does for the athlete, by
@@ -140,17 +155,25 @@ Say :: [].{
 	expect step(Bool.True, "`stride activities` lists them first; `stride sync --all` replaces each one") == "the coach lists them first; a full sync the coach runs replaces each one"
 		and step(Bool.False, "fix the line, then `stride sync`") == "fix the line, then press U to sync"
 		and step(Bool.True, "`stride sync` fetches them, and `stride analyze` reads their bests") == "press U to sync, which fetches them and reads their bests"
-		and step(Bool.True, "`stride analyze` scores them") == "the coach scores them"
+		and step(Bool.True, "`stride analyze` scores them") == "ask the coach to score them again"
 
-	# a session scored by stride's earlier rules is scored again by the
-	# window's U, beside a coach or not; one never scored is the coach's to
-	# score, or a terminal's analyze without one, in the singular and plural
+	# A session waiting to be scored again, with a Strava account connected,
+	# is scored again by the window's U, beside a coach or not; without one,
+	# the athlete asks the coach to score it again. One never scored is the
+	# coach's to score, or a terminal's analyze without one; a setting's fix
+	# is the coach's to ask for, or its command in a terminal. Each in the
+	# singular and plural.
 	expect step(Bool.True, "`stride analyze` scores them again") == "press U to update, or ask the coach"
 		and step(Bool.False, "`stride analyze` scores it again") == "press U to update"
-		and step(Bool.True, "73 of 90 sessions scored; 17 not scored yet - `stride analyze`") == "73 of 90 sessions scored; 17 not scored yet - ask the coach to score them"
-		and step(Bool.False, "73 of 90 sessions scored; 17 not scored yet - `stride analyze`") == "73 of 90 sessions scored; 17 not scored yet - in a terminal: stride analyze"
-		and step(Bool.True, "89 of 90 sessions scored; 1 not scored yet - `stride analyze`") == "89 of 90 sessions scored; 1 not scored yet - ask the coach to score it"
-		and step(Bool.True, "69 of 90 sessions scored; 21 not scored yet - `stride analyze`") == "69 of 90 sessions scored; 21 not scored yet - ask the coach to score them"
+		and step(Bool.True, "`stride analyze` scores it") == "ask the coach to score it again"
+		and step(Bool.False, "`stride analyze` scores them") == "in a terminal: stride analyze scores them"
+		and step(Bool.True, "73 of 90 sessions scored; 17 not scored yet - `stride analyze` scores them") == "73 of 90 sessions scored; 17 not scored yet - ask the coach to score them"
+		and step(Bool.False, "73 of 90 sessions scored; 17 not scored yet - `stride analyze` scores them") == "73 of 90 sessions scored; 17 not scored yet - in a terminal: stride analyze"
+		and step(Bool.True, "89 of 90 sessions scored; 1 not scored yet - `stride analyze` scores it") == "89 of 90 sessions scored; 1 not scored yet - ask the coach to score it"
+		and step(Bool.False, "89 of 90 sessions scored; 1 not scored yet - `stride analyze` scores it; 1 waits to be scored again") == "89 of 90 sessions scored; 1 not scored yet - in a terminal: stride analyze; 1 waits to be scored again"
+		and step(Bool.True, "69 of 90 sessions scored; 21 not scored yet - `stride analyze` scores them; 3 wait to be scored again") == "69 of 90 sessions scored; 21 not scored yet - ask the coach to score them; 3 wait to be scored again"
+		and step(Bool.True, "`stride config set hr_z1_max <value>` fixes it") == "ask the coach to fix it"
+		and step(Bool.False, "`stride config set hr_z1_max <value>` fixes it") == "in a terminal: stride config set hr_z1_max <value>"
 
 	# The command clauses the engine writes into a reason or a next step,
 	# each with the coach's words for it, the longer before the shorter they
@@ -172,11 +195,11 @@ Say :: [].{
 			{ terminal: "`stride setup` proposes them from your sessions' heart rates", coach: "the coach proposes them from your sessions' heart rates" },
 			{ terminal: "run `stride setup`, which proposes them from your activities' heart rates", coach: "ask the coach, who proposes them from your activities' heart rates" },
 			{ terminal: zones_remedy, coach: "tell the coach your maximum heart rate, or your average over an all-out 30 to 60 minute effort, and all four bounds follow" },
-			{ terminal: "; 1 not scored yet - `stride analyze`", coach: "; 1 not scored yet - ask the coach to score it" },
-			{ terminal: " not scored yet - `stride analyze`", coach: " not scored yet - ask the coach to score them" },
+			{ terminal: "; 1 not scored yet - `stride analyze` scores it", coach: "; 1 not scored yet - ask the coach to score it" },
+			{ terminal: " not scored yet - `stride analyze` scores them", coach: " not scored yet - ask the coach to score them" },
 			{ terminal: "press U to update", coach: "press U to update, or ask the coach" },
-			{ terminal: "`stride analyze` scores them", coach: "the coach scores them" },
-			{ terminal: "`stride analyze` scores it", coach: "the coach scores it" },
+			{ terminal: "`stride analyze` scores them", coach: "ask the coach to score them again" },
+			{ terminal: "`stride analyze` scores it", coach: "ask the coach to score it again" },
 			{ terminal: "or `stride strength import` the log", coach: "or give the coach the log" },
 		],
 		List.join(
