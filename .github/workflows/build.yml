@@ -2,16 +2,16 @@ name: build
 on:
   workflow_dispatch:
   push:
-    branches: [probe/speed]
+    branches: [probe/opt]
 jobs:
   speed:
-    name: speed ${{ matrix.ref }}
+    name: opt ${{ matrix.opt }}
     runs-on: ubuntu-latest
     timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
-        ref: [dbf6acd9, 5a646cc2, d45918f3, 6af995a9, bbf3cf5b, 8a991973, 73f2434d, 9d58667d, d0c099c3]
+        opt: [size, dev]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -19,5 +19,5 @@ jobs:
           fetch-depth: 0
       - uses: ./.github/actions/setup-roc
       - run: |
-          git checkout -q ${{ matrix.ref }} -- src assets img
-          /usr/bin/time -v roc build --opt=speed --no-cache src/viz/main.roc --output=viz 2>&1 | grep -E 'errors and|Elapsed|Maximum|dbg' || true
+          git checkout -q d0c099c3 -- src assets img
+          /usr/bin/time -v roc build --opt=${{ matrix.opt }} --no-cache src/viz/main.roc --output=viz 2>&1 | grep -E 'errors and|Elapsed|Maximum|dbg' || true
