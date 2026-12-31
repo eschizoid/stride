@@ -101,10 +101,11 @@ jobs:
     needs: [release-please, build]
     if: ${{ !cancelled() && needs.release-please.outputs.release_created == 'true' }}
     runs-on: ${{ matrix.runs-on }}
-    # upload waits on these; the 360-minute default would hold a release's
-    # assets for six hours. The optimised window takes about 25 minutes
-    # to build
-    timeout-minutes: 90
+    # The optimised window takes the compiler longer than the rest of the
+    # release together, up to hours on an Intel Mac, and upload waits on it.
+    # The limit stays under the 360 minutes a runner allows, so a build that
+    # hangs still ends with its log.
+    timeout-minutes: 300
     # Builds the macOS .app bundle. Linux and Windows package the app
     # differently, so they have their own jobs below.
     strategy:
@@ -196,11 +197,23 @@ jobs:
     # build.yml runs the same script on every pull request.
     if: ${{ !cancelled() && needs.release-please.outputs.release_created == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # as build-viz's limit
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.release-please.outputs.tag_name }}
+
+      # the optimised window takes the compiler close to all the memory a
+      # runner has, so it gets room past it rather than being ended by the
+      # system
+      - name: Give the compiler room past the runner's memory
+        run: |
+          set -euo pipefail
+          sudo fallocate -l 12G /mnt/stride-swap
+          sudo chmod 600 /mnt/stride-swap
+          sudo mkswap /mnt/stride-swap > /dev/null
+          sudo swapon /mnt/stride-swap
 
       - name: Provide unzip on Windows runners that lack it
         if: ${{ runner.os == 'Windows' }}
@@ -255,7 +268,8 @@ jobs:
     # carries, and build.yml runs the same script on every pull request.
     if: ${{ !cancelled() && needs.release-please.outputs.release_created == 'true' }}
     runs-on: windows-2025
-    timeout-minutes: 90
+    # as build-viz's limit
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@v7
         with:
