@@ -870,11 +870,11 @@ expect {
 }
 
 # A board's compact event card reads the days to its event over "to" and
-# the name, the name whole: its lines hold every word, none cut
+# the name, whole on at most three lines, or "to your event" past them
 expect {
 	small = List.keep_if(GateBoard.board_models, |f| Board.plot_drawn(f.model) and Board.compact(f.model) and Str.contains(f.name, "event=2"))
 	!(List.is_empty(small)) and GateKit.all_named(
 		small,
-		|f| f.model.board.ev_short.lead == "7 days" and Str.starts_with(f.model.board.ev_short.name, "to ") and Str.join_with(Board.ev_compact_lines(f.model), " ") == f.model.board.ev_short.name,
+		|f| f.model.board.ev_short.lead == "7 days" and Str.starts_with(f.model.board.ev_short.name, "to ") and List.len(Board.ev_compact_lines(f.model)) <= 3 and (Str.join_with(Board.ev_compact_lines(f.model), " ") == f.model.board.ev_short.name or Board.ev_compact_lines(f.model) == ["to your event"]),
 	)
 }

@@ -110,9 +110,20 @@ Board :: [].{
 		if (i < 3) { x: Theme.edge_l + U64.to_f32(i) * (kw + tile_gap), w: kw, row: 0 } else { x: Theme.edge_l + 3.0 * (kw + tile_gap), w: content_w(model.win.w) - 3.0 * (kw + tile_gap), row: 0 }
 	}
 
-	# the compact event card's name lines under its days
+	# the compact event card's name lines under its days: the name wrapped,
+	# whole on up to ev_lines_most lines; a longer one reads "to your event"
+	# (or "your event" on its day), the full name staying on the Full card
+	# and the plot's event marker
+	ev_lines_most : U64
+	ev_lines_most = 3
+
 	ev_compact_lines : Ui.Model -> List(Str)
-	ev_compact_lines = |model| Wrap.to_room(Scene.measure_of(model), model.board.ev_short.name, cap_size, Prose, (compact_span(model, 3)).w - 2.0 * c_pad)
+	ev_compact_lines = |model| {
+		wrap = |t| Wrap.to_room(Scene.measure_of(model), t, cap_size, Prose, (compact_span(model, 3)).w - 2.0 * c_pad)
+		name = model.board.ev_short.name
+		lines = wrap(name)
+		if (List.len(lines) <= ev_lines_most) lines else wrap(if (Str.starts_with(name, "to ")) "to your event" else "your event")
+	}
 
 	# The compact event card's two parts: with an event ahead its days and
 	# "to" its name, on its day "today" and its name; with none, a recent
