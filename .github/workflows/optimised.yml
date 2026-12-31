@@ -1,7 +1,7 @@
 name: optimised
 
 # Every other workflow tests the `--opt=dev` build, which compiles in seconds.
-# A release ships `--opt=speed`, which takes half an hour for the window, so
+# A release ships `--opt=speed`, which takes hours for the window, so
 # this proves that build on every commit that lands on main, before a release
 # is cut from it: both end-to-end suites, the window on its bus, and many runs
 # of the commands an optimiser's fault once made crash now and then (ADR 0000).
@@ -94,7 +94,8 @@ jobs:
       matrix:
         os: [macos-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 120
+    # the limit release-please.yml gives the same build
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-roc
