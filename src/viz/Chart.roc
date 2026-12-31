@@ -779,9 +779,11 @@ Chart :: [].{
 
 	# Values at one point state ONE label and draw one dot: two values at
 	# the same point with the same number read as the first's words and the
-	# second's kind, "highest 13, now"; the dot is the highlight when any of
-	# them is a best, else gold when any is a peak. Values at different
-	# points, or at one point with different numbers, keep their own labels.
+	# second's kind, "highest 13, now", a peak or a best joining as "its
+	# highest" or "its best", "last ride 247 W, its best"; the dot is the
+	# highlight when any of them is a best, else gold when any is a peak.
+	# Values at different points, or at one point with different numbers,
+	# keep their own labels.
 	stated : List(Value) -> List(Stated)
 	stated = |vs|
 		List.fold(
@@ -795,7 +797,7 @@ Chart :: [].{
 							|s, k|
 								if k == i {
 									dot = if (s.dot == color(Highlight) or v.kind == Best) color(Highlight) else if (s.dot == color(Reward) or v.kind == Peak) color(Reward) else s.dot
-									{ ..s, text: if (kind_word(v.kind) == "") s.text else if (v.kind == Peak) "${s.text}, its highest" else "${s.text}, ${kind_word(v.kind)}", dot }
+									{ ..s, text: if (kind_word(v.kind) == "") s.text else if (v.kind == Peak) "${s.text}, its highest" else if (v.kind == Best) "${s.text}, its best" else "${s.text}, ${kind_word(v.kind)}", dot }
 								} else {
 									s
 								},
@@ -829,10 +831,12 @@ Chart :: [].{
 	# The value labels at their dots, kept, at one priority. The spots no
 	# line of the chart crosses come first, so a label sits on a line or a
 	# step only when every clear spot meets another label or a mark; then
-	# the crossed spots above and below; and last, beside the dot, for a
-	# dot so close to the plot's edge or its neighbours that nothing above
-	# or below fits. A spot whose label would leave the region is never
-	# offered, and a label left with none gives way.
+	# the crossed spots above and below; then beside the dot, for a dot so
+	# close to the plot's edge or its neighbours that nothing above or below
+	# fits; and last, a row further out above and below, for a dot whose
+	# neighbours' labels and dots take every row beside it. A spot whose
+	# label would leave the region is never offered, and a label left with
+	# none gives way.
 	value_texts : Scene.Measure, List(Stated), List(Labels.Seg), U64, Labels.Rect -> List(Labels.Label(Scene.Item))
 	value_texts = |measure, ss, segs, prio, region| value_texts_with(measure, ss, |_s| [], segs, prio, region)
 
@@ -852,9 +856,11 @@ Chart :: [].{
 				crossed = |a| List.any(segs, |sg| Labels.crosses(box_at(a), sg))
 				r = Marks.dot_r(Mid) + Theme.label_gap
 				beside = [{ x: s.at.x + r, y: s.at.y - it.size / 2.0, align: Left }, { x: s.at.x - r, y: s.at.y - it.size / 2.0, align: Right }]
+				g = Theme.label_gap
+				far = List.join(List.map([s.at.y - r - 2.0 * it.size - g, s.at.y + r + it.size + g], |y| [{ x: s.at.x + g, y, align: Right }, { x: s.at.x - g, y, align: Left }, { x: s.at.x, y, align: Center }, { x: s.at.x - r, y, align: Right }, { x: s.at.x + r, y, align: Left }]))
 				# only the spots inside the region: a label with none, as on a
 				# plot too small for it, gives way
-				spots = List.keep_if(List.join([List.keep_if(all, |a| !(crossed(a))), List.keep_if(all, crossed), beside]), |a| Labels.inside(box_at(a), region))
+				spots = List.keep_if(List.join([List.keep_if(all, |a| !(crossed(a))), List.keep_if(all, crossed), beside, far]), |a| Labels.inside(box_at(a), region))
 				if (List.is_empty(spots)) Err(NoRoom) else Ok(Scene.kept(measure, it, spots, prio, region))
 			},
 		)
@@ -1093,7 +1099,9 @@ expect {
 # centred above its dot clear of the dot's edge, then above ending and
 # starting at it, then the same three below, then above and below clear
 # of the dot's edge either side; the spots a line crosses come after the
-# clear ones, and beside the dot last. With the line over the dot and a
+# clear ones, then beside the dot, and a row further out above and below
+# last. With the line over the dot and a riser down through it, the first
+# clear spots are below and off the riser.
 # riser down through it, the first clear spots are below and off the riser.
 expect {
 	m = |text, size, _face| U64.to_f32(Str.count_utf8_bytes(text)) * size * 0.6
@@ -1105,7 +1113,8 @@ expect {
 	free = Chart.value_texts(m, [s], [], 1, region)
 	under = Chart.value_texts(m, [s], over, 1, region)
 	past = Chart.value_texts(m, [s], List.append(over, riser), 1, region)
-	List.map(free, |l| List.len(l.spots)) == [12] and List.map(Chart.value_texts(m, [s], flat, 1, region), |l| List.len(l.spots)) == [12]
+	List.map(free, |l| List.len(l.spots)) == [22] and List.map(Chart.value_texts(m, [s], flat, 1, region), |l| List.len(l.spots)) == [22]
+		and List.all(free, |l| List.all(List.drop_first(l.spots, 12), |p| (p.y - 100.0).abs() > Marks.dot_r(Mid) + Theme.label_gap + Theme.value_size))
 		and List.all(under, |l| List.all(List.take_first(l.spots, 3), |p| p.y > 100.0))
 		and List.all(past, |l| List.all(List.take_first(l.spots, 2), |p| p.y > 100.0 and !(Labels.crosses({ x: p.x, y: p.y, w: l.w, h: l.h }, riser))))
 }

@@ -273,6 +273,19 @@ GateCareer :: [].{
 			{ ..s, rows: List.map_with_index(s.rows, |r, i| if (i == 0) { ..r, spine_v: top + top // 20 } else r) }
 		}
 
+	# a trend whose last month equals its best, set in an earlier month
+	# (Level), or beats every month before it (OnBest); a page without a
+	# trend is left as it is
+	ending : Db.CareerSpine, [Level, OnBest] -> Db.CareerSpine
+	ending = |s, how|
+		if (s.kind == Career.no_trend) s
+		else {
+			n = List.len(s.rows)
+			top = List.fold(List.drop_last(s.rows, 1), 0, |a, r| if (r.spine_v > a) r.spine_v else a)
+			v = if (how == Level) top else top + top // 20
+			{ ..s, rows: List.map_with_index(s.rows, |r, i| if (i + 1 == n) { ..r, spine_v: v } else r) }
+		}
+
 	first_month : Str
 	first_month = (List.first(GateKit.months)) ?? ""
 
@@ -442,6 +455,16 @@ GateCareer :: [].{
 						m = career_model(GateKit.athlete_model(a, sz), a)
 						pages("${a.name} told career at ${GateKit.size_name(sz)}", { ..m, career: { ..m.career, tests: told_tests(m.career.spines) } })
 					},
+					# a threshold ending level with its best, set months before,
+					# and one whose last month sets its best
+					{
+						a = GateKit.first_athlete
+						m = career_model(GateKit.athlete_model(a, sz), a)
+						List.concat(
+							pages("${a.name} career ending level with its best at ${GateKit.size_name(sz)}", { ..m, career: { ..m.career, spines: List.map(m.career.spines, |s| ending(s, Level)) } }),
+							pages("${a.name} career ending on its best at ${GateKit.size_name(sz)}", { ..m, career: { ..m.career, spines: List.map(m.career.spines, |s| ending(s, OnBest)) } }),
+						)
+					},
 					# an empty database: no page at all
 					[{ name: "empty career at ${GateKit.size_name(sz)}", model: { ..GateKit.empty_model(sz), view: 8 } }],
 				]),
@@ -465,16 +488,17 @@ expect GateKit.failures(|m| GateKit.judge(Career.owned(m, GateKit.builtin_measur
 
 # The threshold chart's best keeps off every other label at every size the
 # gate checks, in both faces: on every settled page that draws a best, its
-# label is written once, shares no area with any other text and meets no
-# segment of the threshold's line. A history that opens at its best, the
-# line dropping a month later, is among them, and its test in that month
-# is named on the best's label, with no label of its own.
+# label ("best 247 W", or "last ride 247 W, its best" where the best is the
+# line's last month) is written once, shares no area with any other text
+# and meets no segment of the threshold's line. A history that opens at
+# its best, the line dropping a month later, is among them, and its test
+# in that month is named on the best's label, with no label of its own.
 expect {
 	clear = |m, face| {
 		g = Career.geom(m)
 		owned = Career.owned(m, face)
-		bests = if (g.ready) List.keep_if(owned, |o| Str.starts_with(o.key, "'best ")) else []
-		drawn = !(g.ready) or !(Career.p_done(g)) or List.is_empty(Career.best_dots(g)) or List.len(bests) == 1
+		bests = if (g.ready) List.keep_if(owned, |o| Str.starts_with(o.key, "'best ") or Str.contains(o.key, ", its best")) else []
+		drawn = !(g.ready) or !(Career.p_done(g)) or List.is_empty(Career.best_dots(g)) or (if (Career.ends_fit(face, m.units, g)) List.len(bests) == 1 else List.is_empty(bests))
 		drawn
 			and List.all(bests, |b| List.len(List.keep_if(owned, |o| Labels.intersects(o.box, b.box))) == 1)
 			and List.all(bests, |b| !(List.any(Career.step_segs(g), |sg| Labels.crosses(b.box, sg))))
@@ -889,14 +913,15 @@ expect {
 	!(List.is_empty(pages)) and List.all(pages, |e| ok(gapped(e.model)))
 }
 
-# On every settled career page the best's label stands clear of the
-# threshold's line and its carries: no segment of them crosses its text
+# On every settled career page the best's label, its own or the one it
+# shares with the line's end, stands clear of the threshold's line and its
+# carries: no segment of them crosses its text
 expect List.all(
 	GateCareer.career_models,
 	|e| {
 		g = Career.geom(e.model)
 		segs = Career.step_segs(g)
-		best = List.keep_if(Career.scene(e.model, GateKit.measure), |p| Str.starts_with(p.item.text, "best "))
+		best = List.keep_if(Career.scene(e.model, GateKit.measure), |p| Str.starts_with(p.item.text, "best ") or Str.contains(p.item.text, ", its best"))
 		!(Career.p_done(g)) or List.all(best, |p| !(List.any(segs, |sg| Labels.crosses(p.box, sg))))
 	},
 )
@@ -1153,19 +1178,81 @@ expect List.all(
 )
 
 # a threshold line ends in a dot with its value, called the last one, since
-# it is what the last session was scored with and not today's threshold; the
-# best's label names it the last too when the best is that month
+# it is what the last session was scored with and not today's threshold;
+# where the best is that month the one label names it the best too
 expect {
 	cur = |m| Career.spine_at(m.career.spines, m.career.spine_idx)
 	pages = List.keep_if(GateCareer.career_models, |e| Str.starts_with(e.name, "Ride only career at ") and (cur(e.model)).kind == "power" and (Career.geom(e.model)).ready)
 	ends = |m| {
 		g = Career.geom(m)
-		match Career.th_now(g) {
-			Ok(t) => List.any(Career.milestones(m.units, g), |s| (s.at.x - t.x).abs() < 0.5 and (s.at.y - t.y).abs() < 0.5 and Str.contains(s.text, "last") and !(Str.contains(s.text, "now")))
+		match Career.th_now(GateKit.measure, m.units, g) {
+			Ok(t) => List.any(Career.milestones(GateKit.measure, m.units, g), |s| (s.at.x - t.x).abs() < 0.5 and (s.at.y - t.y).abs() < 0.5 and Str.contains(s.text, "last") and !(Str.contains(s.text, "now")))
 			Err(_) => Bool.True
 		}
 	}
 	!(List.is_empty(pages)) and List.all(pages, |e| ends(e.model))
+}
+
+# The threshold line's end always states its value: where it ends level
+# with a best set months before, the best's dot reads "best 247 W" and the
+# end's "last ride 247 W", two labels; where the last month is the best,
+# one label at the end, "last ride 247 W, its best". Each label is placed
+# in both faces, shares no area with any other text and meets no segment
+# of the threshold's line, on every page wide enough to state both,
+# beside the coach panel too. A plot too narrow for the two labels
+# states neither.
+expect {
+	cur = |m| Career.spine_at(m.career.spines, m.career.spine_idx)
+	ends = |m|
+		match Career.th_now(GateKit.measure, m.units, Career.geom(m)) {
+			Ok(_) => Bool.True
+			Err(_) => Bool.False
+		}
+	stated = |prefix| List.keep_if(GateCareer.career_models, |e| Str.starts_with(e.name, "${GateKit.first_athlete.name} career ending ${prefix}") and (cur(e.model)).kind == "power" and Career.p_done(Career.geom(e.model)) and ends(e.model))
+	clear = |m, face, texts| {
+		g = Career.geom(m)
+		placed = Career.scene(m, face)
+		owned = Career.owned(m, face)
+		List.all(
+			texts,
+			|t| match List.find_first(placed, |p| Str.starts_with(p.item.text, t)) {
+				Ok(p) => List.len(List.keep_if(owned, |o| Labels.intersects(o.box, p.box))) == 1 and !(List.any(Career.step_segs(g), |sg| Labels.crosses(p.box, sg)))
+				Err(_) => Bool.False
+			},
+		)
+	}
+	ok = |e, want| {
+		m = e.model
+		g = Career.geom(m)
+		texts = List.map(Career.milestones(GateKit.measure, m.units, g), |s| s.text)
+		w = want(texts)
+		!(List.is_empty(w)) and clear(m, GateKit.measure, w) and clear({ ..m, font: GateKit.builtin_font }, GateKit.builtin_measure, w)
+	}
+	level = |texts| {
+		bests = List.keep_if(texts, |t| Str.starts_with(t, "best "))
+		lasts = List.keep_if(texts, |t| Str.starts_with(t, "last "))
+		same = List.map(bests, |b| Str.join_with(List.drop_first(Str.split_on(b, " "), 1), " ")) == List.map(lasts, |l| Str.join_with(List.drop_first(Str.split_on(l, " "), 2), " "))
+		if (List.len(bests) == 1 and List.len(lasts) == 1 and same) List.concat(bests, lasts) else []
+	}
+	on_best = |texts| {
+		one = List.keep_if(texts, |t| Str.starts_with(t, "last ") and Str.ends_with(t, ", its best"))
+		if (List.len(one) == 1 and !(List.any(texts, |t| Str.starts_with(t, "best ")))) one else []
+	}
+	lv = stated("level")
+	ob = stated("on its best")
+	# a face too wide for any label: neither end is labelled
+	wide = |_t, _size, _face| 1000.0
+	neither = |m| {
+		g = Career.geom(m)
+		narrow = match Career.th_now(wide, m.units, g) {
+			Err(Narrow) => Bool.True
+			_ => Bool.False
+		}
+		narrow and !(List.any(Career.milestones(wide, m.units, g), |s| Str.contains(s.text, "best") or Str.starts_with(s.text, "last ")))
+	}
+	!(List.is_empty(lv)) and !(List.is_empty(ob)) and List.any(lv, |e| GateKit.beside(e.model.win))
+		and List.all(lv, |e| ok(e, level)) and List.all(ob, |e| ok(e, on_best))
+		and List.all(List.concat(lv, ob), |e| neither(e.model))
 }
 
 # a sport with no threshold at all draws no threshold panel: no title for

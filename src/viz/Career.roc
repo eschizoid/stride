@@ -1648,22 +1648,49 @@ Career :: [].{
 		if (!(g.ready)) [] else List.keep_oks(bests_of(g.months), |b| if (xf(g, b.i) <= g.head_x) Ok({ x: xf(g, b.i), y: yf(g, b.v), i: b.i, v: b.v }) else Err(Ahead))
 
 	# the threshold line's end: its last month's place and value, when that
-	# month was measured (a carried end names its month instead) and is not
-	# the best, which states its own value, once the sweep has reached it
-	# the plot's least width for the line's end to carry its value beside
-	# the tests marked near it; a narrower one leaves it to the hover
-	th_now_least : F32
-	th_now_least = 600.0
-
-	th_now : Geom -> Try({ x : F32, y : F32, v : I64 }, [NoLine])
-	th_now = |g|
-		if !(g.ready) or g.n == 0 or g.plot_w < th_now_least {
+	# month was measured (a carried end names its month instead), once the
+	# sweep has reached it, whatever month set the best; where the best is
+	# that month the two share one label (milestones). The end and the best
+	# are labelled both or neither: a plot narrower than the two labels need
+	# side by side (ends_least) labels neither (Narrow), since a line
+	# labelled at one end alone reads as if that end were today.
+	th_now : Scene.Measure, [Metric, Imperial], Geom -> Try({ x : F32, y : F32, v : I64 }, [NoLine, Narrow])
+	th_now = |measure, units, g|
+		if !(g.ready) or g.n == 0 {
 			Err(NoLine)
 		} else {
 			last = (List.last(g.months)).map_ok(|m| m.spine_v) ?? 0
-			best = List.fold(g.months, 0.I64, |a, m| if (m.spine_v > a) m.spine_v else a)
 			x = xf(g, g.n - 1)
-			if (last > 0 and last != best and x <= g.head_x + 0.5) Ok({ x, y: yf(g, last), v: last }) else Err(NoLine)
+			if !(last > 0 and x <= g.head_x + 0.5) {
+				Err(NoLine)
+			} else if g.plot_w < ends_least(measure, units, g, last) {
+				Err(Narrow)
+			} else {
+				Ok({ x, y: yf(g, last), v: last })
+			}
+		}
+
+	# The room the threshold line's end labels need side by side: the
+	# best's and the end's, a group gap apart, or the one label they share
+	# where the best is the last month.
+	ends_least : Scene.Measure, [Metric, Imperial], Geom, I64 -> F32
+	ends_least = |measure, units, g, last| {
+		w = |t| measure(t, Theme.value_size, Data)
+		said = |v| thr_words(units, v, g.cur.kind, g.cur.fam)
+		end = "last ${effort_noun(g.cur.fam)} ${said(last)}"
+		match List.last(best_dots(g)) {
+			Ok(b) => if (b.i + 1 == g.n) w("${end}, its best") else w("best ${said(b.v)}") + Theme.group_gap + w(end)
+			Err(_) => w(end)
+		}
+	}
+
+	# whether the threshold's best and its line's end are labelled: not
+	# where the plot is too narrow for both (th_now)
+	ends_fit : Scene.Measure, [Metric, Imperial], Geom -> Bool
+	ends_fit = |measure, units, g|
+		match th_now(measure, units, g) {
+			Err(Narrow) => Bool.False
+			_ => Bool.True
 		}
 
 	# the months of a series that set a new best, by index and value: the
@@ -1820,12 +1847,12 @@ Career :: [].{
 			List.map(carry_runs(g), |c| Carried({ pts: c, role })),
 			List.map(step_runs(g), |st| Line({ pts: st, role, how: Straight })),
 			[Dots({ pts: resume_dots(g), size: Changed, role })],
-			[Dots({ pts: List.map(if (p_done(g)) List.drop_last(bests, 1) else bests, |d| { x: d.x, y: d.y }), size: Changed, role: Highlight })],
+			[Dots({ pts: List.map(if (p_done(g) and ends_fit(Scene.measure_of(model), model.units, g)) List.drop_last(bests, 1) else bests, |d| { x: d.x, y: d.y }), size: Changed, role: Highlight })],
 			[Dots({ pts: List.map(test_marks(model, g), |t| { x: t.x, y: t.y }), size: Changed, role: Highlight })],
 			[Grid({ ys: List.map(hour_ticks(g), |t| t.y), x0: g.plot_l, x1: g.plot_r })],
 			[Bars({ boxes: List.keep_oks(hb, |b| if (b.partial) Err(Running) else Ok(b.box)), role }), RunningBars({ boxes: List.keep_oks(hb, |b| if (b.partial) Ok(b.box) else Err(Whole)), role })],
 		])
-		dots = if (p_done(g)) Chart.value_dots(milestones(model.units, g)) else []
+		dots = if (p_done(g)) Chart.value_dots(milestones(Scene.measure_of(model), model.units, g)) else []
 		# the comet: a bright head riding the line, halo fading behind it,
 		# gone when settled - the finished view is a chart, not a show
 		head_f = List.fold(List.map_with_index(g.months, |m, i| { m, i }), -1.I64, |a, x| if (x.m.fit >= 0 and xf(g, x.i) <= g.head_x) x.m.fit else a)
@@ -1846,11 +1873,13 @@ Career :: [].{
 	}
 
 	# The points the chart labels: the fitness line's latest month and its
-	# peak (one label when they are the same month, "now 32, its highest"), the
-	# threshold's best and its line's end, each a dot in its colour (gold for the peak, the
-	# highlight for the best) beside its value in ink.
-	milestones : [Metric, Imperial], Geom -> List(Chart.Stated)
-	milestones = |units, g| {
+	# peak (one label when they are the same month, "now 32, its highest"),
+	# the threshold line's end and its best (one label when they are the
+	# same month, "last ride 247 W, its best"), each a dot in its colour
+	# (gold for the peak, the highlight for the best) beside its value in ink;
+	# the threshold's best and end are labelled both or neither (th_now).
+	milestones : Scene.Measure, [Metric, Imperial], Geom -> List(Chart.Stated)
+	milestones = |measure, units, g| {
 		fit =
 			match fit_marks(g) {
 				Ok(fm) if g.scored => [
@@ -1859,18 +1888,23 @@ Career :: [].{
 				]
 				_ => []
 			}
+		ends = th_now(measure, units, g)
+		labelled = match ends {
+			Err(Narrow) => Bool.False
+			_ => Bool.True
+		}
 		best =
 			match List.last(best_dots(g)) {
-				Ok(d) => [{ kind: Best, at: { x: d.x, y: d.y }, value: thr_words(units, d.v, g.cur.kind, g.cur.fam), role: Sport(g.cur.fam) }]
-				Err(_) => []
+				Ok(d) if labelled => [{ kind: Best, at: { x: d.x, y: d.y }, value: thr_words(units, d.v, g.cur.kind, g.cur.fam), role: Sport(g.cur.fam) }]
+				_ => []
 			}
 		# the threshold line's end: the threshold the last session was scored
 		# with, which today's may have left behind as its efforts age
-		now = match th_now(g) {
+		now = match ends {
 			Ok(t) => [{ kind: Last(effort_noun(g.cur.fam)), at: { x: t.x, y: t.y }, value: thr_words(units, t.v, g.cur.kind, g.cur.fam), role: Sport(g.cur.fam) }]
 			Err(_) => []
 		}
-		Chart.stated(List.join([fit, best, now]))
+		Chart.stated(List.join([fit, now, best]))
 	}
 
 	# What a mark on the threshold panel says: a marked test by its kind,
@@ -2367,7 +2401,7 @@ Career :: [].{
 		# the labelled points (milestones), once the sweep settles, each
 		# naming the tests marked at its point (tested), and offered the
 		# room the threshold's line leaves past its run (run_spots)
-		stated = List.map(milestones(units, g), |s| tested(model, g, s))
+		stated = List.map(milestones(measure, units, g), |s| tested(model, g, s))
 		milestone_texts = if (p_done(g)) Chart.value_texts_with(measure, stated, |s| run_spots(g, s.at), List.concat(spine_segs(g), step_segs(g)), prio_milestone, chart) else []
 		# A threshold whose last months went unmeasured: the panel's title row
 		# says after the title since when and what would measure it again, and
@@ -2474,10 +2508,10 @@ Career :: [].{
 		if g.n < 2 {
 			shapes
 		} else {
-			fit_dots = if (p_done(g)) List.map(milestones(model.units, g), |st| { key: "the dot of '${st.text}'", box: Chart.dot_box(st) }) else []
+			fit_dots = if (p_done(g)) List.map(milestones(measure, model.units, g), |st| { key: "the dot of '${st.text}'", box: Chart.dot_box(st) }) else []
 			bd = best_dots(g)
 			bests = List.concat(
-				List.map(if (p_done(g)) List.drop_last(bd, 1) else bd, |d| dot("the new best threshold dot of month ${U64.to_str(d.i + 1)}", d.x, d.y, Marks.dot_r(Data))),
+				List.map(if (p_done(g) and ends_fit(measure, model.units, g)) List.drop_last(bd, 1) else bd, |d| dot("the new best threshold dot of month ${U64.to_str(d.i + 1)}", d.x, d.y, Marks.dot_r(Data))),
 				List.map(resume_dots(g), |p| dot("the resumed threshold dot at ${F32.to_str(p.x)}", p.x, p.y, Marks.dot_r(Data))),
 			)
 			tests = List.map(test_marks(model, g), |t| dot("the ${mark_words(t.kind)} dot", t.x, t.y, Marks.dot_r(Data)))
