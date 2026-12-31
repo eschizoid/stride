@@ -460,11 +460,7 @@ Strength :: [].{
 
 	# the hint while the find field is open, which takes every key it names
 	find_hint_text : Str
-	find_hint_text = "type to find   up/down pick   ENTER keep   ESC back"
-
-	# the same on the coach's picks, where "pick" names only the coach's
-	picks_find_hint_text : Str
-	picks_find_hint_text = "type to find   up/down choose   ENTER keep   ESC back"
+	find_hint_text = "type to find   up/down choose   ENTER keep   ESC back"
 
 	# the hints on the coach's picks: while the open exercise's movement
 	# shows, its keys first; before any pick, the switch and the window's;
@@ -482,7 +478,7 @@ Strength :: [].{
 	hint_of : Ui.Model -> Str
 	hint_of = |model|
 		if model.lifts.find.on {
-			if (LiftPage.suggested(model)) picks_find_hint_text else find_hint_text
+			find_hint_text
 		} else if LiftPage.suggested(model) {
 			if (LiftPage.shows_body(model)) picks_hint_text else if (lone(model)) no_picks_hint_text else picks_list_hint_text
 		} else if LiftPage.shows_body(model) {
