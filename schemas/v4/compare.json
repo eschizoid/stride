@@ -50,7 +50,7 @@
         },
         "polarization_known": {
           "type": "boolean",
-          "description": "true when the window's polarized activities hold any easy, moderate or hard seconds; hard_s and easy_pct cover only those activities (every session except weight training, yoga, pilates, a workout with recorded sets and, while `workout_is_lifting` is on, every workout) and are measurements only then - an all-zero sum cannot distinguish no intensity data from a window of lifting alone; sessions split against an unjudged FTP hold no seconds here and are counted in split_unjudged_sessions"
+          "description": "true when the window's polarized activities hold any easy, moderate or hard seconds; hard_s and easy_pct cover only those activities (every session except weight training, yoga, pilates, a workout with recorded sets and, while `workout_is_lifting` is on, every workout) and are measurements only then - an all-zero sum cannot distinguish no intensity data from a window of lifting alone; sessions split against an unjudged threshold hold no seconds here and are counted in split_unjudged_sessions"
         },
         "unscored_sessions": {
           "type": "integer",
@@ -174,7 +174,7 @@
         },
         "polarization_known": {
           "type": "boolean",
-          "description": "true when the window's polarized activities hold any easy, moderate or hard seconds; hard_s and easy_pct cover only those activities (every session except weight training, yoga, pilates, a workout with recorded sets and, while `workout_is_lifting` is on, every workout) and are measurements only then - an all-zero sum cannot distinguish no intensity data from a window of lifting alone; sessions split against an unjudged FTP hold no seconds here and are counted in split_unjudged_sessions"
+          "description": "true when the window's polarized activities hold any easy, moderate or hard seconds; hard_s and easy_pct cover only those activities (every session except weight training, yoga, pilates, a workout with recorded sets and, while `workout_is_lifting` is on, every workout) and are measurements only then - an all-zero sum cannot distinguish no intensity data from a window of lifting alone; sessions split against an unjudged threshold hold no seconds here and are counted in split_unjudged_sessions"
         },
         "unscored_sessions": {
           "type": "integer",

@@ -125,9 +125,10 @@ per metrics row.
   as the Concept2 watts it restates, ADR 0003), medium for HR or session-RPE, low for relative effort, `imputed` (a
   session with no signal, filled from the athlete's own median for its sport), `calibrated_hr` (an unrated
   strength-class session's heart-rate load scaled by the athlete's own ratings) and `erg_unverified` (an erg row's watts
-  scored against an FTP read on another scale), and none when the row is unscored. The tier is derived from `load_model`
-  at read time rather than stored, so nothing can hold a tier its rung no longer earns. `doctor` surfaces the tiers as a
-  distribution.
+  scored against an FTP read on another scale), and none when the row is unscored. A high rung reads medium when the
+  threshold it was scored against is a told one (ADR 0032) or an unjudged one, which may be the athlete's easy output
+  (ADR 0024). The tier is derived from `load_model` at read time rather than stored, so nothing can hold a tier its rung
+  no longer earns. `doctor` surfaces the tiers as a distribution.
 
 `doctor` is where trust is checked, and it reports coverage, provenance, the confidence distribution, config
 completeness, streams still pending and the active time anchor. Every gap is stated as what it is, why it happened and
