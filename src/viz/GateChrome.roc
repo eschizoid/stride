@@ -360,3 +360,21 @@ expect {
 		and Str.contains(Health.hint_text, "TAB settings")
 		and List.map([0, 3, 4, 5, 6, 7, 2, 10, 11, 12, 1, 9, 8, 14, 15], |v| Chrome.nav_name(Days.next_view(v))) == ["plan", "weeks", "weeks", "weeks", "trace", "trace", "map", "power", "power", "power", "lifts", "career", "health", "settings", "form"]
 }
+
+# A running recording's badge has a place of its own on every view at
+# every gate size, beside the coach panel too: at the footer's right end,
+# written once, clear of every text and shape of the view and of the
+# chrome, the footer's hints and a stacked title row's included, in both
+# faces. It reads the time filmed, "recording 6:51 - V stops" after 12,345
+# frames, and names V, so the footer's hints leave V's out while it runs.
+expect {
+	rec = |m| { ..m, rec_status: Active({ frames: 12345, dropped: 0 }) }
+	ok = |m, face| {
+		owned = GateEmpty.view_owned(m, face)
+		List.len(List.keep_if(owned, |o| Str.contains(o.key, "recording 6:51 - V stops"))) == 1
+			and !(List.any(owned, |o| Str.contains(o.key, "V record")))
+			and GateKit.judge(owned, GateEmpty.view_marks(m, face)) == []
+			and GateChrome.chrome_clean(m, face)
+	}
+	List.all(GateEmpty.empty_models, |e| ok(rec(e.model), GateKit.measure) and ok(rec(GateKit.builtin_model(e.model)), GateKit.builtin_measure))
+}

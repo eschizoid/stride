@@ -2047,11 +2047,11 @@ update! = |model0, program_input, io| {
 
 scene! : Model, Draw.Frame => Try({}, [Exit(I64)])
 scene! = |model, frame| {
-	# the recording badge lives below the pills on every view: a red dot
-	# while filming, a quiet confirmation once the file is written
-	_ = match Chrome.rec_text(model) {
+	# the recording badge's red dot while filming, rec_dot_room short of
+	# its words at the footer's right end (Chrome.rec_text)
+	_ = match Chrome.rec_text(model, Scene.measure_of(model)) {
 		Ok(r) => if r.dot {
-			frame.circle!({ center: { x: model.win.w - 148.0, y: 64.0 }, radius: 4.0, style: Draw.filled(Theme.alarm_c) })
+			frame.circle!({ center: { x: r.at.x - 10.0, y: r.at.y + 6.0 }, radius: 4.0, style: Draw.filled(Theme.alarm_c) })
 		}
 		Err(_) => {}
 	}

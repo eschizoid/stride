@@ -1084,8 +1084,8 @@ limits.
   the GPU refuses any of it, the app draws exactly as before the pass existed
 - `V`: toggle a recording of the screen into `captures/` under the window's working directory (your home folder for the
   packaged app, whose launcher starts it there), named for the view it started on, a WebM on every system; FixedStep
-  timing, so the same data replays to the same file. The badge under the nav pills shows it running, then where it was
-  saved or why it failed
+  timing, so the same data replays to the same file. A badge at the footer's right end shows it running, and the place
+  under the nav pills then says where it was saved or why it failed
 - nav pills (top right; on a row of their own under the wordmark when the views are too narrow for one title row): click
   any view directly; the active one is lit in the ink, never a data colour - each wears its Lucide icon (Icons) in its
   pill's ink alone
@@ -1145,8 +1145,8 @@ limits.
   normalized power, its intensity, heart rate and rating, and a zone bar; click the row again to close it
 - window edges: drag to resize; every view reflows live (980x600 floor; beside the open coach panel the views reflow
   down to 400 points wide)
-- `S`: save a PNG of the current view into `captures/` under the window's working directory; the badge's place names the
-  file, or why none was written, for a few seconds
+- `S`: save a PNG of the current view into `captures/` under the window's working directory; the place under the nav
+  pills names the file, or why none was written, for a few seconds
 - mouse hover: crosshair + per-day dots + a day card beside the crosshair (form board); a pointer that has not moved,
   pressed or scrolled since launch hovers nothing, since until then the host reports it at the window's centre
 - `ESC`: quit; on the map with a card up, close the card, and with the list of places open, close the list

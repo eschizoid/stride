@@ -1616,7 +1616,7 @@ Board :: [].{
 		# row, right first: the header rows belong to the pills and chips
 		warn = note_at(Warn, model.board.ev_warn.size, Theme.alarm_c, right_first, prio_warn)
 		# bottom-right status corner, mirroring the hint line
-		stale = if (model.board.stale_found) [fix(Scene.prose(stale_said(model), 13.0, ink_faint), win_w - 40.0, win_h - 30.0, Right, panel)] else []
+		stale = if (model.board.stale_found) [fix(Scene.prose(stale_said(model), 13.0, ink_faint), Chrome.foot_end(model, measure), win_h - 30.0, Right, panel)] else []
 		# a line the board writes in place of its plot, inside the chart's
 		# card, in as many lines as the card's width needs
 		card = chart_card(model)
@@ -1633,7 +1633,7 @@ Board :: [].{
 					Sparse => said(Scene.prose(one_day_text, 16.0, ink_muted))
 					# the footer shares its row with the stale note, its hints ending
 					# foot_gap short of it
-					Plot => List.concat(if (plot_gone(model)) said(Scene.prose(gone_text, 13.0, Theme.ink_faint)) else plot_texts(model, measure, g), Chrome.foot_to(model, measure, hint_text, if (model.board.stale_found) win_w - 40.0 - measure(stale_said(model), 13.0, Prose) - Chrome.foot_gap else Theme.right_edge(win_w)))
+					Plot => List.concat(if (plot_gone(model)) said(Scene.prose(gone_text, 13.0, Theme.ink_faint)) else plot_texts(model, measure, g), Chrome.foot_to(model, measure, hint_text, if (model.board.stale_found) Chrome.foot_end(model, measure) - measure(stale_said(model), 13.0, Prose) - Chrome.foot_gap else Theme.right_edge(win_w)))
 				}
 			}
 		List.join([verdict, tiles, ev_tile, chips, sub, legend_texts(model, measure), warn, stale, body])

@@ -185,15 +185,15 @@ Captures :: [].{
 	recording_name = |view_name, ext| if (ext == "") Err(SystemUnknown) else Ok("${view_name}.${ext}")
 
 	# a recording of whatever is on screen, by V or by a directive: GIF when
-	# the name ends in .gif and WebM otherwise, full scale, 30fps, FixedStep
-	# timing, so the same session records the same frames every time,
-	# running until a stop ends it
+	# the name ends in .gif and WebM otherwise, full scale, Chrome.rec_fps
+	# frames a second, FixedStep timing, so the same session records the
+	# same frames every time, running until a stop ends it
 	start_recording! : App.Io, Str => RecAnswer
 	start_recording! = |io, name|
 		match Files.RelativePath.from_str(name) {
 			Err(_) => Err(BadRecording)
 			Ok(path) =>
-				match Capture.recording({ path, format: if (Str.ends_with(name, ".gif")) Gif else WebM, fps: 30, limit: UntilStopped, scale: Full, timing: FixedStep }) {
+				match Capture.recording({ path, format: if (Str.ends_with(name, ".gif")) Gif else WebM, fps: Chrome.rec_fps, limit: UntilStopped, scale: Full, timing: FixedStep }) {
 					Err(_) => Err(BadRecording)
 					Ok(rec) => io.capture().start!(rec).map_err(|e| StartRefused(e))
 				}
