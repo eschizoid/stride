@@ -242,12 +242,14 @@ expect List.all(
 )
 
 # the headline names an estimated easy/moderate boundary exactly when heart
-# rate classified the split under zones built from one untested number, the
+# rate classified the split under zones built from one untested number, in
+# full or, where the plot's room asks, in one clause naming the sports, the
 # words wrapped whole into its lines, and a fixture draws it
 expect {
 	headed = List.keep_if(GateWeeks.weeks_models(6), |e| Zones.charted(e.model) and !(Str.is_empty(Zones.headline(e.model.weeks.zones))))
 	est = |e| Zones.estimate_text(Zones.shown_zones(e.model))
-	names = |e| Str.contains(Str.join_with((Zones.layout(e.model, GateKit.measure)).head, " "), "The easy/moderate boundary is estimated for running and swimming: their zones come from an age formula, not a test.")
+	said = |e| Str.join_with((Zones.layout(e.model, GateKit.measure)).head, " ")
+	names = |e| Str.contains(said(e), "The easy/moderate boundary is estimated for running and swimming: their zones come from an age formula, not a test.") or Str.contains(said(e), "The easy/moderate boundary is estimated for running and swimming.")
 	List.any(headed, |e| est(e) != "") and List.all(headed, |e| names(e) == (est(e) != ""))
 }
 

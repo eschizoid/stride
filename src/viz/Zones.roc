@@ -199,17 +199,19 @@ Zones :: [].{
 	# boundary its shares read is an estimate, for which sports when not all,
 	# and what their zones came from; then shorter forms of it the layout
 	# falls back to, in turn, while a longer one would leave the plot under
-	# plot_least: the hours not known in one clause with the step that
-	# settles them, then that clause and the step alone after the weeks'
-	# reading, then without that reading, which the tiles still give, then
-	# with the estimate in one clause. Every form keeps the step and says
-	# when the boundary is estimated, and the tiles still give the hours
-	# not known.
+	# plot_least. With hours not known: those hours in one clause with the
+	# step that settles them, then that clause and the step alone after the
+	# weeks' reading, then without that reading, which the tiles still give,
+	# then with the estimate in one clause (est_short). With none: the
+	# weeks' reading with the estimate in one clause. Every form keeps the
+	# step and says when the boundary is estimated, and the tiles still give
+	# the hours not known.
 	headlines : Ui.Model -> List(Str)
 	headlines = |model| {
 		weeks = model.weeks.zones
 		base = base_headline(weeks)
 		est = estimate_text(shown_zones(model))
+		short_est = est_short(shown_zones(model))
 		u = List.fold(weeks, 0, |a, w| a + w.unjudged_s)
 		sports = model.weeks.basis.unjudged_sports
 		agent = Chrome.answers(model)
@@ -221,13 +223,20 @@ Zones :: [].{
 				joined([base, short, est]),
 				joined([base, shorter, est]),
 			],
-			if (u > 0) [joined([shorter, est]), joined([shorter, est_short(est)])] else [],
+			if (u > 0) [joined([shorter, est]), joined([shorter, short_est])] else [joined([base, short_est])],
 		)
 	}
 
-	# the estimate in one clause, for the shortest headline
-	est_short : Str -> Str
-	est_short = |est| if (Str.is_empty(est)) "" else "The easy/moderate boundary is estimated."
+	# the estimate in one clause, for the shortest headlines: that the
+	# boundary is estimated, and for which sports when not all
+	est_short : Db.HrZones -> Str
+	est_short = |hz|
+		match hz {
+			Set(z) if List.is_empty(z.estimate.sports) => ""
+			Set(z) if z.estimate.all => "The easy/moderate boundary is estimated."
+			Set(z) => "The easy/moderate boundary is estimated for ${ZoneSource.sports_named(z.estimate)}."
+			_ => ""
+		}
 
 	estimate_text : Db.HrZones -> Str
 	estimate_text = |hz|

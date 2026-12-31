@@ -932,7 +932,7 @@ Career :: [].{
 		base2 = avail * share
 		p2 = if (none) 0.0 else if (ready) F32.max(base2, F32.min(th_least, avail * 0.42)) else F32.min(avail * 0.45, 18.0 * U64.to_f32(U64.max(1, lines)))
 		p1_want = if (none) avail * 0.66 else if (ready) (avail * (if (short) 0.4 else 0.47) - (p2 - base2)) else (avail - p2) * 0.66
-		p3 = F32.max(0.0, F32.max(F32.min(hours_least, avail - p2 - fit_least), avail - p1_want - p2))
+		p3 = F32.max(0.0, F32.min(F32.max(hours_least, avail - p1_want - p2), avail - p2 - fit_least))
 		p1 = avail - p2 - p3
 		t1 = top
 		p1t = t1 + title
