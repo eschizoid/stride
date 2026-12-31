@@ -921,9 +921,15 @@ Career :: [].{
 	hours_least : F32
 	hours_least = 48.0
 
+	# the hours floor at a window height: hours_least, and 32 on a window
+	# under the default height (DisplayScale.min_height), its bars still a
+	# point tall at the least
+	hours_floor : F32 -> F32
+	hours_floor = |win_h| if (win_h < I32.to_f32(DisplayScale.min_height)) 32.0 else hours_least
+
 	# the least the fitness panel keeps, its bottom, middle and top labels a
 	# label apart with the line between them: the hours panel gives up
-	# room under hours_least before the fitness panel goes under it
+	# room under hours_floor before the fitness panel goes under it
 	fit_least : F32
 	fit_least = 2.0 * (Theme.tick_size + 2.0) + 16.0
 
@@ -941,7 +947,7 @@ Career :: [].{
 	# of the room, and the fitness panel gives up the difference. One that
 	# is text takes its `lines` lines, and the fitness panel and the hours
 	# bars share the rest, fitness the larger part. The hours bars keep
-	# hours_least until the fitness panel would go under fit_least, and
+	# hours_floor until the fitness panel would go under fit_least, and
 	# give up their room first.
 	panels_of : F32, F32, F32, Bool, U64, Bool -> Rows
 	panels_of = |win_w, win_h, foot, ready, lines, none| panels_with(win_w, win_h, foot, ready, lines, none, wide_spacing)
@@ -967,7 +973,7 @@ Career :: [].{
 		base2 = avail * share
 		p2 = if (none) 0.0 else if (ready) F32.max(base2, F32.min(th_least, avail * 0.42)) else F32.min(avail * 0.45, 18.0 * U64.to_f32(U64.max(1, lines)))
 		p1_want = if (none) avail * 0.66 else if (ready) (avail * (if (short) 0.4 else 0.47) - (p2 - base2)) else (avail - p2) * 0.66
-		p3 = F32.max(0.0, F32.min(F32.max(hours_least, avail - p1_want - p2), avail - p2 - fit_least))
+		p3 = F32.max(0.0, F32.min(F32.max(hours_floor(win_h), avail - p1_want - p2), avail - p2 - fit_least))
 		p1 = avail - p2 - p3
 		t1 = top
 		p1t = t1 + title
@@ -981,9 +987,8 @@ Career :: [].{
 	}
 
 	# What a short window gives up, in order, while a panel would stand
-	# What a short window gives up, in order, while a panel would stand
 	# under its floor (fit_least, th_least for a threshold line,
-	# hours_least): the sport strip's legend folds to one row where that row
+	# hours_floor): the sport strip's legend folds to one row where that row
 	# still names a sport beside `other`, then the gaps between the panels
 	# tighten, then their title rows. A window with room keeps the legend's
 	# rows and the wide spacing.
@@ -997,7 +1002,7 @@ Career :: [].{
 		none = no_panel(cur)
 		holds = |st| {
 			r = panels_with(model.win.w, model.win.h, comp_h_at(model, st.most), line, lines, none, st.sp)
-			r.p1b - r.p1t >= fit_least - 0.01 and r.p3b - r.p3t >= hours_least - 0.01 and (!(line) or none or r.p2b - r.p2t >= th_least - 0.01)
+			r.p1b - r.p1t >= fit_least - 0.01 and r.p3b - r.p3t >= hours_floor(model.win.h) - 0.01 and (!(line) or none or r.p2b - r.p2t >= th_least - 0.01)
 		}
 		# one legend row only where it still names a sport beside `other`
 		names = List.len(shown_at(model, 1)) > 1 or !(compact(model))

@@ -520,8 +520,9 @@ expect List.all(
 
 # at the default window beside the coach (500x566) and the smallest
 # (432x566), no panel goes under its floor and every month with hours
-# draws a bar: the hours panel keeps hours_least, a scored fitness panel
-# fit_least, a threshold line th_least
+# draws a bar: the hours panel keeps its floor at that height
+# (hours_floor), a scored fitness panel fit_least, a threshold line
+# th_least
 expect {
 	small = List.keep_if(GateCareer.career_models, |e| e.model.win.h == 566.0 and (e.model.win.w == 500.0 or e.model.win.w == 432.0))
 	floors = |e| {
@@ -531,7 +532,7 @@ expect {
 	}
 	ok = |e| {
 		f = floors(e)
-		f.hours >= Career.hours_least - 0.01 and (!(f.scored) or f.fit >= Career.fit_least - 0.01) and (!(f.ready) or f.th >= Career.th_least - 0.01) and f.bars == f.months
+		f.hours >= Career.hours_floor(e.model.win.h) - 0.01 and (!(f.scored) or f.fit >= Career.fit_least - 0.01) and (!(f.ready) or f.th >= Career.th_least - 0.01) and f.bars == f.months
 	}
 	dbg ("floors", List.map(List.take_first(List.drop_if(small, ok), 4), |e| (e.name, floors(e))))
 	!(List.is_empty(small)) and List.all(small, ok)
