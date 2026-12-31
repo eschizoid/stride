@@ -51,6 +51,62 @@ DemoView :: [].{
 	wheel : Turn, F32 -> Turn
 	wheel = |t, steps| { ..t, zoom: F32.max(0.6, F32.min(4, t.zoom * F32.pow(1.1, steps))) }
 
+	# The camera's slow sway while the movement plays: `t` seconds into its
+	# swing, `amp` its share of the full swing, eased in so it starts from
+	# rest, and `idle` the seconds since the athlete last turned or zoomed
+	# the body.
+	Sway : { t : F32, amp : F32, idle : F32 }
+
+	# the sway of a demo just opened: at rest, free to start
+	no_sway : Sway
+	no_sway = { t: 0, amp: 0, idle: sway_wait }
+
+	# radians the camera swings each way about the upright, small enough that
+	# a back's angle and a squat's depth read the same through the swing
+	sway_reach : F32
+	sway_reach = 0.22
+
+	# seconds for one swing there and back
+	sway_period : F32
+	sway_period = 26
+
+	# seconds the sway takes to reach its full swing
+	sway_ease : F32
+	sway_ease = 3
+
+	# seconds after the athlete turns or zooms the body before it sways again
+	sway_wait : F32
+	sway_wait = 60
+
+	# The sway a frame of `dt` seconds on. It moves only while `free` (the
+	# movement plays, with no mistake shown); otherwise it holds where it is,
+	# so a paused frame stays still. A turn or a zoom (`touched`) ends it
+	# where it stands, and `sway_yaw` of what it ended at is the caller's to
+	# keep, so the body does not jump. A frame that moves no time, as every
+	# frame of a still window does, leaves it as it was.
+	sway_step : Sway, { dt : F32, free : Bool, touched : Bool } -> Sway
+	sway_step = |s, i|
+		if i.touched {
+			{ t: 0, amp: 0, idle: 0 }
+		} else if i.dt <= 0 {
+			s
+		} else {
+			idle = F32.min(sway_wait, s.idle + i.dt)
+			if i.free and idle >= sway_wait {
+				t = s.t + i.dt
+				{ t: if (t >= sway_period) t - sway_period else t, amp: F32.min(1, s.amp + i.dt / sway_ease), idle }
+			} else {
+				{ ..s, idle }
+			}
+		}
+
+	# the yaw the sway adds, in radians
+	sway_yaw : Sway -> F32
+	sway_yaw = |s| {
+		x = s.amp
+		sway_reach * x * x * (3 - 2 * x) * F32.sin(2 * 3.14159265 * s.t / sway_period)
+	}
+
 	# The eye of roc-ray's 3D camera.
 	Eye : { position : V3, target : V3, up : V3, fovy : F32 }
 
@@ -71,6 +127,16 @@ DemoView :: [].{
 			(NoBounds, _) => b
 		}
 
+	# The direction from the body toward the camera: the guide's own, turned
+	# about the upright by the yaw and tilted by the pitch, the tilt held
+	# between a little below the hips and nearly overhead.
+	seen_from : Guide, Turn -> V3
+	seen_from = |g, t| {
+		az = F32.atan2({ y: g.from.x, x: g.from.z }) + t.yaw
+		el = F32.max(-0.6, F32.min(1.35, F32.asin(F32.max(-1, F32.min(1, DemoPose.normalize(g.from).y))) + t.pitch))
+		{ x: F32.cos(el) * F32.sin(az), y: F32.sin(el), z: F32.cos(el) * F32.cos(az) }
+	}
+
 	# The eye that fits the view into the stage, seen through a window of
 	# `win` points, turned and zoomed by `t`. With the clip's bounds it fits
 	# and centres them as the eye sees them, so the movement fills the stage
@@ -82,9 +148,7 @@ DemoView :: [].{
 	# at most `machine_room` times the view, so the body stays the subject.
 	eye : Guide, Turn, Rect, { w : F32, h : F32 }, Bounds, Bounds -> Eye
 	eye = |g, t, box, win, bounds, machine| {
-		az = F32.atan2({ y: g.from.x, x: g.from.z }) + t.yaw
-		el = F32.max(-0.6, F32.min(1.35, F32.asin(F32.max(-1, F32.min(1, DemoPose.normalize(g.from).y))) + t.pitch))
-		dir = { x: F32.cos(el) * F32.sin(az), y: F32.sin(el), z: F32.cos(el) * F32.cos(az) }
+		dir = seen_from(g, t)
 		right = DemoPose.normalize(DemoPose.cross({ x: 0, y: 1, z: 0 }, dir))
 		up = DemoPose.cross(dir, right)
 		seen =
@@ -96,6 +160,16 @@ DemoView :: [].{
 				}
 				_ => { center: g.center, height: g.height, width: g.width }
 			}
+		placed(g, t, box, win, seen, machine)
+	}
+
+	# The eye that fits `seen`, a view's centre and size, into the stage,
+	# widened for a machine larger than it, as `eye` says.
+	placed : Guide, Turn, Rect, { w : F32, h : F32 }, { center : V3, height : F32, width : F32 }, Bounds -> Eye
+	placed = |g, t, box, win, seen, machine| {
+		dir = seen_from(g, t)
+		right = DemoPose.normalize(DemoPose.cross({ x: 0, y: 1, z: 0 }, dir))
+		up = DemoPose.cross(dir, right)
 		framed =
 			match machine {
 				Within(b) => {
@@ -121,6 +195,44 @@ DemoView :: [].{
 		target = DemoPose.add(DemoPose.sub(framed.center, DemoPose.scale(right, off_x * per_point)), DemoPose.scale(up, off_y * per_point))
 		{ position: DemoPose.add(target, DemoPose.scale(dir, dist)), target, up, fovy }
 	}
+
+	# The span of points around `center`, along an eye's right and up.
+	span_pts : List(V3), V3, V3, V3 -> { lo_r : F32, hi_r : F32, lo_u : F32, hi_u : F32 }
+	span_pts = |pts, center, right, up| {
+		var $s = { lo_r: 1000, hi_r: -1000, lo_u: 1000, hi_u: -1000 }
+		for p in pts {
+			d = DemoPose.sub(p, center)
+			r = DemoPose.dot(d, right)
+			u = DemoPose.dot(d, up)
+			$s = { lo_r: F32.min($s.lo_r, r), hi_r: F32.max($s.hi_r, r), lo_u: F32.min($s.lo_u, u), hi_u: F32.max($s.hi_u, u) }
+		}
+		$s
+	}
+
+	# As `eye`, fitting the points the movement reaches (`pts`, every frame of
+	# every form on either body, with what it holds and its shadows) rather
+	# than the box round them, which a lying body fills only along its
+	# diagonal. The fit holds for the camera turned the sway's reach either
+	# way, so it stays still while the camera sways by `sway` radians.
+	eye_on : Guide, Turn, F32, Rect, { w : F32, h : F32 }, List(V3), Bounds -> Eye
+	eye_on = |g, t, sway, box, win, pts, machine|
+		if List.is_empty(pts) {
+			eye(g, { ..t, yaw: t.yaw + sway }, box, win, NoBounds, machine)
+		} else {
+			var $s = { lo_r: 1000, hi_r: -1000, lo_u: 1000, hi_u: -1000 }
+			for yaw in [t.yaw - sway_reach, t.yaw, t.yaw + sway_reach] {
+				d = seen_from(g, { ..t, yaw })
+				r = DemoPose.normalize(DemoPose.cross({ x: 0, y: 1, z: 0 }, d))
+				s = span_pts(pts, g.center, r, DemoPose.cross(d, r))
+				$s = { lo_r: F32.min($s.lo_r, s.lo_r), hi_r: F32.max($s.hi_r, s.hi_r), lo_u: F32.min($s.lo_u, s.lo_u), hi_u: F32.max($s.hi_u, s.hi_u) }
+			}
+			s = $s
+			dir = seen_from(g, t)
+			right = DemoPose.normalize(DemoPose.cross({ x: 0, y: 1, z: 0 }, dir))
+			up = DemoPose.cross(dir, right)
+			mid = DemoPose.add(DemoPose.scale(right, (s.lo_r + s.hi_r) / 2), DemoPose.scale(up, (s.lo_u + s.hi_u) / 2))
+			placed(g, { ..t, yaw: t.yaw + sway }, box, win, { center: DemoPose.add(g.center, mid), height: s.hi_u - s.lo_u, width: s.hi_r - s.lo_r }, machine)
+		}
 
 	# Metres a window point covers at the view's centre: the view fitted
 	# into the box with a twelfth to spare, by its height or its width,

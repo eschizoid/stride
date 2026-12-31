@@ -350,24 +350,133 @@ expect {
 	GateDemo.near3(e.target, { x: 0, y: 1, z: 1 })
 }
 
+# --- the sway ------------------------------------------------------------------------------
+# a still window's frames move no time, so the sway never starts; a
+# playing movement eases it in, and it stays within its reach
+expect {
+	still = DemoView.sway_step(DemoView.no_sway, { dt: 0, free: Bool.True, touched: Bool.False })
+	var $s = DemoView.no_sway
+	var $most = 0.F32
+	for _ in DemoPose.upto(400) {
+		$s = DemoView.sway_step($s, { dt: 0.1, free: Bool.True, touched: Bool.False })
+		$most = F32.max($most, F32.abs(DemoView.sway_yaw($s)))
+	}
+	still == DemoView.no_sway and DemoView.sway_yaw(still) == 0 and $s.amp == 1 and $most <= DemoView.sway_reach + 0.0001 and $most > DemoView.sway_reach / 2
+}
+
+# paused or with a mistake shown it holds where it is; a turn or a zoom
+# ends it, and it waits a minute before it starts again
+expect {
+	var $s = DemoView.no_sway
+	for _ in DemoPose.upto(50) {
+		$s = DemoView.sway_step($s, { dt: 0.1, free: Bool.True, touched: Bool.False })
+	}
+	moving = $s
+	held = DemoView.sway_step(moving, { dt: 0.1, free: Bool.False, touched: Bool.False })
+	ended = DemoView.sway_step(moving, { dt: 0.1, free: Bool.True, touched: Bool.True })
+	var $w = ended
+	for _ in DemoPose.upto(590) {
+		$w = DemoView.sway_step($w, { dt: 0.1, free: Bool.True, touched: Bool.False })
+	}
+	waited = $w
+	var $a = waited
+	for _ in DemoPose.upto(20) {
+		$a = DemoView.sway_step($a, { dt: 0.1, free: Bool.True, touched: Bool.False })
+	}
+	again = $a
+	held.t == moving.t and held.amp == moving.amp and ended.amp == 0 and DemoView.sway_yaw(ended) == 0 and waited.amp == 0 and again.amp > 0
+}
+
+# the fitted eye frames the points the movement reaches, not the box
+# round them, so a body lying across the floor comes larger; and it
+# keeps its distance through the sway, so the frame stays still
+expect {
+	g = { center: { x: 0, y: 0.2, z: 0 }, from: { x: 0, y: 0.3, z: 1 }, height: 2, width: 2, radius: 0.3 }
+	lying = [{ x: -0.9, y: 0.1, z: -0.3 }, { x: 0.9, y: 0.1, z: 0.3 }, { x: 0, y: 0.3, z: 0 }]
+	corners = [{ x: -0.9, y: 0.1, z: -0.3 }, { x: 0.9, y: 0.1, z: -0.3 }, { x: -0.9, y: 0.1, z: 0.3 }, { x: 0.9, y: 0.1, z: 0.3 }, { x: -0.9, y: 0.3, z: -0.3 }, { x: 0.9, y: 0.3, z: -0.3 }, { x: -0.9, y: 0.3, z: 0.3 }, { x: 0.9, y: 0.3, z: 0.3 }]
+	box = { x: 0, y: 0, w: 400, h: 100 }
+	win = { w: 400, h: 100 }
+	far = |e| DemoPose.length(DemoPose.sub(e.position, e.target))
+	fitted = DemoView.eye_on(g, DemoView.no_turn, 0, box, win, lying, NoBounds)
+	boxed = DemoView.eye_on(g, DemoView.no_turn, 0, box, win, corners, NoBounds)
+	swung = DemoView.eye_on(g, DemoView.no_turn, 0.15, box, win, lying, NoBounds)
+	far(fitted) < far(boxed) and F32.abs(far(swung) - far(fitted)) < 0.0001
+}
+
+# --- the light ---------------------------------------------------------------------------
+# the outline, a surface turned square to the camera, is brighter than the
+# same side turned toward the camera, and only through the rim
+expect {
+	seen = { x: 0, y: 0, z: 1 }
+	ls = DemoPose.lights_for(seen, seen, 1)
+	dark = DemoPose.lights_for(seen, seen, 0)
+	outline = { x: 1, y: 0, z: 0 }
+	inward = DemoPose.normalize({ x: 0.5, y: 0, z: 0.866 })
+	DemoPose.light(ls, outline) > DemoPose.light(ls, inward) + 0.1 and DemoPose.light(dark, outline) < DemoPose.light(dark, inward)
+}
+
+# the rim follows the camera: seen from the side, the side facing the
+# camera is no outline, and the front, square to it, is
+expect {
+	from = { x: 0, y: 0, z: 1 }
+	front = DemoPose.lights_for(from, { x: 0, y: 0, z: 1 }, 1)
+	side = DemoPose.lights_for(from, { x: 1, y: 0, z: 0 }, 1)
+	toward = { x: 0.995, y: 0.0998, z: 0 }
+	DemoPose.light(side, toward) < DemoPose.light(front, toward)
+}
+
+# the key reaches past the line where a surface turns from it, a little,
+# and fades to nothing a third of a right angle beyond, so a round form shades
+# into its dark side with no hard line
+expect DemoPose.key_share(1) == 1 and DemoPose.key_share(0) > 0.1 and DemoPose.key_share(-0.4) > 0 and DemoPose.key_share(-0.5) == 0
+	and DemoPose.key_share(0.5) > DemoPose.key_share(0) and DemoPose.key_share(0) > DemoPose.key_share(-0.25)
+
+# light stays between 0 and 1 from every direction
+expect {
+	seen = DemoPose.normalize({ x: 0.3, y: 0.2, z: 1 })
+	ls = DemoPose.lights_for(seen, seen, 1)
+	angle = |i| i.to_f32() * 3.14159265 / 18
+	List.all(
+		DemoPose.upto(36),
+		|j| List.all(
+			DemoPose.upto(36),
+			|i| {
+				a = angle(i)
+				b = angle(j) / 2 - 3.14159265 / 2
+				v = DemoPose.light(ls, { x: F32.cos(b) * F32.sin(a), y: F32.sin(b), z: F32.cos(b) * F32.cos(a) })
+				v >= 0 and v <= 1
+			},
+		),
+	)
+}
+
 # --- the machine's shapes and the floor -----------------------------------------------------
 shade_for_test : DemoPose.KitShade
-shade_for_test = { plate: { r: 77, g: 90, b: 104 }, handle: { r: 138, g: 155, b: 176 }, bright: 1 }
+shade_for_test = { plate: { r: 77, g: 90, b: 104 }, handle: { r: 138, g: 155, b: 176 }, bright: 1, shine: { r: 255, g: 255, b: 255 }, least: 0.55 }
 
 # a cylinder is two rings and two capped ends, a box six faces, a ball a
-# grid of rows and columns, a floor disc a fan
+# grid of rows and columns, a floor shadow a fan and rings round it
 expect {
-	ls = DemoPose.lights_for({ x: 0, y: 0, z: 1 })
+	ls = DemoPose.lights_for({ x: 0, y: 0, z: 1 }, { x: 0, y: 0, z: 1 }, 1)
 	part = |shape| { shape, width: 0.1, depth: 0.1, colour: 0, ends: Fixed({ x: 0, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }) }
 	mesh = |shape| DemoPose.part_mesh(part(shape), { x: 0, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }, ls, shade_for_test)
 	counts = |m| (List.len(m.verts), List.len(m.indices))
 	counts(mesh(Cylinder)) == (50, 144) and counts(mesh(Box)) == (24, 36) and counts(mesh(Ball)) == (91, 432)
-		and counts(DemoPose.disc(0, 0, 0, 1, { r: 0, g: 0, b: 0 }, 0)) == (25, 72)
+		and counts(DemoPose.soft_spot(0, 0, 0, 1, { r: 0, g: 0, b: 0 }, 255, 0)) == (97, 504)
+}
+
+# a floor shadow is darkest in its middle, lighter ring by ring, and gone
+# at its outer ring, so it has no edge
+expect {
+	s = DemoPose.soft_spot(0, 0, 0, 1, { r: 0, g: 0, b: 0 }, 240, 0)
+	ring = |i| List.get(s.verts, 1 + i * DemoPose.spot_sides).map_ok(|v| v.alpha).ok_or(255)
+	mid = List.first(s.verts).map_ok(|v| v.alpha).ok_or(0)
+	mid == 240 and ring(0) < mid and ring(1) < ring(0) and ring(2) < ring(1) and ring(3) == 0
 }
 
 # a cylinder's side keeps its half width from the line between its ends
 expect {
-	ls = DemoPose.lights_for({ x: 0, y: 0, z: 1 })
+	ls = DemoPose.lights_for({ x: 0, y: 0, z: 1 }, { x: 0, y: 0, z: 1 }, 1)
 	m = DemoPose.part_mesh({ shape: Cylinder, width: 0.2, depth: 0.2, colour: 0, ends: Moving(0) }, { x: 0, y: 0, z: 0 }, { x: 0, y: 2, z: 0 }, ls, shade_for_test)
 	List.all(List.take_first(m.verts, 24), |v| GateDemo.near(F32.sqrt(v.at.x * v.at.x + v.at.z * v.at.z), 0.1))
 }
@@ -377,6 +486,30 @@ expect {
 expect DemoPose.role_colour(0x24282c, Bool.False, shade_for_test) == shade_for_test.plate
 expect DemoPose.role_colour(0xd4dbde, Bool.False, shade_for_test) == shade_for_test.handle
 expect DemoPose.role_colour(0xd4dbde, Bool.True, shade_for_test) == shade_for_test.plate
+
+# a light colour is bare metal unless it is the largest group; on a weight
+# that moves with the body the rest is rubber, on a machine the largest
+# group its painted frame and a dark one its padding
+expect DemoPose.material_of(0xd4dbde, Bool.False, Bool.False) == Metal and DemoPose.material_of(0xd4dbde, Bool.False, Bool.True) == Metal
+	and DemoPose.material_of(0xd4dbde, Bool.True, Bool.False) == Painted and DemoPose.material_of(0x24282c, Bool.False, Bool.False) == Padded
+	and DemoPose.material_of(0x24282c, Bool.False, Bool.True) == Rubber and DemoPose.material_of(0xd4dbde, Bool.True, Bool.True) == Rubber
+
+# metal mirrors the room: brighter than paint where it reflects the sky,
+# darker where it reflects the floor; facing its highlight it runs to the
+# shine colour, where rubber stays its own; and a face turned from the
+# lights keeps the least light
+expect {
+	seen = { x: 0, y: 0, z: 1 }
+	ls = DemoPose.lights_for(seen, seen, 1)
+	plate = shade_for_test.plate
+	at = |m, n| (DemoPose.lit_as(m, plate, ls, shade_for_test, DemoPose.normalize(n))).r
+	up = { x: 0, y: 0.7, z: 0.714 }
+	down = { x: 0, y: -0.7, z: 0.714 }
+	half = DemoPose.add(ls.key, ls.eye)
+	at(Metal, up) > at(Painted, up) and at(Metal, down) < at(Painted, down)
+		and at(Metal, half) > 180 and at(Rubber, half) < plate.r
+		and at(Painted, { x: 0, y: -0.9, z: 0.436 }) == 42
+}
 
 # a muscle with any share takes six tenths of the colour and more with more
 expect DemoPose.visible(0) == 0 and GateDemo.near(DemoPose.visible(0.5), 0.8) and DemoPose.visible(3) == 1

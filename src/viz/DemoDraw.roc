@@ -18,24 +18,32 @@ DemoDraw :: [].{
 	Rgb : DemoPose.Rgb
 	# Every colour the demo draws, chosen by the caller:
 	#  - ground: the stage behind the body
-	#  - floor, floor_scale: flat discs at the clip's soft spots on the
-	#    floor, each that share of the spot's radius
+	#  - floor, floor_scale, floor_dark: soft shadows at the clip's soft spots
+	#    on the floor, each fading out at that share of the spot's radius, its
+	#    alpha in the middle floor_dark
 	#  - figure, figure_dim, light: the body's tint (times its light and its
 	#    skin picture), the tint it drops to while a mistake is shown, and how
 	#    bright the light is
+	#  - rim, rim_dim: how bright the light behind the outline is, and how
+	#    bright while a mistake is shown, so the mark stays the brightest
 	#  - muscle: the working muscles' colour
 	#  - wrong, right, mark_strength: a mistake's mark on each form, and how
 	#    much of it the middle of the region takes
 	#  - plate, handle, equipment_light: plates, pads and frames; handles,
 	#    bars and pins; and how bright the light on them is
+	#  - shine, equipment_least: the colour a highlight on equipment runs to,
+	#    and the least light its dark side keeps, so it stands off the ground
 	#  - water: the surface a swimming clip moves in
 	Look : {
 		ground : Rgb,
 		floor : Rgb,
 		floor_scale : F32,
+		floor_dark : U8,
 		figure : Rgb,
 		figure_dim : Rgb,
 		light : F32,
+		rim : F32,
+		rim_dim : F32,
 		muscle : Rgb,
 		wrong : Rgb,
 		right : Rgb,
@@ -43,6 +51,8 @@ DemoDraw :: [].{
 		plate : Rgb,
 		handle : Rgb,
 		equipment_light : F32,
+		shine : Rgb,
+		equipment_least : F32,
 		water : Rgb,
 	}
 
@@ -57,28 +67,33 @@ DemoDraw :: [].{
 	Body : { rig : DemoData.Rig, clip : DemoData.Clip }
 
 	# The whole body, and a lighter one for a window that cannot hold its
-	# frame rate with the whole; and the box the movement sweeps on either
-	# body (swept), so the view keeps its size when the body is swapped.
-	Loaded : { whole : Body, light : Body, kits : List(Placed), skin : Draw.Texture, plain : Draw.Texture, facts : Facts, swept : DemoView.Bounds }
+	# frame rate with the whole; the box the movement sweeps on either body
+	# (swept); and the points it reaches on either body (reach), which the
+	# view fits, so it keeps its size when the body is swapped.
+	Loaded : { whole : Body, light : Body, kits : List(Placed), skin : Draw.Texture, plain : Draw.Texture, facts : Facts, swept : DemoView.Bounds, reach : List(DemoData.V3) }
 
 	# The facts a clip needs from its catalogue entry.
 	facts_of : DemoCatalog.Entry -> Facts
 	facts_of = |e| { shares: List.map(e.muscles, |m| m.share), regions: List.map(e.mistakes, |m| { id: m.id, region: m.region }) }
 
-	# The designed look, in the window's tokens: the card behind the body,
-	# the panel's dark for the floor, the muted ink for the body and the faint
-	# ink while a mistake is shown, the alarm on a wrong form and the
-	# brightest ink on a right one, the first zone grey for plates, pads and
-	# frames and the faint ink for handles and bars. The muscles wear the working
-	# muscle's green.
+	# The designed look, in the window's tokens: the card behind the body;
+	# the window's own ground, its darkest, for the floor's shadows; the muted
+	# ink for the body and the faint ink while a mistake is shown; the alarm
+	# on a wrong form and the brightest ink on a right one; the first zone
+	# grey for plates, pads and frames, the faint ink for handles and bars,
+	# and the brightest ink for a highlight on them. The muscles wear the
+	# working muscle's green.
 	look : Look
 	look = {
 		ground: rgb_of(Theme.card),
-		floor: rgb_of(Theme.panel),
-		floor_scale: 0.8,
+		floor: rgb_of(Theme.bg),
+		floor_scale: 1.3,
+		floor_dark: 255,
 		figure: rgb_of(Theme.ink_muted),
 		figure_dim: rgb_of(Theme.ink_faint),
 		light: 1,
+		rim: 1,
+		rim_dim: 0.5,
 		muscle: rgb_of(Theme.muscle_c),
 		wrong: rgb_of(Theme.alarm_c),
 		right: rgb_of(Theme.ink),
@@ -86,6 +101,8 @@ DemoDraw :: [].{
 		plate: rgb_of(Theme.step(Theme.zone_ramp, 0)),
 		handle: rgb_of(Theme.ink_faint),
 		equipment_light: 1,
+		shine: rgb_of(Theme.ink),
+		equipment_least: 0.7,
 		water: rgb_of(Theme.water_c),
 	}
 
@@ -217,7 +234,9 @@ DemoDraw :: [].{
 			Err(_) => NoBounds
 		}
 		swept = DemoView.union(clip.bounds, other)
-		Ok({ whole, light: lighter(whole, light_cell), kits: List.concat(moving?, $fixed), skin, plain, facts, swept })
+		kits = List.concat(moving?, $fixed)
+		own = reach_of(whole, kits)
+		Ok({ whole, light: lighter(whole, light_cell), kits, skin, plain, facts, swept, reach: List.concat(own, carried(own, clip.bounds, other)) })
 	}
 
 	# The body and clip made lighter for cubes of `cell` metres.
@@ -262,6 +281,10 @@ DemoDraw :: [].{
 		water : Mesh,
 		# the box the machine's standing parts fill
 		machine : DemoView.Bounds,
+		# the points the view fits: the movement's reach, its shadows and the
+		# machine's corners
+		fit : List(DemoData.V3),
+		sway : DemoView.Sway,
 		pose_gap : F32,
 		split : Bool,
 		# the lighter body is drawn; and the frame times that decide it
@@ -299,6 +322,8 @@ DemoDraw :: [].{
 			floor: floor_mesh(demo.whole.clip, chosen),
 			water: water_mesh(demo.whole.clip, chosen),
 			machine: NoBounds,
+			fit: [],
+			sway: DemoView.no_sway,
 			pose_gap: how.pose_gap,
 			split: Bool.False,
 			lighter: Bool.False,
@@ -309,7 +334,8 @@ DemoDraw :: [].{
 		pts = DemoPose.skin(body_of(run0).rig, posed.mats)
 		run1 = repaint({ ..run0, pts })
 		shaded = shade(run1, posed)
-		{ ..shaded, split: how.split, machine: machine_box(demo.kits, shaded.kit_verts) }
+		machine = machine_box(demo.kits, shaded.kit_verts)
+		{ ..shaded, split: how.split, machine, fit: List.join([demo.reach, shadow_edges(demo.whole.clip, chosen), corners_of(machine)]) }
 	}
 
 	body_of : Run -> Body
@@ -364,17 +390,23 @@ DemoDraw :: [].{
 	vertex : { at : DemoData.V3, tint : Rgb } -> Draw.TexturedVertex3D
 	vertex = |v| { position: { x: v.at.x, y: v.at.y, z: v.at.z }, uv: { x: 0.5, y: 0.5 }, tint: to_rgba(v.tint) }
 
-	# Flat discs at the clip's soft spots on the floor, just under it.
+	# Soft shadows at the clip's soft spots on the floor, just under it, each
+	# a little above the one before, so where two meet both darken the floor.
 	floor_mesh : DemoData.Clip, Look -> Mesh
-	floor_mesh = |clip, l|
-		List.fold(
-			clip.shadows,
-			{ verts: [], indices: [] },
-			|acc, s| {
-				d = DemoPose.disc(s.x, s.z, -0.002, s.radius * l.floor_scale, l.floor, List.len(acc.verts).to_u32_wrap())
-				{ verts: List.concat(acc.verts, List.map(d.verts, vertex)), indices: List.concat(acc.indices, d.indices) }
-			},
-		)
+	floor_mesh = |clip, l| {
+		var $verts = []
+		var $indices = []
+		var $y = -0.004
+		for s in clip.shadows {
+			d = DemoPose.soft_spot(s.x, s.z, $y, s.radius * l.floor_scale, l.floor, l.floor_dark, List.len($verts).to_u32_wrap())
+			for v in d.verts {
+				$verts = List.append($verts, { position: { x: v.at.x, y: v.at.y, z: v.at.z }, uv: { x: 0.5, y: 0.5 }, tint: Color.rgba(v.tint.r, v.tint.g, v.tint.b, v.alpha) })
+			}
+			$indices = List.concat($indices, d.indices)
+			$y = $y + 0.0001
+		}
+		{ verts: $verts, indices: $indices }
+	}
 
 	# The surface of the water a swimming clip moves in, drawn after the rest
 	# so the body shows through it; none for a clip on dry land.
@@ -468,15 +500,15 @@ DemoDraw :: [].{
 	shade : Run, DemoPose.Posed -> Run
 	shade = |run, posed| {
 		body = body_of(run)
-		ls = DemoPose.lights_for(run.view_to.from)
 		l = run.look
-		(marker, figure, strength) = match run.ask.mistake {
-			Right(_) => (l.right, l.figure_dim, l.mark_strength)
-			Wrong(_) => (l.wrong, l.figure_dim, l.mark_strength)
-			None => (l.wrong, l.figure, l.mark_strength)
+		(marker, figure, strength, rim) = match run.ask.mistake {
+			Right(_) => (l.right, l.figure_dim, l.mark_strength, l.rim_dim)
+			Wrong(_) => (l.wrong, l.figure_dim, l.mark_strength, l.rim_dim)
+			None => (l.wrong, l.figure, l.mark_strength, l.rim)
 		}
+		ls = DemoPose.lights_for(run.view_to.from, DemoView.seen_from(DemoView.ease(run.view_from, run.view_to, run.view_t), swayed(run)), rim)
 		tint = DemoPose.tints(body.rig, run.pts, ls, { muscle: run.muscle, mark: run.mark, figure, light: l.light, accent: l.muscle, accent_strength: 1, marker, marker_strength: strength })
-		kit_shade = { plate: l.plate, handle: l.handle, bright: l.equipment_light }
+		kit_shade = { plate: l.plate, handle: l.handle, bright: l.equipment_light, shine: l.shine, least: l.equipment_least }
 		pts = run.pts
 		verts = List.map(
 			body.rig.drawn,
@@ -496,15 +528,15 @@ DemoDraw :: [].{
 				placed =
 					match pl.how {
 						Still(_, _) if !List.is_empty(before) => []
-						Still(at, q) => DemoPose.kit_points(pl.kit, ls, kit_shade, |p| DemoPose.add(DemoPose.turn(q, p), at), |n| DemoPose.turn(q, n))
-						OnBar => DemoPose.kit_points(pl.kit, ls, kit_shade, |p| DemoPose.add(p, posed.bar), |n| n)
+						Still(at, q) => DemoPose.kit_points(pl.kit, ls, kit_shade, Bool.False, |p| DemoPose.add(DemoPose.turn(q, p), at), |n| DemoPose.turn(q, n))
+						OnBar => DemoPose.kit_points(pl.kit, ls, kit_shade, Bool.True, |p| DemoPose.add(p, posed.bar), |n| n)
 						InHand(j) => {
 							m = List.get(posed.mats, j).ok_or(DemoPose.zero_m)
-							DemoPose.kit_points(pl.kit, ls, kit_shade, |p| DemoPose.apply(m, p), |n| DemoPose.apply_turn(m, n))
+							DemoPose.kit_points(pl.kit, ls, kit_shade, Bool.True, |p| DemoPose.apply(m, p), |n| DemoPose.apply_turn(m, n))
 						}
 						Riding(k) => {
 							r = riding(form, posed, k, rigid_n)
-							DemoPose.kit_points(pl.kit, ls, kit_shade, |p| DemoPose.add(DemoPose.turn(r.q, p), r.at), |n| DemoPose.turn(r.q, n))
+							DemoPose.kit_points(pl.kit, ls, kit_shade, Bool.False, |p| DemoPose.add(DemoPose.turn(r.q, p), r.at), |n| DemoPose.turn(r.q, n))
 						}
 					}
 				if (List.is_empty(placed)) before else List.map(placed, vertex)
@@ -513,6 +545,111 @@ DemoDraw :: [].{
 		parts = parts_mesh(body.clip.parts, form, posed, ls, kit_shade)
 		{ ..run, verts, kit_verts, parts, stage: Idle }
 	}
+
+	# the camera's turn with the sway added
+	swayed : Run -> DemoView.Turn
+	swayed = |run| { ..run.turn, yaw: run.turn.yaw + DemoView.sway_yaw(run.sway) }
+
+	# the edge of each soft shadow on the floor, four points round it
+	shadow_edges : DemoData.Clip, Look -> List(DemoData.V3)
+	shadow_edges = |clip, l| {
+		var $pts = []
+		for s in clip.shadows {
+			r = s.radius * l.floor_scale
+			$pts = List.concat($pts, [{ x: s.x - r, y: 0, z: s.z }, { x: s.x + r, y: 0, z: s.z }, { x: s.x, y: 0, z: s.z - r }, { x: s.x, y: 0, z: s.z + r }])
+		}
+		$pts
+	}
+
+	# the corners of a box; none for none
+	corners_of : DemoView.Bounds -> List(DemoData.V3)
+	corners_of = |b|
+		match b {
+			Within(w) => box_corners([w.lo, w.hi])
+			NoBounds => []
+		}
+
+	# Points the movement reaches on this body: every `reach_step`-th skin
+	# point at `reach_frames` places along each form's path, and the corners
+	# of the box round each piece it holds or rides there. A piece that
+	# stands still is the machine's box, kept apart (machine_box).
+	reach_of : Body, List(Placed) -> List(DemoData.V3)
+	reach_of = |body, kits| {
+		rig = body.rig
+		clip = body.clip
+		rigid_n = List.len(clip.rigid)
+		var $pts = []
+		for form in clip.forms {
+			for k in DemoPose.upto(reach_frames) {
+				posed = DemoPose.pose(rig, form, k.to_f32() * clip.frames.to_f32() / reach_frames.to_f32())
+				duals = List.map(posed.mats, DemoPose.dual_of)
+				for i in DemoPose.upto(List.len(rig.pts) // reach_step) {
+					match List.get(rig.pts, i * reach_step) {
+						Ok(p) => {
+							$pts = List.append($pts, DemoPose.skin_point(rig.infl, posed.mats, duals, p))
+						}
+						Err(_) => {}
+					}
+				}
+				for pl in kits {
+					corners = box_corners(pl.kit.pos)
+					moved =
+						match pl.how {
+							Still(_, _) => []
+							OnBar => List.map(corners, |c| DemoPose.add(c, posed.bar))
+							InHand(j) => {
+								m = List.get(posed.mats, j).ok_or(DemoPose.zero_m)
+								List.map(corners, |c| DemoPose.apply(m, c))
+							}
+							Riding(n) => {
+								r = riding(form, posed, n, rigid_n)
+								List.map(corners, |c| DemoPose.add(DemoPose.turn(r.q, c), r.at))
+							}
+						}
+					$pts = List.concat($pts, moved)
+				}
+			}
+		}
+		$pts
+	}
+
+	# the places along a form's path, and the share of skin points, the
+	# movement's reach is sampled at
+	reach_frames : U64
+	reach_frames = 8
+
+	reach_step : U64
+	reach_step = 40
+
+	# the eight corners of the box round some points; none for no points
+	box_corners : List(DemoData.V3) -> List(DemoData.V3)
+	box_corners = |pts|
+		if List.is_empty(pts) {
+			[]
+		} else {
+			var $lo = { x: 1000, y: 1000, z: 1000 }
+			var $hi = { x: -1000, y: -1000, z: -1000 }
+			for p in pts {
+				$lo = { x: F32.min($lo.x, p.x), y: F32.min($lo.y, p.y), z: F32.min($lo.z, p.z) }
+				$hi = { x: F32.max($hi.x, p.x), y: F32.max($hi.y, p.y), z: F32.max($hi.z, p.z) }
+			}
+			lo = $lo
+			hi = $hi
+			[lo, { ..lo, x: hi.x }, { ..lo, y: hi.y }, { ..lo, z: hi.z }, { ..hi, x: lo.x }, { ..hi, y: lo.y }, { ..hi, z: lo.z }, hi]
+		}
+
+	# The points one body reaches, carried onto the other body's box: each
+	# point keeps its share of the way across this body's box on every axis,
+	# so the view fits either body the same.
+	carried : List(DemoData.V3), DemoView.Bounds, DemoView.Bounds -> List(DemoData.V3)
+	carried = |pts, from, to|
+		match (from, to) {
+			(Within(a), Within(b)) => {
+				k = |lo_a, hi_a, lo_b, hi_b, v| if (hi_a - lo_a > 0.000001) lo_b + (v - lo_a) * (hi_b - lo_b) / (hi_a - lo_a) else v
+				List.map(pts, |p| { x: k(a.lo.x, a.hi.x, b.lo.x, b.hi.x, p.x), y: k(a.lo.y, a.hi.y, b.lo.y, b.hi.y, p.y), z: k(a.lo.z, a.hi.z, b.lo.z, b.hi.z, p.z) })
+			}
+			_ => []
+		}
 
 	# The box the standing equipment fills, from its placed points; none
 	# when nothing stands.
@@ -584,7 +721,7 @@ DemoDraw :: [].{
 		run1 =
 			if changed_form {
 				now = DemoView.ease(run0.view_from, run0.view_to, run0.view_t)
-				{ ..run0, ask, view_from: now, view_to: new_view, view_t: 0, turn: DemoView.no_turn, dirty: Bool.True, pace }
+				{ ..run0, ask, view_from: now, view_to: new_view, view_t: 0, turn: DemoView.no_turn, sway: { ..DemoView.no_sway, idle: run0.sway.idle }, dirty: Bool.True, pace }
 			} else {
 				{ ..run0, ask, pace }
 			}
@@ -593,8 +730,14 @@ DemoDraw :: [].{
 		form = form_of(run2)
 		clip = run2.demo.whole.clip
 		frame = DemoView.advance(run2.frame, input.dt, { fps: clip.fps, rate: form.rate, speed: ask.speed, frames: clip.frames, playing: ask.playing })
-		turn = DemoView.wheel(DemoView.drag(run2.turn, input.drag_x, input.drag_y), input.wheel)
-		run = { ..run2, frame, turn, view_t: eased(run2.view_t, input.dt), since: run2.since + input.dt }
+		# a turn or a zoom ends the sway where it stands, kept in the turn
+		touched = input.drag_x != 0 or input.drag_y != 0 or input.wheel != 0
+		held = if (touched) { ..run2.turn, yaw: run2.turn.yaw + DemoView.sway_yaw(run2.sway) } else run2.turn
+		turn = DemoView.wheel(DemoView.drag(held, input.drag_x, input.drag_y), input.wheel)
+		sway = DemoView.sway_step(run2.sway, { dt: input.dt, free: ask.playing and ask.mistake == None, touched })
+		# the rim follows the camera, so a drag lights the body again
+		turned = input.drag_x != 0 or input.drag_y != 0
+		run = { ..run2, frame, turn, sway, view_t: eased(run2.view_t, input.dt), since: run2.since + input.dt, dirty: run2.dirty or turned }
 		due = run.dirty or (ask.playing and pose_due(run.since, run.pose_gap))
 		match run.stage {
 			Skinned(pts, posed) => shade({ ..run, pts }, posed)
@@ -645,7 +788,7 @@ DemoDraw :: [].{
 		view = DemoView.ease(run.view_from, run.view_to, run.view_t)
 		# the box the movement sweeps on either body and the machine it stands
 		# in stays whole in view, a mistake's own view included
-		e = DemoView.eye(view, run.turn, box, { w, h }, DemoView.union(run.demo.swept, run.machine), NoBounds)
+		e = DemoView.eye_on(view, run.turn, DemoView.sway_yaw(run.sway), box, { w, h }, run.fit, NoBounds)
 		cam = Camera.perspective({ position: { x: e.position.x, y: e.position.y, z: e.position.z }, target: { x: e.target.x, y: e.target.y, z: e.target.z }, up: { x: e.up.x, y: e.up.y, z: e.up.z }, fovy: e.fovy }) ? |_| NonFiniteCamera
 		body = body_of(run)
 		frame.with_camera_3d!(
@@ -672,7 +815,7 @@ DemoDraw :: [].{
 			None => (run.demo.whole.clip.bounds, run.machine)
 			_ => (NoBounds, NoBounds)
 		}
-		e = DemoView.eye(view, run.turn, box, win, bounds, machine)
+		e = DemoView.eye(view, swayed(run), box, win, bounds, machine)
 		cam = Camera.perspective({ position: { x: e.position.x, y: e.position.y, z: e.position.z }, target: { x: e.target.x, y: e.target.y, z: e.target.z }, up: { x: e.up.x, y: e.up.y, z: e.up.z }, fovy: e.fovy }) ? |_| NonFiniteCamera
 		body = body_of(run)
 		frame.rectangle!({ x: box.x, y: box.y, width: box.w, height: box.h, style: Draw.filled(to_rgba(run.look.ground)) })

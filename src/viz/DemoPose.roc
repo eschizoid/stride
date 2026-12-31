@@ -288,29 +288,75 @@ DemoPose :: [].{
 	}
 
 	# --- light and colour --------------------------------------------------------------
-	# The lights stand where the clip's own view looks from, so the side the
-	# demo shows first is lit: a broad light above the eye and to its left,
-	# a weaker one from the right, a rim from behind, and the sky above.
-	Lights : { key : V3, fill : V3, rim : V3 }
+	# The key and the fill stand where the clip's own view looks from, so the
+	# side the demo shows first is lit: a broad light above that eye and to
+	# its left, and a weaker one from its right. The rim stands behind the
+	# body as the camera sees it, above, and the camera's own direction
+	# (`eye`, from the body toward the camera) says where the outline is;
+	# `edge` is how bright the rim is, 1 in full.
+	Lights : { key : V3, fill : V3, rim : V3, eye : V3, edge : F32 }
 
-	lights_for : V3 -> Lights
-	lights_for = |from| {
-		eye = normalize({ x: from.x, y: 0, z: from.z })
-		side = normalize(cross({ x: 0, y: 1, z: 0 }, eye))
+	lights_for : V3, V3, F32 -> Lights
+	lights_for = |from, seen, edge| {
+		front = normalize({ x: from.x, y: 0, z: from.z })
+		side = normalize(cross({ x: 0, y: 1, z: 0 }, front))
+		eye = normalize(seen)
 		{
-			key: normalize(add(add(scale(eye, 0.8), scale(side, -0.6)), { x: 0, y: 1.1, z: 0 })),
-			fill: normalize(add(add(scale(eye, 0.6), scale(side, 0.8)), { x: 0, y: 0.2, z: 0 })),
-			rim: normalize(add(scale(eye, -1), { x: 0, y: 0.5, z: 0 })),
+			key: normalize(add(add(scale(front, 0.8), scale(side, -0.6)), { x: 0, y: 1.1, z: 0 })),
+			fill: normalize(add(add(scale(front, 0.6), scale(side, 0.8)), { x: 0, y: 0.2, z: 0 })),
+			rim: normalize(add(scale(eye, -1), { x: 0, y: 0.7, z: 0 })),
+			eye,
+			edge,
 		}
 	}
 
-	# light on a surface with normal n, 0 to 1, with the gamma of a screen
+	# Light on a surface with normal n, 0 to 1, with the gamma of a screen.
+	# The key wraps past the line where a surface turns from it and falls
+	# off squared, so a round form shades softly into its dark side; the sky
+	# lights what faces up a little more than what faces down; the rim
+	# brightens a surface as it turns away from the camera, most where it
+	# also faces the light behind, so the outline stands off the ground.
 	light : Lights, V3 -> F32
 	light = |ls, n| {
-		sky = 0.20 + 0.14 * (0.5 + 0.5 * n.y)
-		lit = sky + 0.56 * F32.max(0, dot(n, ls.key)) + 0.2 * F32.max(0, dot(n, ls.fill)) + 0.16 * F32.max(0, dot(n, ls.rim))
+		sky = sky_base + sky_base * (0.5 + 0.5 * n.y)
+		k = key_share(dot(n, ls.key))
+		f = F32.max(0, (dot(n, ls.fill) + 0.3) / 1.3)
+		away = 1 - F32.max(0, F32.min(1, dot(n, ls.eye)))
+		rim = away * away * away * (0.5 + 0.5 * F32.max(0, dot(n, ls.rim)))
+		lit = sky + key_strength * k + fill_strength * f + ls.edge * rim_strength * rim
 		F32.sqrt(F32.min(1, lit))
 	}
+
+	# The key's share on a surface whose normal meets it at cosine d: full
+	# facing it, wrapping `key_wrap` past the terminator, and falling off
+	# squared on the way.
+	key_share : F32 -> F32
+	key_share = |d| {
+		w = F32.max(0, (d + key_wrap) / (1 + key_wrap))
+		w * w
+	}
+
+	# how far past its terminator the key reaches, as a cosine: a half is a
+	# third of a right angle
+	key_wrap : F32
+	key_wrap = 0.5
+
+	key_strength : F32
+	key_strength = 0.66
+
+	fill_strength : F32
+	fill_strength = 0.12
+
+	rim_strength : F32
+	rim_strength = 1.0
+
+	# the sky's light on a surface facing down; one facing up takes twice it
+	sky_base : F32
+	sky_base = 0.10
+
+	# the share of the shade a mistake's mark lifts away, where it is whole
+	mark_glow : F32
+	mark_glow = 0.8
 
 	# What paints the body: each point's share of the muscle colour and of
 	# the mark colour, 0 to 1, and the colours the caller chose: the
@@ -353,12 +399,14 @@ DemoPose :: [].{
 		List.map_with_index(
 			pts,
 			|_, p| {
-				lit = bright * light(ls, normal_in(adj_at, adj, face_n, p))
+				shaded = bright * light(ls, normal_in(adj_at, adj, face_n, p))
 				m = take_m * List.get(muscle, p).ok_or(0)
 				k = take_k * List.get(mark, p).ok_or(0)
 				r = (fr + m * (ar - fr)) * (1 - k) + k * mr
 				g = (fg + m * (ag - fg)) * (1 - k) + k * mg
 				b = (fb + m * (ab - fb)) * (1 - k) + k * mb
+				# the mark keeps most of its colour on its dark side, so it reads whole
+				lit = shaded + k * mark_glow * (1 - shaded)
 				{ r: to_u8(r * lit), g: to_u8(g * lit), b: to_u8(b * lit) }
 			},
 		)
@@ -431,39 +479,122 @@ DemoPose :: [].{
 	upto : U64 -> List(U64)
 	upto = |n| loop(0, n, List.with_capacity(n), |acc, i| List.append(acc, i))
 
-	# How equipment is coloured: the colour of plates, pads and frames, the
-	# colour of handles and bars, and how bright the light on them is.
-	KitShade : { plate : Rgb, handle : Rgb, bright : F32 }
+	# How equipment is coloured and lit: the colour of plates, pads and
+	# frames, the colour of handles and bars, how bright the light on them
+	# is, the colour a highlight runs to, and the least light a face keeps on
+	# its dark side, so no piece sinks into the ground behind it.
+	KitShade : { plate : Rgb, handle : Rgb, bright : F32, shine : Rgb, least : F32 }
+
+	# a colour from a file, as its brightness to the eye, 0 to 1
+	luma_of : U64 -> F32
+	luma_of = |colour| {
+		r = ((colour // 65536) % 256).to_f32()
+		g = ((colour // 256) % 256).to_f32()
+		b = (colour % 256).to_f32()
+		(0.2126 * r + 0.7152 * g + 0.0722 * b) / 255
+	}
 
 	# A colour from a file read as a role: a dark one (a plate, a pad) or the
 	# piece's largest group of triangles (its frame) takes the plate colour,
 	# every other (a handle, a bar, a pin) the handle colour.
 	role_colour : U64, Bool, KitShade -> Rgb
-	role_colour = |colour, largest, shade| {
-		r = ((colour // 65536) % 256).to_f32()
-		g = ((colour // 256) % 256).to_f32()
-		b = (colour % 256).to_f32()
-		luma = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255
-		if (largest or luma < 0.35) shade.plate else shade.handle
+	role_colour = |colour, largest, shade| if (largest or luma_of(colour) < 0.35) shade.plate else shade.handle
+
+	# What a piece is made of, read from its colour and where it goes: a
+	# light colour other than the piece's largest group is bare metal (a
+	# bar, a handle, a pin); on a weight that moves with the body (a bar's
+	# plates, a dumbbell's heads) the rest is rubber; on a machine the
+	# largest group is its painted frame and a dark one its padding.
+	Material : [Metal, Painted, Rubber, Padded]
+
+	material_of : U64, Bool, Bool -> Material
+	material_of = |colour, largest, free|
+		if !(largest or luma_of(colour) < 0.35) {
+			Metal
+		} else if free {
+			Rubber
+		} else if largest {
+			Painted
+		} else {
+			Padded
+		}
+
+	# A colour lit as its material answers the light, on a surface with
+	# normal n. Bare metal mirrors the room, brighter where it reflects the
+	# sky above than the floor below, with a small sharp highlight; painted
+	# metal has a broader, weaker highlight, padding a low sheen, and rubber
+	# none, a little darker. Every face keeps at least `least` of the light.
+	lit_as : Material, Rgb, Lights, KitShade, V3 -> Rgb
+	lit_as = |m, c, ls, shade, n| {
+		diffuse = F32.max(shade.least, shade.bright * light(ls, n))
+		nh = F32.max(0, dot(n, normalize(add(ls.key, ls.eye))))
+		n2 = nh * nh
+		n4 = n2 * n2
+		n16 = n4 * n4 * n4 * n4
+		(base, spec) =
+			match m {
+				Metal => {
+					# the height of the camera's view reflected off the surface
+					up = 2 * dot(n, ls.eye) * n.y - ls.eye.y
+					sky = 0.5 + 0.5 * F32.max(-1, F32.min(1, up))
+					(diffuse * (metal_low + metal_span * sky), metal_shine * n16 * n16)
+				}
+				Painted => (diffuse, painted_shine * n16)
+				Padded => (diffuse, padded_shine * n4)
+				Rubber => (diffuse * rubber_dark, 0)
+			}
+		r = c.r.to_f32() * base
+		g = c.g.to_f32() * base
+		b = c.b.to_f32() * base
+		{ r: to_u8(r + spec * (shade.shine.r.to_f32() - r)), g: to_u8(g + spec * (shade.shine.g.to_f32() - g)), b: to_u8(b + spec * (shade.shine.b.to_f32() - b)) }
 	}
 
-	lit_rgb : Rgb, F32 -> Rgb
-	lit_rgb = |c, lit| { r: to_u8(c.r.to_f32() * lit), g: to_u8(c.g.to_f32() * lit), b: to_u8(c.b.to_f32() * lit) }
+	# bare metal's light reflecting the floor, and what reflecting the sky adds
+	metal_low : F32
+	metal_low = 0.55
+
+	metal_span : F32
+	metal_span = 0.6
+
+	# how far each highlight runs to the shine colour at its middle
+	metal_shine : F32
+	metal_shine = 0.75
+
+	painted_shine : F32
+	painted_shine = 0.25
+
+	padded_shine : F32
+	padded_shine = 0.1
+
+	# rubber's share of the light a painted face takes
+	rubber_dark : F32
+	rubber_dark = 0.9
 
 	# Each point of a piece of equipment, placed and lit: `place` moves a
-	# point, `turn_n` turns a normal.
-	kit_points : DemoData.Kit, Lights, KitShade, (V3 -> V3), (V3 -> V3) -> List({ at : V3, tint : Rgb })
-	kit_points = |kit, ls, shade, place, turn_n| {
+	# point, `turn_n` turns a normal; `free` is a weight that moves with the
+	# body rather than a machine.
+	kit_points : DemoData.Kit, Lights, KitShade, Bool, (V3 -> V3), (V3 -> V3) -> List({ at : V3, tint : Rgb })
+	kit_points = |kit, ls, shade, free, place, turn_n| {
 		group = kit.group
 		nrm = kit.nrm
 		biggest = List.fold_with_index(kit.counts, { n: 0, at: 0 }, |m, c, i| if (c > m.n) { n: c, at: i } else m).at
-		roles = List.map_with_index(kit.colours, |c, i| role_colour(c, i == biggest, shade))
+		var $roles = []
+		var $made = []
+		var $i = 0
+		for c in kit.colours {
+			$roles = List.append($roles, role_colour(c, $i == biggest, shade))
+			$made = List.append($made, material_of(c, $i == biggest, free))
+			$i = $i + 1
+		}
+		roles = $roles
+		made = $made
 		List.map_with_index(
 			kit.pos,
 			|p, v| {
-				lit = shade.bright * light(ls, normalize(turn_n(List.get(nrm, v).ok_or(origin))))
-				colour = List.get(roles, List.get(group, v).ok_or(0).to_u64()).ok_or(shade.handle)
-				{ at: place(p), tint: lit_rgb(colour, lit) }
+				g = List.get(group, v).ok_or(0).to_u64()
+				colour = List.get(roles, g).ok_or(shade.handle)
+				m = List.get(made, g).ok_or(Metal)
+				{ at: place(p), tint: lit_as(m, colour, ls, shade, normalize(turn_n(List.get(nrm, v).ok_or(origin)))) }
 			},
 		)
 	}
@@ -474,6 +605,8 @@ DemoPose :: [].{
 	part_mesh : DemoData.Part, V3, V3, Lights, KitShade -> { verts : List({ at : V3, tint : Rgb }), indices : List(U32) }
 	part_mesh = |part, a, b, ls, shade| {
 		colour = role_colour(part.colour, Bool.False, shade)
+		# a dark shape is a painted part of the frame, a light one bare metal
+		made = if (luma_of(part.colour) < 0.35) Painted else Metal
 		axis0 = sub(b, a)
 		long = length(axis0)
 		dn = if (long > 0.000001) scale(axis0, 1 / long) else { x: 0, y: 1, z: 0 }
@@ -482,7 +615,7 @@ DemoPose :: [].{
 		v = cross(dn, u)
 		hw = part.width / 2
 		hd = part.depth / 2
-		vert = |at, n| { at, tint: lit_rgb(colour, shade.bright * light(ls, normalize(n))) }
+		vert = |at, n| { at, tint: lit_as(made, colour, ls, shade, normalize(n)) }
 		sides = 12
 		match part.shape {
 			Cylinder => {
@@ -570,29 +703,49 @@ DemoPose :: [].{
 		}
 	}
 
-	# A flat disc on the floor, unlit, its points around (x, z) at height y.
-	disc : F32, F32, F32, F32, Rgb, U32 -> { verts : List({ at : V3, tint : Rgb }), indices : List(U32) }
-	disc = |x, z, y, r, colour, start| {
-		n = 24
-		rim = List.map(
-			upto(n),
-			|k| {
-				ang = 2 * 3.14159265 * k.to_f32() / n.to_f32()
-				{ at: { x: x + r * F32.cos(ang), y, z: z + r * F32.sin(ang) }, tint: colour }
-			},
-		)
-		m = n.to_u32_wrap()
-		{
-			verts: List.prepend(rim, { at: { x, y, z }, tint: colour }),
-			indices: List.join(
-				List.map(
-					upto(n),
-					|k0| {
-						k = k0.to_u32_wrap()
-						[start, start + 1 + (k + 1) % m, start + 1 + k]
-					},
-				),
-			),
+	# A soft shadow on the floor around (x, z) at height y, unlit: a middle
+	# point and rings out to `r`, its alpha `dark` in the middle and easing to
+	# nothing at the outer ring, so it is darkest where the body touches the
+	# floor and has no edge.
+	Spot : { verts : List({ at : V3, tint : Rgb, alpha : U8 }), indices : List(U32) }
+
+	# rings round the middle, and points round a ring
+	spot_rings : U64
+	spot_rings = 4
+
+	spot_sides : U64
+	spot_sides = 24
+
+	soft_spot : F32, F32, F32, F32, Rgb, U8, U32 -> Spot
+	soft_spot = |x, z, y, r, colour, dark, start| {
+		var $verts = List.with_capacity(1 + spot_rings * spot_sides)
+		$verts = List.append($verts, { at: { x, y, z }, tint: colour, alpha: dark })
+		for ring in upto(spot_rings) {
+			t = (ring + 1).to_f32() / spot_rings.to_f32()
+			# the picture blends alpha into its own alpha and the stage blends it
+			# again, so the floor darkens by about the cube of the alpha; its cube
+			# root keeps the eased fall-off
+			alpha = to_u8(dark.to_f32() * F32.pow(1 - t * t * (3 - 2 * t), 1.0 / 3.0))
+			for k in upto(spot_sides) {
+				ang = 2 * 3.14159265 * k.to_f32() / spot_sides.to_f32()
+				$verts = List.append($verts, { at: { x: x + t * r * F32.cos(ang), y, z: z + t * r * F32.sin(ang) }, tint: colour, alpha })
+			}
 		}
+		n = spot_sides.to_u32_wrap()
+		var $indices = List.with_capacity(6 * spot_rings * spot_sides)
+		for k0 in upto(spot_sides) {
+			k = k0.to_u32_wrap()
+			$indices = List.concat($indices, [start, start + 1 + (k + 1) % n, start + 1 + k])
+		}
+		for ring0 in upto(spot_rings - 1) {
+			inner = start + 1 + ring0.to_u32_wrap() * n
+			outer = inner + n
+			for k0 in upto(spot_sides) {
+				k = k0.to_u32_wrap()
+				k1 = (k + 1) % n
+				$indices = List.concat($indices, [inner + k, outer + k1, outer + k, inner + k, inner + k1, outer + k1])
+			}
+		}
+		{ verts: $verts, indices: $indices }
 	}
 }
