@@ -567,8 +567,9 @@ for it before a capture. The modules:
   by their place in the picture, so the geometry never opens at an edge and no triangle samples across the picture's
   islands.
 - `DemoCatalog` reads the catalogue, so any of its exercises opens by id or name, logged or not; `DemoNames`, in core,
-  is stride's own table from a logged lift's name to the exercise surely the same, with spelling folded, and a lift with
-  no row shows no demo.
+  is stride's own table from a logged lift's name to the exercise surely the same, with spelling folded, and
+  `ExerciseWords.catalogue_id` finds the rest by the exercise's own words in any order and by the weight a name leaves
+  out; a lift none of them finds shows no demo.
 
 UpdateDemo passes DemoDraw a `DemoView.Ask` each frame: the stage's rectangle, the mistake shown and its form (wrong or
 right), the muscles coloured (all, one, or none), whether it plays, and the speed. `GateDemo` holds the modules to a
