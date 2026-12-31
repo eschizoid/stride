@@ -263,7 +263,7 @@ trend
 month `{month, tonnage_kg, tonnage_known, tonnage_per_session_kg, tonnage_per_session_known, lifted, covered, total}`;
 sessions `{total, with_sets, pasted_unparsed}`.
 
-### `stride exercises <words> [without=<words>]`
+### `stride exercises <words>... [without=<words>]...`
 
 `{asked, words, without, without_notes, unread, cut, not_in_library, found, none_reason_code, library_size, exercises}`;
 word `{words, read_as, means}`, `read_as` one of `movement`, `muscle`, `equipment`, `no_equipment`, `one_side`, `name`,

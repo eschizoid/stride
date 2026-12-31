@@ -852,7 +852,7 @@ sessions are not counted under it, and a month whose sessions lifted none, like 
 latest estimate and its trend, each with its reason where it has none; the direction mark beside each lift's sparkline
 in the tab's list is the trend's where there is one, else first against latest.
 
-### `stride exercises <words> [without=<words>]`
+### `stride exercises <words>... [without=<words>]...`
 
 _What could I do for pulls?_ The exercises of the library, the movements the window's lifts tab can show on the 3D body,
 that the words find, each with why it matched, the muscles it works with each one's share of its lead muscle, what it
