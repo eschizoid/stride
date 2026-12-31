@@ -1,3 +1,4 @@
+import Chrome
 import "fixtures/doctor-told.json" as doctor_told : Str
 import "fixtures/doctor-unjudged.json" as doctor_unjudged : Str
 import core.Sports
@@ -516,4 +517,17 @@ expect {
 	built = List.map(all, |f| { ..f, model: GateKit.builtin_model(f.model) })
 	ok(GateKit.measure, all) and ok(GateKit.builtin_measure, built)
 		and List.any(built, |f| Curve.has_records(f.model) and (Curve.story(f.model, GateKit.builtin_measure)).hidden != Drawn)
+}
+
+# At the default split and on every larger window, the bests card shows
+# at least three rows, or all it has, without a scroll.
+expect {
+	keep = List.keep_if(List.join([GateCurve.curve_models, GateCurve.story_models]), |f| Curve.has_records(f.model) and Chrome.keeps_charts(f.model.win))
+	!(List.is_empty(keep)) and List.all(
+		keep,
+		|f| {
+			s = Curve.story(f.model, GateKit.measure)
+			s.scroll.shown >= U64.min(3, s.scroll.total)
+		},
+	)
 }

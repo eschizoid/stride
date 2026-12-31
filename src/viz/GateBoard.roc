@@ -317,9 +317,19 @@ expect {
 # projection's key on the plot, the key naming only the days its range
 # draws. A board with no plan ahead draws no projection, no hollow bar,
 # and a key that says so. A band too short for the key drops it whole into
+<<<<<<< HEAD
 # the count.
 expect GateKit.all_named(
 	List.keep_if(GateBoard.board_models, |f| Str.contains(f.name, "event=")),
+||||||| b468b37e
+# the count.
+expect List.all(
+	List.keep_if(GateBoard.board_models, |f| Str.contains(f.name, "event=")),
+=======
+# the count, and a board whose plot gives way is not judged here.
+expect List.all(
+	List.keep_if(GateBoard.board_models, |f| Str.contains(f.name, "event=") and Board.plot_drawn(f.model)),
+>>>>>>> feat/shared-look
 	|f| {
 		keys = List.map(Board.marks(f.model), |m| m.key)
 		texts = List.map(Board.owned(f.model, GateKit.measure), |o| o.key)
@@ -843,5 +853,5 @@ expect {
 		} else {
 			Bool.True
 		}
-	List.all(GateBoard.board_models, ok) and List.any(GateBoard.board_models, |f| Board.plot_gone(f.model))
+	GateKit.all_named(GateBoard.board_models, ok) and List.any(GateBoard.board_models, |f| Board.plot_gone(f.model))
 }

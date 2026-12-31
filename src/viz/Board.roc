@@ -737,7 +737,11 @@ Board :: [].{
 	notes_band = |model| {
 		full = List.keep_if(List.map(key_notes, |n| { note: n, lines: key_lines(model, n) }), |e| !(List.is_empty(e.lines)))
 		total = List.fold(full, 0, |a, e| a + List.len(e.lines))
-		cap = total > band_most and plot_h_for(model, total, Bool.False) < plot_least
+		# on a window that keeps its charts but is not Full, every note past
+		# the first goes into the count before the plot falls under its goal
+		first_only = Chrome.keeps_charts(model.win) and narrow(model.win.w)
+		most = if (first_only) 0 else band_most
+		cap = (if (first_only) List.len(full) > 1 else total > band_most) and plot_h_for(model, total, Bool.False) < plot_least
 		kept =
 			if cap {
 				(
@@ -746,7 +750,7 @@ Board :: [].{
 						{ used: 0, open: Bool.True, out: [] },
 						|acc, e| {
 							n = List.len(e.lines)
-							if acc.open and (List.is_empty(acc.out) or acc.used + n <= band_most) {
+							if acc.open and (List.is_empty(acc.out) or acc.used + n <= most) {
 								{ used: acc.used + n, open: Bool.True, out: List.append(acc.out, e) }
 							} else {
 								{ ..acc, open: Bool.False }
