@@ -252,6 +252,15 @@ Db :: [].{
 	# the offset twin of BadZone: report it, do not guess it.
 	TimeMode : [Zone(Str, I64), FixedOffset(I64), BadZone(Str, I64), BadOffset(Str), Utc]
 
+	# whether today is read in UTC for want of a timezone and an offset,
+	# neither set
+	in_utc : TimeMode -> Bool
+	in_utc = |mode|
+		match mode {
+			Utc => Bool.True
+			_ => Bool.False
+		}
+
 	# a recognised IANA `timezone` anchors "today"; without one the day is a fixed
 	# offset at best, and UTC at worst
 	timezone_known : TimeMode -> Bool

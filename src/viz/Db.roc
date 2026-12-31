@@ -223,6 +223,7 @@ Db :: [].{
 	load_health! = DbHealth.load_health!
 	parse_health = DbHealth.parse_health
 	health_flagged = DbHealth.health_flagged
+	spoken = DbHealth.spoken
 
 	MapLine : DbMap.MapLine
 	RouteSession : DbMap.RouteSession

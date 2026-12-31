@@ -621,7 +621,8 @@ ReportHealth :: [].{
 			},
 		})?
 		rungs = Health.rung_ratios(rung_rows)
-		marks = Report.markers!(path, today)?
+		markers = Report.markers!(path, today)?
+		marks = markers.emitted
 		counts : Health.Counts
 		counts = {
 			activities: cov.total,
@@ -632,6 +633,7 @@ ReportHealth :: [].{
 			undateable: cov.undateable,
 			unrankable: cov.unrankable,
 			time_ok,
+			in_utc: Db.in_utc(mode),
 			strength_without_sets: (List.len(missing_sets)).to_i64_wrap(),
 			strength_unread_lines: List.fold(unread_sets, 0, |n, u| n + List.len(u.lines).to_i64_wrap()),
 			strength_unrated: strength_unrated.to_i64_wrap(),
@@ -663,7 +665,7 @@ ReportHealth :: [].{
 				Health.sync_area(counts),
 				Health.thresholds_area(units, Report.threshold_rows(units, thr_inputs), unthresholded, told_items),
 				Health.zones_area(marks.zone_check, by_setup),
-				Health.easy_area(marks.efficiency, marks.durability, marks.work_share),
+				Health.easy_area(marks.efficiency, marks.durability, marks.work_share, markers.unjudged_sports),
 			]
 		areas = areas_in(Metric)
 		screen_areas = areas_in(units_in.units)

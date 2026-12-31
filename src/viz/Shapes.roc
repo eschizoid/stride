@@ -1,8 +1,10 @@
 import core.Load
 import core.StrengthTrend
+import core.Say
 import "fixtures/doctor-beginner.json" as doctor_beginner : Str
 import "fixtures/doctor-indoor-runner.json" as doctor_indoor_runner : Str
 import "fixtures/doctor-new.json" as doctor_new : Str
+import "fixtures/doctor-awaiting.json" as doctor_awaiting : Str
 import "fixtures/doctor-nopower.json" as doctor_nopower : Str
 import "fixtures/doctor-phone-runner.json" as doctor_phone_runner : Str
 import "fixtures/doctor-easy-swimmer.json" as doctor_easy_swimmer : Str
@@ -45,6 +47,7 @@ import Health
 import Labels
 import Ramp
 import Scene
+import StateCoach
 import Settings
 import Strength
 import Theme
@@ -582,6 +585,7 @@ Shapes :: [].{
 		{ name: "beginner", json: doctor_beginner, empty: "" },
 		{ name: "indoor-runner", json: doctor_indoor_runner, empty: "" },
 		{ name: "new", json: doctor_new, empty: "" },
+		{ name: "awaiting streams", json: doctor_awaiting, empty: "" },
 		{ name: "nopower", json: doctor_nopower, empty: "" },
 		{ name: "phone-runner", json: doctor_phone_runner, empty: "" },
 		{ name: "easy-swimmer", json: doctor_easy_swimmer, empty: "" },
@@ -911,11 +915,15 @@ expect {
 			fs,
 			|f|
 				match List.get(f.model.career.spines, f.model.career.spine_idx) {
-					Ok(cur) => Str.contains(Career.strip_note(Metric, cur, ""), "unrated swims without heart rate go unscored") and Str.contains(Career.strip_note(Metric, cur, ""), "css test")
+					Ok(cur) => Str.contains(Career.strip_note(Metric, cur, ""), "unrated swims without heart rate go unscored") and Str.contains(Career.strip_note(Metric, cur, ""), "CSS test")
 					Err(_) => Bool.False
 				},
 		)
 }
+
+# Beside a coach agent no text the window draws names a stride command,
+# over every shape: each step reads in the coach's words (core Say).
+expect Shapes.failures(|f| List.keep_oks(Shapes.owned_of({ ..f.model, coach: { ..f.model.coach, on: Bool.True, found: Bool.True, agents: { claude: Bool.True, codex: Bool.False, agy: Bool.False } } }, GateKit.measure), |o| if (Say.names_command(o.key)) Ok("${o.key} names a stride command beside a coach") else Err(Clean)), Shapes.fixtures) == []
 
 # One pass over every shape in the window's face: the label gate (no two
 # texts overlap, none leaves its region or covers a shape but its own, the
@@ -1060,7 +1068,7 @@ expect {
 		and List.all(
 			widest,
 			|f|
-				match f.model.health.read {
+				match Db.spoken(Chrome.answers(f.model), f.model.health.read) {
 					Read(d) => {
 						absent = List.keep_if((Health.area_of(d, "THRESHOLDS")).items, |i| !(Str.is_empty(i.reason_code)))
 						!(List.is_empty(absent))
@@ -1194,7 +1202,7 @@ expect {
 	swim = at("easy-swimmer")
 	walk = at("walker")
 	List.len(swim) == 1 and List.len(walk) == 1
-		and List.all(swim, |f| (first_mark(f)).label == "WORK SHARE - swimming" and (first_mark(f)).value == "71% of each session working" and (first_mark(f)).sub == "swimming 71% of each swimming session, from 67% in September; longest continuous 4:38, from 4:42" and Str.contains(words(f), "WORK SHARE - swimming"))
+		and List.all(swim, |f| (first_mark(f)).label == "WORK SHARE - swimming" and (first_mark(f)).value == "swimming 71% of each session" and (first_mark(f)).sub == "from 67% in September; longest continuous 4:38, from 4:42" and Str.contains(words(f), "WORK SHARE - swimming"))
 		and List.all(walk, |f| (last_mark(f)).label == "WORK SHARE" and (last_mark(f)).value == "not measured yet" and (last_mark(f)).sub == "walking sessions are 90% work or more, trained without rests" and (last_mark(f)).next == "walking sessions with rests between their efforts measure it" and !(Str.contains(words(f), "0% of each session")))
 }
 
@@ -1327,6 +1335,21 @@ expect {
 expect {
 	models = List.join(List.map(List.keep_if(Shapes.lifts_fixtures, |f| f.empty == ""), |f| [f.model, GateLifts.moving(f.model, None), GateLifts.moving(f.model, Wrong("heels"))]))
 	List.all(models, |m| List.all([GateKit.measure, GateKit.builtin_measure], |face| List.all(Strength.scene(m, face), |p| !(Str.ends_with(p.item.text, "...")) and !(Str.ends_with(p.item.text, "…")))))
+}
+
+# A sentence names the coach only where an agent can answer: the panel on
+# with no agent found, with the shell chosen, or with an agent chosen that
+# is not on the PATH reads as having none
+expect {
+	m = GateKit.athlete_model(GateKit.first_athlete, GateKit.default_size)
+	claude = { claude: Bool.True, codex: Bool.False, agy: Bool.False }
+	on = { ..m, coach: StateCoach.searched_for({ ..m.coach, on: Bool.True, setting: On }, claude) }
+	st = on.settings.stored
+	chosen = |name| { ..on, settings: { ..on.settings, stored: { ..st, values: List.append(st.values, { key: "coach_agent", value: name }) } } }
+	none = { ..on, coach: StateCoach.searched_for(on.coach, { claude: Bool.False, codex: Bool.False, agy: Bool.False }) }
+	Chrome.answers(on) and Chrome.answers(chosen("claude")) and !(Chrome.answers(none)) and !(Chrome.answers(chosen("shell"))) and !(Chrome.answers(chosen("codex")))
+		and !(Chrome.answers({ ..on, coach: { ..on.coach, on: Bool.False } }))
+		and Chrome.first_run_text(Chrome.answers(chosen("shell"))) == Chrome.first_run_text(Bool.False)
 }
 
 # At the default window with the coach panel open at the default split,

@@ -1,6 +1,7 @@
 import rr.Color
 import rr.Draw
 import rr.Text
+import core.Say
 import Days
 import Db
 import DisplayScale
@@ -11,6 +12,7 @@ import NavIcons
 import Pane
 import Scene
 import Sync
+import StateCoach
 import Theme
 import Ui
 import Weeks
@@ -421,11 +423,12 @@ Chrome :: [].{
 	mark_x = |win_w, n, pill| if (labelled(win_w, n)) pill.x + nav_mark_x else pill.x + (pill.w - (nav_mark_w - nav_mark_x)) / 2.0
 
 	# The line a view writes where it would draw while the database holds no
-	# activity at all: the first run is what fills every view, and R loads
-	# what it wrote. A view whose own kind of session is missing names that
-	# session instead.
-	first_run_text : Str
-	first_run_text = "no activities yet - run stride setup in a terminal to connect Strava, then press R"
+	# activity at all: the first run is what fills every view, the coach
+	# running it beside a coach agent and a terminal without one, and U syncs
+	# and reloads whether or not that first run already synced. A view whose
+	# own kind of session is missing names that session instead.
+	first_run_text : Bool -> Str
+	first_run_text = |agent| Say.coach_or(agent, "no activities yet - ask the coach to connect Strava, then press U to sync", "no activities yet - `stride setup`, then press U to sync")
 
 	first_run : Ui.Model -> Bool
 	first_run = |model| List.is_empty(model.career_sports)
@@ -434,16 +437,24 @@ Chrome :: [].{
 	# none is scored yet: a database filled by `stride import`, which does not
 	# analyze, or synced before its first analyze. The series is empty exactly
 	# then, since analyze carries it through today.
-	no_scored_text : Str
-	no_scored_text = "no scored day yet - run stride analyze in a terminal to score your activities, then press R"
+	no_scored_text : Bool -> Str
+	no_scored_text = |agent| Say.coach_or(agent, "no scored day yet - ask the coach to score your activities, then press R", "no scored day yet - `stride analyze`, then press R")
 
 	unscored : Ui.Model -> Bool
 	unscored = |model| !(first_run(model)) and List.is_empty(model.data)
 
+	# Whether a coach agent can answer what a sentence asks of it: the panel
+	# offered and the agent config coach_agent picks found on the PATH, never
+	# the shell (StateCoach.answers). Every sentence that names the coach
+	# reads this; the coach chip and the panel keep their own rule (core
+	# Bus.coach_offered).
+	answers : Ui.Model -> Bool
+	answers = |model| StateCoach.answers(model.coach, (List.first(List.keep_if(model.settings.stored.values, |v| v.key == "coach_agent"))).map_ok(|v| v.value) ?? "")
+
 	# what a view that reads scored days writes when it has nothing to draw:
 	# the first run, the analyze still owed, or the view's own missing kind
 	empty_line : Ui.Model, Str -> Str
-	empty_line = |model, own| if (first_run(model)) first_run_text else if (unscored(model)) no_scored_text else own
+	empty_line = |model, own| if (first_run(model)) first_run_text(answers(model)) else if (unscored(model)) no_scored_text(answers(model)) else own
 
 	# The note a view drawing load or fitness writes beside it when the
 	# sessions it draws include approximated ones (Db.Filled): the engine
@@ -462,11 +473,11 @@ Chrome :: [].{
 		if n == 0 {
 			""
 		} else if scaled == 0 {
-			"includes ${sessions} scored from your usual effort"
+			"includes ${sessions} scored from your usual load for the sport"
 		} else if scaled == n {
 			"includes ${sessions} scored from heart rate and your ratings"
 		} else {
-			"includes ${sessions} scored from your usual effort or ratings"
+			"includes ${sessions} scored from your usual load for the sport, or from your ratings"
 		}
 	}
 
@@ -484,7 +495,7 @@ Chrome :: [].{
 	seed_note : Db.Seed, I64 -> Str
 	seed_note = |seed, back|
 		if seed.seed > 0.0 and seed.age - back < 90 {
-			"fitness and fatigue start at ${Db.reading(F64.to_f32_wrap(seed.seed))} on ${seed.first}, seeded from the history's first four weeks"
+			Say.history_start(seed.first, Db.reading(F64.to_f32_wrap(seed.seed)))
 		} else {
 			""
 		}
@@ -966,19 +977,20 @@ expect {
 }
 
 # the filled note: nothing for none, one session in the singular, more in
-# the plural, the sport's word on a view of one sport, the usual effort and
-# the scaled heart rate each alone, and both as one count naming both
+# the plural, the sport's word on a view of one sport, the usual load for
+# the sport and the scaled heart rate each alone, and both as one count
+# naming both
 expect {
 	usual = |n| List.repeat({ sport: "Walk", day: "2026-11-10", scaled: False }, n)
 	scaled = |n| List.repeat({ sport: "WeightTraining", day: "2026-11-10", scaled: True }, n)
 	Chrome.filled_note([], "") == ""
 		and Chrome.filled_note([], "walking") == ""
-		and Chrome.filled_note(usual(1), "") == "includes 1 session scored from your usual effort"
-		and Chrome.filled_note(usual(35), "") == "includes 35 sessions scored from your usual effort"
-		and Chrome.filled_note(usual(34), "walking") == "includes 34 walking sessions scored from your usual effort"
+		and Chrome.filled_note(usual(1), "") == "includes 1 session scored from your usual load for the sport"
+		and Chrome.filled_note(usual(35), "") == "includes 35 sessions scored from your usual load for the sport"
+		and Chrome.filled_note(usual(34), "walking") == "includes 34 walking sessions scored from your usual load for the sport"
 		and Chrome.filled_note(scaled(1), "lifting") == "includes 1 lifting session scored from heart rate and your ratings"
 		and Chrome.filled_note(scaled(12), "") == "includes 12 sessions scored from heart rate and your ratings"
-		and Chrome.filled_note(List.concat(scaled(12), usual(1)), "") == "includes 13 sessions scored from your usual effort or ratings"
+		and Chrome.filled_note(List.concat(scaled(12), usual(1)), "") == "includes 13 sessions scored from your usual load for the sport, or from your ratings"
 }
 
 # filled sessions count between their bounds, both inclusive, and an empty

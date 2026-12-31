@@ -299,8 +299,8 @@ expect {
 expect {
 	swims = [work_at("2026-06-02", "Swim", "", 1500, 2400, 300), unread_at("2026-06-03", "Swim", "too_sparse"), unread_at("2026-06-10", "Swim", "too_sparse"), unread_at("2026-06-17", "Swim", "too_sparse"), unread_at("2026-06-20", "Swim", "no_streams")]
 	mixed = List.append(swims, unread_at("2026-06-24", "Swim", "no_signal"))
-	CareerWork.no_share_note(swims) == "3 of 4 sessions have no share - not read: most samples lie further apart than the longest gap stride bridges"
-		and CareerWork.no_share_note(mixed) == "4 of 5 sessions have no share, 3 of them - not read: most samples lie further apart than the longest gap stride bridges"
+	CareerWork.no_share_note(swims) == "3 of 4 sessions have no share - swimming or resting: can't tell - the recording's points are too far apart to read"
+		and CareerWork.no_share_note(mixed) == "4 of 5 sessions have no share, 3 of them - swimming or resting: can't tell - the recording's points are too far apart to read"
 		and CareerWork.no_share_note(List.take_first(swims, 1)) == ""
 		and !(Str.contains(CareerWork.no_share_note(mixed), "0 %"))
 }

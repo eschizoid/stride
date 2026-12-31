@@ -3,6 +3,7 @@ import rr.Draw
 import Marks
 import core.Fmt
 import core.Sports
+import core.Say
 import core.Units
 import core.Weather
 import Chart
@@ -208,7 +209,7 @@ Plan :: [].{
 	today_card = |model| {
 		plan = model.plan.rows
 		win_w = model.win.w
-		none = if (Chrome.first_run(model)) Chrome.first_run_text else no_plan_text
+		none = if (Chrome.first_run(model)) Chrome.first_run_text(Chrome.answers(model)) else no_plan_text
 		blank = { day: "", wi: -1, typ: "", detail: none, rationale: "", status: "open", reason: "", today: Bool.False, past: Bool.False, done_day: "", act_name: "", act_secs: 0, act_load: 0, act_load_known: Bool.False, sub_id: 0, sub_name: "", tgt_reps: 0, tgt_dur_s: 0, tgt_watts: 0.0, tgt_lit: "", tgt_res: "", det_reps: 0, det_dur_s: 0, det_watts: 0.0, day_load_known: Bool.False, day_load: 0.0 }
 		today = List.fold(plan, blank, |acc, p| if (p.today and kind_of(p) != Unlinked) p else acc)
 		outcome = result_text(today)
@@ -445,7 +446,15 @@ Plan :: [].{
 	count_of = |n, noun| if (n == 1) "1 ${noun}" else "${Db.grouped(n)} ${noun}s"
 
 	unscored_week_text : Str
-	unscored_week_text = "this week's load is not scored yet - run stride analyze in a terminal, then press R"
+	unscored_week_text = "this week's load is not scored yet - `stride analyze`, then press R"
+
+	# the strip as the window says it: its step in the coach's words beside
+	# a coach agent, and as a terminal step without one (core Say)
+	strip_said : Ui.Model -> Str
+	strip_said = |model| {
+		s = strip_text(model.plan.week_tss)
+		if (s == unscored_week_text) Say.coach_or(Chrome.answers(model), "this week's load is not scored yet - ask the coach to score your activities, then press R", s) else s
+	}
 
 	# the coach corner's lines: none until a directive exists, the newest
 	# directive once one does, and a failed read of the bus said as such
@@ -817,7 +826,7 @@ Plan :: [].{
 		# directive.
 		foot = List.join([
 			# the week's load line, cut to one line of the card with three dots
-			if (Chrome.first_run(model)) [] else [fix(Scene.data(Str.join_with(Wrap.fit(strip_text(model.plan.week_tss), Wrap.cols_for((ladder_box(model)).w - 2.0 * Theme.card_pad, 7.8), 1), ""), 13.0, ink_muted), day_x, strip_y(win_h), Left, ladder_box(model))],
+			if (Chrome.first_run(model)) [] else [fix(Scene.data(Str.join_with(Wrap.fit(strip_said(model), Wrap.cols_for((ladder_box(model)).w - 2.0 * Theme.card_pad, 7.8), 1), ""), 13.0, ink_muted), day_x, strip_y(win_h), Left, ladder_box(model))],
 			List.map(coach_lines(model.bus_note), |ln| fix(Scene.data(ln, 11.0, ink_faint), 36.0, win_h - 66.0, Left, panel)),
 			Chrome.foot(model, measure, hint_text),
 		])
@@ -1009,7 +1018,7 @@ Plan :: [].{
 	# session scored with no load model is counted beside the sum, or stands
 	# in for it when no session of the week has a load
 	expect strip_text({ ..Db.no_week_load, this: 74, last: 1702, sessions: 3 }) == "74 load this week (last 1,702)"
-	expect strip_text({ ..Db.no_week_load, last: 1702, analyzed: Bool.False, sessions: 1 }) == "this week's load is not scored yet - run stride analyze in a terminal, then press R"
+	expect strip_text({ ..Db.no_week_load, last: 1702, analyzed: Bool.False, sessions: 1 }) == unscored_week_text
 	expect strip_text({ ..Db.no_week_load, this: 12, last: 55, sessions: 2, unscored: 1 }) == "12 load this week, 1 session unscored (last 55)"
 	expect strip_text({ ..Db.no_week_load, this: 12, last: 55, sessions: 4, unscored: 2 }) == "12 load this week, 2 sessions unscored (last 55)"
 	expect strip_text({ ..Db.no_week_load, last: 55, sessions: 1, unscored: 1 }) == "1 session this week, load unscored (last 55)"

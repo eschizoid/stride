@@ -1158,6 +1158,10 @@ told_stories() {
       told_one strapless-easy "$week" "row 6000m/24:00" "ride 20m/200W"
       ;;
     strapless-runner)
+      # doctor's easy-work step names the told effort of the one sport that
+      # waits, with a real example, never the form's blank words
+      step="$(HOME="$home" STRIDE_FORMAT=json "$cli" doctor 2> /dev/null | jq -r '[.data.areas[] | select(.area == "EASY WORK") | .items[] | select(.reason_code == "split_unjudged") | .next | contains("with your own numbers: `stride tell run 5k/25:00`")] | "\(length):\(all)"')"
+      [ "$step" = "2:true" ] || fail "doctor's easy-work step does not name a run's told effort for both markers ($step)"
       # her recovery jogs pass the pace contrast, so her windows derive an
       # unjudged threshold pace slower than her easy runs: the split read
       # against it is not known, never hard; a told 5 km settles it, and
@@ -1609,7 +1613,7 @@ $unlike"
     # is read by was not recorded
     row_id="$(sqlite3 "$db" "SELECT id FROM activities WHERE sport_type = 'Rowing' ORDER BY start_local LIMIT 1")"
     row_work="$(run activity "$row_id" 2> "$fx/activity-row.log" | grep '^work ' || true)"
-    [ "$row_work" = "work   not read: no stroke-rate stream, nor a distance stream from an erg's monitor (a total distance alone places no stroke)" ] || fail "activity $row_id does not say her row was recorded without the signal a row is read by (work line: '$row_work')"
+    [ "$row_work" = "work   rowing or resting: can't tell - no stroke rate was recorded, nor a distance from an erg's monitor" ] || fail "activity $row_id does not say her row was recorded without the signal a row is read by (work line: '$row_work')"
     # her fitness per sport, as `summary` reports it: her runs (two a week)
     # and her rides (one) each carry a fitness of their own, the riding one
     # smaller than the running one, and every family she trains is inside
@@ -1638,7 +1642,7 @@ $unlike"
     # windows: doctor's running row and each point of her pace curve carry
     # the span, and the curve names it in its sentence
     run pace-curve 90 Run --json > "$fx/pace-curve.json" 2> "$fx/pace-curve.log" || fail "stride pace-curve 90 Run --json failed"
-    spanned="$(jq -r '[.data.thresholds[] | select(.sport == "Run") | .best_span_s > 1200] | map(tostring) | join(",")' "$fx/doctor.json"),$(jq -r '.data | [(.points | length > 0 and all(.span_s > .dur_s)), (.bests_span_note | startswith("Read between a sparse recording"))] | map(tostring) | join(",")' "$fx/pace-curve.json")"
+    spanned="$(jq -r '[.data.thresholds[] | select(.sport == "Run") | .best_span_s > 1200] | map(tostring) | join(",")' "$fx/doctor.json"),$(jq -r '.data | [(.points | length > 0 and all(.span_s > .dur_s)), (.bests_span_note | startswith("Your recordings have few points"))] | map(tostring) | join(",")' "$fx/pace-curve.json")"
     [ "$spanned" = "true,true,true" ] || fail "her bests' spans are not carried to doctor's running row, the pace curve's points and its sentence: $spanned"
     # the athlete, not each session, decides: a 5 km test on her run 37
     # days ago (1031), early in the window's later half, scores every
@@ -1682,7 +1686,7 @@ $unlike"
     # its threshold reason her treadmill runs' alone: two weeks of them
     # against the two before, and none of them hard
     run pace-curve 14 Run treadmill --json > "$fx/pace-tread.json" 2> "$fx/pace-tread.log" || fail "stride pace-curve 14 Run treadmill --json failed"
-    tread="$(jq -r '.data | [.sport, .setting, (.points | length > 0 and all(.span_s > .dur_s)), (.bests_span_note | startswith("Read between a sparse recording")), .efficiency.known, .efficiency.setting, .threshold_reason_code] | map(tostring) | join(",")' "$fx/pace-tread.json")"
+    tread="$(jq -r '.data | [.sport, .setting, (.points | length > 0 and all(.span_s > .dur_s)), (.bests_span_note | startswith("Your recordings have few points")), .efficiency.known, .efficiency.setting, .threshold_reason_code] | map(tostring) | join(",")' "$fx/pace-tread.json")"
     [ "$tread" = "Run,treadmill,true,true,true,indoor,none_hard" ] || fail "her treadmill curve is not her treadmill runs' (sport, setting, spans read between samples, sentence, efficiency known, its place, threshold reason: $tread)"
     # her road curve over 90 days is her road runs' alone: its 20 minutes
     # are the fastest a road run of hers stored in that window
@@ -1825,7 +1829,7 @@ $uncss"
     long_t="$(printf '%d:%02d' $((long_s / 60)) $((long_s % 60)))"
     run pace-curve 90 Swim --json > "$fx/pace-swim.json" 2> "$fx/pace-swim.log" || fail "stride pace-curve 90 Swim --json failed"
     run pace-curve 90 Swim > "$fx/pace-swim.txt" 2> "$fx/pace-swim-screen.log" || fail "stride pace-curve 90 Swim failed"
-    lapped="$(jq -r --argjson s "$long_s" --arg t "$long_t" '.data | [([.points[] | select(.dur_s == 600 or .dur_s == 1200) | .span_s == $s] | length == 2 and all), (.bests_span_note | contains("Read from a swim'"'"'s laps, which record only their average: ") and contains("the 20-minute best over \($t)")), ([.points[] | select(.span_s == .dur_s) | "the \(.dur_s / 60)-minute best"] as $own | .bests_span_note as $n | all($own[]; . as $b | $n | contains($b) | not))] | map(tostring) | join(",")' "$fx/pace-swim.json"),$(grep -c "the 20-minute best over $long_t" "$fx/pace-swim.txt" || true)"
+    lapped="$(jq -r --argjson s "$long_s" --arg t "$long_t" '.data | [([.points[] | select(.dur_s == 600 or .dur_s == 1200) | .span_s == $s] | length == 2 and all), (.bests_span_note | (capture("Swims record only each lap'"'"'s average, so (these bests are|this best is) measured over (?<s>[^.]*?) of moving time") | .s | gsub(" and "; ", ") | split(", ")) | index($t) != null), ([.points[] | select(.span_s == .dur_s) | "\(.dur_s / 60)"] as $own | (.bests_span_note | capture("rather than exactly (?<m>[^.]*) minute").m | gsub(" and "; ", ") | split(", ")) as $n | all($own[]; . as $b | $n | index($b) == null))] | map(tostring) | join(",")' "$fx/pace-swim.json"),$(grep -c "measured over .*$long_t" "$fx/pace-swim.txt" || true)"
     [ "$lapped" = "true,true,true,1" ] || fail "her bests inside the $long_t lap do not say they cover it in pace-curve's points, sentence and screen ($lapped): $(jq -c '.data | {points, bests_span_note}' "$fx/pace-swim.json")"
   fi
   # Each sport the work reader reads by its GPS distance alone: the
@@ -1848,7 +1852,7 @@ $unworked"
       unread="$(sqlite3 "$db" "SELECT COUNT(*) FROM activity_metrics WHERE activity_id IN ($((base_id + 2000)), $((base_id + 2001)), $((base_id + 2002))) AND work_basis IS NULL AND work_reason = 'too_sparse'")"
       [ "$unread" = 3 ] || fail "$unread of her three lake swims store no work share for being too sparse"
       lake_work="$(run activity $((base_id + 2000)) 2> "$fx/activity-lake.log" | grep '^work ' || true)"
-      [ "$lake_work" = "work   not read: most samples lie further apart than the longest gap stride bridges" ] || fail "activity $((base_id + 2000)) does not say her lake swim is too sparse to read (work line: '$lake_work')"
+      [ "$lake_work" = "work   swimming or resting: can't tell - the recording's points are too far apart to read" ] || fail "activity $((base_id + 2000)) does not say her lake swim is too sparse to read (work line: '$lake_work')"
       ;;
     walker)
       unworked="$(sqlite3 "$fx/fixture.sqlite" "ATTACH '$db' AS h; $(walk_work_check)")" || fail "the walk work check's SQL failed"

@@ -74,9 +74,27 @@ Health :: [].{
 	cards_top : Scene.Measure, F32 -> F32
 	cards_top = |measure, win_w| Theme.body_top + (Chrome.title_row(measure, win_w, title_text, [])).drop
 
-	# a line wrapped between words to a width (Wrap.to_room)
+	# a line wrapped between words to a width (Wrap.to_room), the age
+	# formula's words ("208 - 0.7 x your age of 40 = 180 bpm") kept on one
+	# line where a line holds them
 	wrap_to : Scene.Measure, Str, F32, Scene.Face, F32 -> List(Str)
-	wrap_to = |measure, s, size, face, room| Wrap.to_room(measure, s, size, face, room)
+	wrap_to = |measure, s, size, face, room| {
+		ps = Wrap.phrases(s)
+		start = List.find_first_index(ps, |p| Str.starts_with(p, "208"))
+		ends = |i| List.find_first_index(List.drop_first(ps, i), |p| Str.contains(p, "bpm"))
+		match start {
+			Ok(i) if measure(s, size, face) > room =>
+				match ends(i) {
+					Ok(n) => {
+						formula = Str.join_with(List.sublist(ps, { start: i, len: n + 1 }), " ")
+						if (measure(formula, size, face) <= room) Wrap.wrap_phrases(measure, List.join([List.take_first(ps, i), [formula], List.drop_first(ps, i + n + 1)]), size, face, room)
+						else Wrap.to_room(measure, s, size, face, room)
+					}
+					Err(_) => Wrap.to_room(measure, s, size, face, room)
+				}
+			_ => Wrap.to_room(measure, s, size, face, room)
+		}
+	}
 
 	# One text a block writes, placed from the block's top left: its words,
 	# size, face and colour.
@@ -108,11 +126,13 @@ Health :: [].{
 
 	# ── the tiles ──────────────────────────────────────────────────────────
 	# What a card writes under its verdict: the area's summary, and for the
-	# data areas each thing found as its label and value. THRESHOLDS and
-	# ZONES name theirs in the lists under the cards.
+	# data areas each thing found as its label and value, the unrated
+	# sessions with the step that rates them, and a run of sessions with no
+	# heart rate as its evidence and what fills it. THRESHOLDS and ZONES name
+	# theirs in the lists under the cards.
 	card_texts : Db.HealthArea -> List(Str)
 	card_texts = |a| {
-		found = if (a.area == "THRESHOLDS" or a.area == "ZONES") [] else List.map(a.items, |i| "${i.label}: ${i.value}")
+		found = if (a.area == "THRESHOLDS" or a.area == "ZONES") [] else List.map(a.items, |i| if (i.label == "ratings" and i.next != "") "${i.label}: ${i.value} - ${i.next}" else if (i.label == "heart rate" and i.evidence != "") "${i.evidence} - ${i.next}" else "${i.label}: ${i.value}")
 		List.concat([a.summary], found)
 	}
 
@@ -269,8 +289,13 @@ Health :: [].{
 		whole = |p| ((p.round_to_i64_try()) ?? 0).to_str()
 		if ws.known {
 			said = (item_of(area_of(d, "EASY WORK"), "work share")).map_ok(|i| i.evidence) ?? ""
-			sub = if (Str.is_empty(said)) "from ${whole(ws.early_pct)}% in the earlier half of 90 days" else said
-			{ label: "WORK SHARE - ${ws.name}", value: "${whole(ws.late_pct)}% of each session working", color: Theme.ctl_c, sub, next: "" }
+			verb = (List.first(Str.split_on(said, " "))) ?? ""
+			sub = match Str.split_first(said, ", ") {
+				Ok(s) => s.after
+				Err(_) => if (Str.is_empty(said)) "from ${whole(ws.early_pct)}% in the earlier half of 90 days" else said
+			}
+			value = if (Str.is_empty(verb)) "${whole(ws.late_pct)}% of each session working" else "${verb} ${whole(ws.late_pct)}% of each session"
+			{ label: "WORK SHARE - ${ws.name}", value, color: Theme.ctl_c, sub, next: "" }
 		} else {
 			{ label: "WORK SHARE", value: "not measured yet", color: Theme.ink_muted, sub: if (Str.is_empty(ws.reason)) no_reason else ws.reason, next: ws.next }
 		}
@@ -287,9 +312,18 @@ Health :: [].{
 		neither = !(e.known) and !(du.known)
 		eff =
 			if e.known {
-				value = "${signed_pct(e.delta_pct)} ${if (e.lens == "power") "power" else "speed"} per heartbeat"
+				per = "${if (e.lens == "power") "power" else "speed"} per heartbeat"
+				bare = if (signed_pct(e.delta_pct) == "0%") "${per} about the same" else "${signed_pct(e.delta_pct)} ${per}"
 				ev = (item_of(easy, "efficiency")).map_ok(|i| i.evidence) ?? ""
-				{ label: "EFFICIENCY - ${e.name}", value, color: Theme.ctl_c, sub: after(ev, value), next: "" }
+				# the span the change is over goes in the headline, so it never reads
+				# as power's change against the 90 days before
+				parts = Str.split_on(ev, " since ")
+				span = match List.last(parts) {
+					Ok(s) if List.len(parts) > 1 => { since: " since ${s}", rest: Str.join_with(List.drop_last(parts, 1), " since ") }
+					_ => { since: "", rest: ev }
+				}
+				value = "${bare}${span.since}"
+				{ label: "EFFICIENCY - ${e.name}", value, color: Theme.ctl_c, sub: after(span.rest, "${signed_pct(e.delta_pct)} ${per}"), next: "" }
 			} else {
 				# doctor's reason when it names one, as the marker or as the
 				# area's efficiency item carries it
@@ -554,7 +588,7 @@ Health :: [].{
 	# thresholds list anywhere else
 	list_under : Ui.Model, F32, F32 -> U64
 	list_under = |model, x, y|
-		match model.health.read {
+		match Db.spoken(Chrome.answers(model), model.health.read) {
 			Read(d) => {
 				ls = lists(model, Scene.measure_of(model), d)
 				if (List.len(ls) > 1 and ((List.get(ls, 1)).map_ok(|l| Marks.inside(x, y, l.panel)) ?? Bool.False)) 1 else 0
@@ -569,7 +603,7 @@ Health :: [].{
 	scrolled : Ui.Model, F32, F32, I64, I64 -> { thr : U64, easy : U64 }
 	scrolled = |model, x, y, wheel, keys| {
 		measure = Scene.measure_of(model)
-		match model.health.read {
+		match Db.spoken(Chrome.answers(model), model.health.read) {
 			Read(d) => {
 				ls = lists(model, measure, d)
 				last = |i| (List.get(ls, i)).map_ok(|l| Scroll.last_offset(heights(l), l.room.bottom - l.room.top)) ?? 0
@@ -594,7 +628,7 @@ Health :: [].{
 	waiting_text = "reading what stride knows about your data"
 
 	unread_text : Str -> Str
-	unread_text = |why| "stride doctor could not be read: ${why} - press R to try again"
+	unread_text = |why| "the health check could not be read: ${why} - press R to try again"
 
 	block_labels : Scene.Measure, Block, F32, F32, Labels.Rect -> List(Labels.Label(Scene.Item))
 	block_labels = |measure, b, x, y, region| List.map(b.lines, |l| Scene.fixed(measure, { text: l.text, size: l.size, color: l.color, face: l.face, prep: Fresh }, { x: x + l.x, y: y + l.y, align: Left }, region))
@@ -607,7 +641,7 @@ Health :: [].{
 		foot = Chrome.foot(model, measure, hint_text)
 		note = |t| List.map_with_index(wrap_to(measure, t, 13.0, Data, content_w(ww)), |l, i| Scene.fixed(measure, Scene.data(l, 13.0, Theme.ink_muted), { x: Theme.edge_l, y: cards_top(measure, ww) + U64.to_f32(i) * 17.0, align: Left }, panel))
 		body =
-			match model.health.read {
+			match Db.spoken(Chrome.answers(model), model.health.read) {
 				Unasked => note(waiting_text)
 				Unread(why) => note(unread_text(why))
 				Read(d) =>
@@ -640,7 +674,7 @@ Health :: [].{
 	# every dot the tab draws, with its key and its centre
 	dots : Ui.Model, Scene.Measure -> List({ key : Str, x : F32, y : F32, color : Color.Rgba })
 	dots = |model, measure|
-		match model.health.read {
+		match Db.spoken(Chrome.answers(model), model.health.read) {
 			Read(d) =>
 				List.concat(
 					List.join(List.map(cards(model, measure, d), |c| List.map(c.block.dots, |dt| { key: "${c.key}'s dot", x: c.box.x + dt.x, y: c.box.y + dt.y, color: dt.color }))),
@@ -654,7 +688,7 @@ Health :: [].{
 	# lists' cards, on a narrow one the boxes its one list shows
 	boxes : Ui.Model, Scene.Measure -> List(Labels.Mark)
 	boxes = |model, measure|
-		match model.health.read {
+		match Db.spoken(Chrome.answers(model), model.health.read) {
 			Read(d) =>
 				List.concat(
 					List.map(cards(model, measure, d), |c| { key: c.key, box: c.box }),
@@ -675,7 +709,7 @@ Health :: [].{
 
 	shapes : Ui.Model, Scene.Measure -> List(Marks.Shape)
 	shapes = |model, measure|
-		match model.health.read {
+		match Db.spoken(Chrome.answers(model), model.health.read) {
 			Read(d) =>
 				List.join([
 					Marks.boxes(boxes(model, measure)),
@@ -730,8 +764,8 @@ expect {
 		and (first(base)).sub == "doctor gave no reason"
 }
 
-# doctor's efficiency reason reaches the window, and a doctor that gives
-# none reads with an empty one
+# doctor's efficiency reason reaches the window with its marks, for the view
+# to say plainly, and a doctor that gives none reads with an empty one
 expect {
 	of = |eff| "{\"schema_version\":\"4\",\"data\":{\"areas\":[],\"markers\":{\"durability\":{\"drift_pct\":0,\"held\":false,\"known\":false,\"reason\":\"\"},\"efficiency\":${eff},\"zone_check\":{\"known\":false,\"z4_start\":0}},\"verdict\":\"\"}}"
 	reason = |h|
@@ -739,6 +773,20 @@ expect {
 			Read(d) => d.markers.efficiency.reason
 			_ => "unread"
 		}
-	reason(Db.parse_health(of("{\"delta_pct\":0,\"known\":false,\"lens\":\"power\",\"name\":\"cycling\",\"reason\":\"too few `steady` rides\",\"reason_code\":\"too_few\"}"))) == "too few steady rides"
+	reason(Db.parse_health(of("{\"delta_pct\":0,\"known\":false,\"lens\":\"power\",\"name\":\"cycling\",\"reason\":\"too few `steady` rides\",\"reason_code\":\"too_few\"}"))) == "too few `steady` rides"
 		and reason(Db.parse_health(of("{\"delta_pct\":0,\"known\":false,\"lens\":\"\",\"name\":\"\"}"))) == ""
+}
+
+# the age formula stays on one line where the zone check's summary wraps
+# and a line holds it, and on a card narrower than the formula, as the five
+# area cards of the default window are, it breaks between words
+expect {
+	measure = |t, _size, _face| U64.to_f32(Str.count_utf8_bytes(t)) * 7.0
+	said = "from Tanaka's age formula: 208 - 0.7 x your age of 40 = 180 bpm; zone 4 starts at 153 bpm"
+	lines = |room| Health.wrap_to(measure, said, 11.0, Data, room)
+	card = (Health.content_w(980.0) - 4.0 * 16.0) / 5.0 - 2.0 * 16.0
+	List.len(lines(300.0)) > 1 and List.any(lines(300.0), |l| Str.contains(l, "208 - 0.7 x your age of 40 = 180 bpm"))
+		and measure("208 - 0.7 x your age of 40 = 180 bpm", 11.0, Data) > card
+		and List.all(lines(card), |l| measure(l, 11.0, Data) <= card)
+		and Str.join_with(lines(card), " ") == said
 }

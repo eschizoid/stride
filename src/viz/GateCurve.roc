@@ -3,6 +3,8 @@ import "fixtures/doctor-told.json" as doctor_told : Str
 import "fixtures/doctor-unjudged.json" as doctor_unjudged : Str
 import core.Sports
 import core.Bus
+import core.Say
+import Chrome
 import BestsNote
 import Chart
 import Curve
@@ -130,7 +132,7 @@ GateCurve :: [].{
 		pace = Str.starts_with(m.curve.family, "pace:")
 		why = if (pace) "best 20 minutes 6:40 ${Curve.col_unit("pace:Run", Metric)}, with 0:00 above zone 3 at most; a threshold pace needs 5:00 there in one of them" else "best 20 minutes 108 W, with 0:10 above zone 3 at most; an FTP needs 5:00 there in one of them"
 		next = if (pace) "one 20-minute effort with 5:00 above zone 3 sets it, or a marked test: `stride mark <id> 5k`" else "one 20-minute effort with 5:00 above zone 3 sets it, or a marked test: `stride mark <id> ftp20`"
-		span = if (pace) "Read between a sparse recording's samples: the 5-minute best over 5:13, the 10-minute best over 10:06, the 20-minute best over 20:17 of moving time." else ""
+		span = if (pace) "Your recordings have few points, so these bests are measured over 5:13, 10:06 and 20:17 of moving time rather than exactly 5, 10 and 20 minutes." else ""
 		{ ..m, curve: { ..m.curve, info: { ..m.curve.info, thr: 0.0, why, next, easy_only: Bool.True, span_note: span, test: { value: 0.0, kind: "none", date: "none" }, from_test: Bool.False, fit: { cp: 0.0, w_prime: 0.0, r2: 0.0, points: 3.0, ok: Bool.True } } } }
 	}
 
@@ -209,12 +211,12 @@ expect {
 		and shows("Test due: FTP now ") and shows("Your 5, 10 and 20-minute bests of the last 60 days were not flat out.") and shows("Too few hard 5 to 20-minute efforts in the last 90 days")
 		and shows("Set by your test on 10-27.")
 		and shows("no test due") and shows("Critical power ")
-		and shows("a marked test: stride mark <id> 5k") and shows("a marked test: stride mark <id> ftp20") and shows("Read between a sparse recording's samples: the 5-minute best over 5:13")
+		and shows("a 5K test you mark - in a terminal: stride mark <id> 5k") and shows("a 20-minute test you mark - in a terminal: stride mark <id> ftp20") and shows("Your recordings have few points, so these bests are measured over 5:13")
 		and shows("the 90 days before: no runs with a recorded pace")
 		and List.any(models, |f| List.any(Curve.scene(f.model, GateKit.measure), |p| p.item.text == "same"))
 		and (shows(" is where it was.") or shows(" are where they were.") or shows(" held at ")) and shows(" is down") and shows(" is up") and shows(" is faster")
 		and shows("Nothing in the 90 days before to compare with")
-		and shows("would bring the") and shows("would put a best on the curve")
+		and (shows("so the curve is flat from") or shows("Every duration from") or shows("Nothing fell against") or shows("so the curve has none there"))
 		and shows("Your FTP could not be read from stride")
 		and shows("From your best 20 minutes of the last 60 days, higher than your test on 10-27.")
 		and shows("stand up paddling")
@@ -434,13 +436,13 @@ expect {
 expect {
 	fresh = List.keep_if(GateCurve.story_models, |f| Str.ends_with(f.name, " new athlete") and Curve.has_records(f.model))
 	said = |f| (Curve.story(f.model, GateKit.measure)).said.bullets
-	tells = |f| List.any(said(f), |b| Str.starts_with(b, "Tell stride one recent best effort"))
+	tells = |f| List.any(said(f), |b| Str.starts_with(b, "Tell stride one recent race or best time"))
 	sport = |f| Curve.told_sport(f.model.curve.shown.fam)
 	asked = |f| { ..f, model: { ..f.model, curve: { ..f.model.curve, owed: [] } } }
 	reasons = List.keep_if(GateCurve.story_models, |f| Str.ends_with(f.name, " engine reason") and Curve.has_records(f.model))
 	!(List.is_empty(fresh))
 		and List.any(fresh, |f| sport(f) != "")
-		and List.all(fresh, |f| if (sport(f) == "") !(tells(f)) else List.len(said(f)) == 2 and List.last(said(f)) == Ok(BestsNote.sentence(Curve.tell_words(sport(f)))))
+		and List.all(fresh, |f| if (sport(f) == "") !(tells(f)) else List.len(said(f)) == 2 and List.last(said(f)) == Ok(BestsNote.sentence(Say.step_marked(Chrome.answers(f.model), Curve.tell_words(sport(f))))))
 		and List.all(fresh, |f| !(tells(asked(f))))
 		and !(List.is_empty(reasons)) and List.all(reasons, |f| !(tells(f)))
 }
@@ -465,8 +467,8 @@ expect {
 expect {
 	d = Db.parse_health(doctor_unjudged)
 	words = Curve.unjudged_words_of("pace:Run", d)
-	List.len(words) == 3
-		and List.first(words).map_ok(|w| Str.starts_with(w, "from your best 20 minutes in 60 days") and Str.ends_with(w, "none of them judged by heart rate")) == Ok(Bool.True)
+	List.len(words) == 2
+		and List.first(words).map_ok(|w| Str.starts_with(w, "from your best 20 minutes in 60 days") and Str.ends_with(w, "on runs with too little heart rate to judge them")) == Ok(Bool.True)
 		and List.any(words, |w| Str.contains(w, "stride tell run"))
 		and Curve.unjudged_words_of("Ride", d) == []
 		and Curve.unjudged_words_of("pace:Run", Unasked) == []
@@ -517,4 +519,31 @@ expect {
 expect {
 	keep = List.keep_if(List.join([GateCurve.curve_models, GateCurve.story_models]), |f| Curve.has_records(f.model) and Chrome.keeps_charts(f.model.win))
 	!(List.is_empty(keep)) and GateKit.all_named(keep, |f| (Curve.story(f.model, GateKit.measure)).plot.h >= 100.0 - 0.5)
+}
+
+# Every row of a scrolling bests card can be read: from each offset the
+# card takes, at the views' shares beside the coach panel, it shows at
+# least one whole row, a note's tall one too, unless the card has given way
+expect {
+	beside = List.map(
+		List.keep_if(List.concat(GateCurve.curve_models, GateCurve.story_models), |f| f.model.win.w <= 500.0 and f.model.curve.shown.days == 90 and Curve.has_records(f.model)),
+		|f| f,
+	)
+	blank = List.keep_if(
+		beside,
+		|f| {
+			s = Curve.story(f.model, GateKit.measure)
+			s.hidden != Both
+				and List.any(
+					List.map_with_index(List.repeat({}, s.scroll.total), |_, i| i),
+					|i| (Curve.story({ ..f.model, curve: { ..f.model.curve, bests_off: i } }, GateKit.measure)).scroll.shown == 0,
+				)
+		},
+	)
+	if List.is_empty(blank) {
+		!(List.is_empty(beside))
+	} else {
+		dbg List.map(List.take_first(blank, 20), |f| f.name)
+		Bool.False
+	}
 }

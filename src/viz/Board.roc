@@ -1,6 +1,7 @@
 import rr.Color
 import rr.Draw
 import rr.Text
+import core.Say
 import Chart
 import Chrome
 import core.Load
@@ -113,7 +114,8 @@ Board :: [].{
 	# the compact event card's name lines under its days: the name wrapped,
 	# whole on up to ev_lines_most lines; a longer one reads "to your event"
 	# (or "your event" on its day), the full name staying on the Full card
-	# and the plot's event marker
+	# and the plot's event marker. With no event planned they are the step
+	# that adds one, in the coach's words where an agent can answer.
 	ev_lines_most : U64
 	ev_lines_most = 3
 
@@ -121,14 +123,16 @@ Board :: [].{
 	ev_compact_lines = |model| {
 		wrap = |t| Wrap.to_room(Scene.measure_of(model), t, cap_size, Prose, (compact_span(model, 3)).w - 2.0 * c_pad)
 		name = model.board.ev_short.name
-		lines = wrap(name)
-		if (List.len(lines) <= ev_lines_most) lines else wrap(if (Str.starts_with(name, "to ")) "to your event" else "your event")
+		none = name == no_event_sub
+		lines = wrap(if (none) Say.coach_or(Chrome.answers(model), no_event_coach, no_event_sub) else name)
+		if (none or List.len(lines) <= ev_lines_most) lines else wrap(if (Str.starts_with(name, "to ")) "to your event" else "your event")
 	}
 
 	# The compact event card's two parts: with an event ahead its days and
 	# "to" its name, on its day "today" and its name; with none, a recent
 	# ridden event's days ago and its name; else that none is planned and
-	# the command that adds one.
+	# the step that adds one, which ev_compact_lines says for the coach or
+	# for a terminal.
 	ev_short_of : Str, Str, I64, Str, I64 -> { lead : Str, name : Str }
 	ev_short_of = |day, name, ahead, rd_name, ago|
 		if day != "" {
@@ -136,7 +140,7 @@ Board :: [].{
 		} else if ago >= 0 and ago <= 7 {
 			if (ago == 0) { lead: "today", name: rd_name } else { lead: "${days_word(ago)} ago", name: rd_name }
 		} else {
-			{ lead: "no event", name: "stride event add <date> <name>" }
+			{ lead: "no event", name: no_event_sub }
 		}
 
 	days_word : I64 -> Str
@@ -208,12 +212,16 @@ Board :: [].{
 		List.join(
 			List.map(
 				ev_stack(model),
-				|l|
-					if m(l.t.s, l.t.size, Prose) <= room {
+				|l| {
+					# the tile's step when no event is planned, in the coach's words
+					# where an agent can answer and as a terminal step without one
+					said = if (l.t.s == no_event_sub) Say.coach_or(Chrome.answers(model), no_event_coach, no_event_sub) else l.t.s
+					if said == l.t.s and m(l.t.s, l.t.size, Prose) <= room {
 						[{ item: Scene.txt(l.t, Prose, l.c), size: l.t.size, c: l.c }]
 					} else {
-						List.map(Wrap.to_room(m, l.t.s, l.t.size, Prose, room), |s| { item: Scene.prose(s, l.t.size, l.c), size: l.t.size, c: l.c })
-					},
+						List.map(Wrap.to_room(m, said, l.t.size, Prose, room), |s| { item: Scene.prose(s, l.t.size, l.c), size: l.t.size, c: l.c })
+					}
+				},
 			),
 		)
 	}
@@ -226,6 +234,14 @@ Board :: [].{
 	# the KPI number's and its caption's sizes
 	kpi_size : F32
 	kpi_size = 27.0
+
+	# the event tile's step while no event is planned: the command that
+	# adds one, as the tile's line is prepared, and the coach's words for it
+	no_event_sub : Str
+	no_event_sub = "`stride event add <date> <name>`"
+
+	no_event_coach : Str
+	no_event_coach = "ask the coach to add a race"
 
 	cap_size : F32
 	cap_size = 11.0
@@ -539,12 +555,12 @@ Board :: [].{
 	hint_text : Str
 	hint_text = "1/2/3 range   TAB ${Chrome.tab_word(0)}   hover or arrows a day   R reload   U update   S screenshot   V record   G glow   Ctrl +/- resize   ESC quit"
 
-	# a board with no day to draw names the command that fills it, and R
-	# loads what that command wrote: setup while no activity exists, analyze
-	# while activities exist unscored (Chrome.no_scored_text). One day on
-	# record is a series too short for a line, not an empty database
+	# a board with no day to draw says what fills it: the first run while no
+	# activity exists (Chrome.first_run_text), the analyze while activities
+	# exist unscored (Chrome.no_scored_text). One day on record is a series
+	# too short for a line, not an empty database
 	empty_text : Str
-	empty_text = "no data yet - run stride setup in a terminal to connect Strava, then press R"
+	empty_text = Chrome.first_run_text(Bool.False)
 
 	one_day_text : Str
 	one_day_text = "one day on record so far - the chart draws from the second"
@@ -562,7 +578,16 @@ Board :: [].{
 	stale_text : List(Str) -> Str
 	stale_text = |days|
 		match List.last(days) {
-			Ok(ld) => "data as of ${ld} - run stride analyze to refresh"
+			Ok(ld) => "data as of ${ld} - `stride analyze`"
+			Err(_) => ""
+		}
+
+	# the stale line as the window says it: the coach's words beside a coach
+	# agent, a terminal step without one (core Say)
+	stale_said : Ui.Model -> Str
+	stale_said = |model|
+		match List.last(model.days) {
+			Ok(ld) => Say.coach_or(Chrome.answers(model), "data as of ${ld} - ask the coach to refresh", stale_text(model.days))
 			Err(_) => ""
 		}
 
@@ -1067,10 +1092,10 @@ Board :: [].{
 	}
 
 	# The label of a seeded start (Chrome.seed_note) while the seed still
-	# moves today's numbers, the rule `stride summary` labels by. A board
-	# with no plot writes none.
+	# moves the numbers of the first day the range draws, the rule weeks
+	# labels its first drawn week by. A board with no plot writes none.
 	seed_text : Ui.Model -> Str
-	seed_text = |model| if (plotted(model)) Chrome.seed_note(model.seed, 0) else ""
+	seed_text = |model| if (plotted(model)) Chrome.seed_note(model.seed, U64.to_i64_wrap(model.range)) else ""
 
 	# the key band's last row: the filled sessions' note and the seeded
 	# start's label, each when it has something to say
@@ -1468,7 +1493,7 @@ Board :: [].{
 		# row, right first: the header rows belong to the pills and chips
 		warn = note_at(Warn, model.board.ev_warn.size, Theme.alarm_c, right_first, prio_warn)
 		# bottom-right status corner, mirroring the hint line
-		stale = if (model.board.stale_found) [fix(Scene.prepared(model.board.stale, stale_text(model.days), 13.0, Prose, ink_faint), win_w - 40.0, win_h - 30.0, Right, panel)] else []
+		stale = if (model.board.stale_found) [fix(Scene.prose(stale_said(model), 13.0, ink_faint), win_w - 40.0, win_h - 30.0, Right, panel)] else []
 		# a line the board writes in place of its plot, inside the chart's
 		# card, in as many lines as the card's width needs
 		card = chart_card(model)
@@ -1478,14 +1503,14 @@ Board :: [].{
 			if model.has_error {
 				said(Scene.txt(model.status, Prose, Theme.alarm_c))
 			} else if Chrome.unscored(model) {
-				said(Scene.prose(Chrome.no_scored_text, 16.0, ink_muted))
+				said(Scene.prose(Chrome.no_scored_text(Chrome.answers(model)), 16.0, ink_muted))
 			} else {
 				match Chart.state(List.len(model.data), 2) {
-					Empty => said(Scene.prepared(model.board.empty, empty_text, 16.0, Prose, ink_muted))
+					Empty => said(Scene.prose(Chrome.first_run_text(Chrome.answers(model)), 16.0, ink_muted))
 					Sparse => said(Scene.prose(one_day_text, 16.0, ink_muted))
 					# the footer shares its row with the stale note, its hints ending
 					# foot_gap short of it
-					Plot => List.concat(if (plot_gone(model)) said(Scene.prose(gone_text, 13.0, Theme.ink_faint)) else plot_texts(model, measure, g), Chrome.foot_to(model, measure, hint_text, if (model.board.stale_found) win_w - 40.0 - measure(stale_text(model.days), 13.0, Prose) - Chrome.foot_gap else Theme.right_edge(win_w)))
+					Plot => List.concat(if (plot_gone(model)) said(Scene.prose(gone_text, 13.0, Theme.ink_faint)) else plot_texts(model, measure, g), Chrome.foot_to(model, measure, hint_text, if (model.board.stale_found) win_w - 40.0 - measure(stale_said(model), 13.0, Prose) - Chrome.foot_gap else Theme.right_edge(win_w)))
 				}
 			}
 		List.join([verdict, tiles, ev_tile, chips, sub, legend_texts(model, measure), warn, stale, body])

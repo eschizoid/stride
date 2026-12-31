@@ -48,6 +48,7 @@ t src/core/WPrime.roc
 t src/core/Cadence.roc
 t src/core/WorkShare.roc
 t src/core/Races.roc
+t src/core/Say.roc
 # net next: the HTTP package both binaries import. Its pure modules run
 # bare; Client imports http, so its expects run with OpenMeteo, which
 # imports it, below

@@ -19,6 +19,9 @@ StateCoach :: [].{
 		# a task at launch and on R, never on a frame
 		looked : Bool,
 		found : Bool,
+		# which agents the search found, by name (Agent.found!), none until
+		# it has answered
+		agents : Agent.Found,
 		# whether the panel is offered, core Bus.coach_offered of the setting
 		# and what the search found (offered): off, the window draws as it
 		# would without the panel and never starts its terminal
@@ -90,11 +93,22 @@ StateCoach :: [].{
 	# answered, nothing published, no terminal, no start answered, nothing
 	# typed and no emoji atlas asked for
 	initial : Bus.CoachSetting -> State
-	initial = |setting| { setting, looked: Bool.False, found: Bool.False, on: Bus.coach_offered(setting, Bool.False), published: Unpublished, telling: "", link: Idle, who: "", began: Ran, typing: no_typing, emoji: Unasked }
+	initial = |setting| { setting, looked: Bool.False, found: Bool.False, agents: { claude: Bool.False, codex: Bool.False, agy: Bool.False }, on: Bus.coach_offered(setting, Bool.False), published: Unpublished, telling: "", link: Idle, who: "", began: Ran, typing: no_typing, emoji: Unasked }
 
-	# the panel once the search for an agent has answered
+	# the panel once the search for an agent has answered, with what it
+	# found by name; `searched` is the same with Claude Code alone found or
+	# nothing
+	searched_for : State, Agent.Found -> State
+	searched_for = |s, agents| { ..s, looked: Bool.True, found: Agent.any(agents), agents, on: Bus.coach_offered(s.setting, Agent.any(agents)) }
+
 	searched : State, Bool -> State
-	searched = |s, found| { ..s, looked: Bool.True, found, on: Bus.coach_offered(s.setting, found) }
+	searched = |s, found| searched_for(s, { claude: found, codex: Bool.False, agy: Bool.False })
+
+	# Whether a coach agent can answer what a sentence asks of it: the panel
+	# offered and the agent the setting `chosen` (config coach_agent) picks
+	# found on the PATH, never the shell (Agent.answers)
+	answers : State, Str -> Bool
+	answers = |s, chosen| s.on and Agent.answers(chosen, s.agents)
 
 	# whether the window knows if it offers the panel: the setting decides
 	# alone, or the search has answered

@@ -76,36 +76,36 @@ weeks out: fitness forecast off by 2.1 on average, 2.1 if fitness stayed put"), 
 to check it. Its distance is the check's, the same on every range, and not how far the dashed lines reach. It speaks for
 fitness only, and a check that could not run draws no line. When the measured days the range draws hold sessions whose
 load the engine approximated (ADR 0003), a row under the forecast check counts them over every sport: sessions filled
-from the athlete's usual load for their sport (load model `imputed`, "includes 35 sessions scored from your usual
-effort"), unrated lifts whose heart-rate load is scaled by the athlete's own ratings (`calibrated_hr`, "includes 12
-sessions scored from heart rate and your ratings"), or both, counted together as one number that names both sources
-("includes 47 sessions scored from your usual effort or ratings"); with none, the row is not there. The career page's
-fitness panel and the weeks tab's load mode carry the same note, counting the page's family over its whole arc and every
-sport from the first drawn week on; on a narrow window the load mode writes it on the row under its key. When the drawn
-weeks' load is enough of an estimate to matter (core `Load.estimated_matters`, the rule `review`, `load` and `compare`
-read), the load mode's note adds the share
+from the athlete's usual load for their sport (load model `imputed`, "includes 35 sessions scored from your usual load
+for the sport"), unrated lifts whose heart-rate load is scaled by the athlete's own ratings (`calibrated_hr`, "includes
+12 sessions scored from heart rate and your ratings"), or both, counted together as one number that names both sources
+("includes 47 sessions scored from your usual load for the sport, or from your ratings"); with none, the row is not
+there. The career page's fitness panel and the weeks tab's load mode carry the same note, counting the page's family
+over its whole arc and every sport from the first drawn week on; on a narrow window the load mode writes it on the row
+under its key. When the drawn weeks' load is enough of an estimate to matter (core `Load.estimated_matters`, the rule
+`review`, `load` and `compare` read), the load mode's note adds the share
 (`73% of this load is estimated; a rating on Strava scores a session from your effort`). When the engine seeded fitness
-and fatigue (ADR 0029), the same row labels the seed after that count, or alone ("fitness and fatigue start at 50.0 on
-2026-10-20, seeded from the history's first four weeks"), the start `stride summary` names, while the seed still moves
-the numbers the view draws: under 90 days from the history's first day to the board's today, to the load mode's first
-drawn week, and to the oldest day on the log's page, whose caption carries the label after the page's position. The
-career page draws every month from the first, so its fitness chart labels a seeded start for as long as the history has
-one ("fitness starts on 2026-10-20, seeded from the history's first four weeks"), on a page whose fitness line holds the
-history's first month. A start from zero writes nothing. The legend's row, right of the legend inside the chart card,
-names each sport family with load on a measured day the range draws beside its own fitness and fatigue, fittest first,
-and then every other family as the earlier sports ("fitness / fatigue by sport: cycling 34.0 / 40.1, strength 13.3 /
-9.0, rowing 8.0 / 3.6, earlier sports 0.1 / 0.0"): the same 42-day and 7-day load averages as the fitness and fatigue
-tiles, walked over each family's load alone, on the series' last day, the values `stride summary` reports in
-`family_fitness`, read from `monthly_family_fitness`. The parts sum to the tiles, so the line keeps a large riding base
-from hiding a small running one and says how much of the fatigue each sport holds. The earlier sports are written while
-either of their readings is above 0.0, and a split of one part, as for an athlete of one sport, writes no line. Form has
-no split: a family's fitness less its fatigue is only its share of the form tile (ADR 0030). A window too narrow for the
-whole line writes as many whole parts as fit beside the legend and ends it with "...", so a number is never written
-without its sport. The pointer and the arrow cursor read projected days too: → walks on past the last measured day into
-them, one day a press, and past the last drawn one turns the cursor off; the table, which shows measured days only,
-holds the latest of them instead. The day card opens below the band the key and the check line take, and over a
-projected day it says "projected", names its load by its source ("Planned load", "Estimated load", "Recent daily avg",
-"rest" or "no estimate"), and carries no line of what was done.
+and fatigue (ADR 0029), the same row labels the seed after that count, or alone ("your history starts on 2026-10-20, so
+fitness and fatigue start at 50.0, the average of its first four weeks"), the start `stride summary` names, while the
+seed still moves the numbers the view draws: under 90 days from the history's first day to the board's first drawn day,
+to the load mode's first drawn week, and to the oldest day on the log's page, whose caption carries the label after the
+page's position. The career page draws every month from the first, so its fitness chart labels a seeded start for as
+long as the history has one ("fitness starts on 2026-10-20 at the average of the history's first four weeks"), on a page
+whose fitness line holds the history's first month. A start from zero writes nothing. The legend's row, right of the
+legend inside the chart card, names each sport family with load on a measured day the range draws beside its own fitness
+and fatigue, fittest first, and then every other family as the earlier sports ("fitness / fatigue by sport: cycling 34.0
+/ 40.1, strength 13.3 / 9.0, rowing 8.0 / 3.6, earlier sports 0.1 / 0.0"): the same 42-day and 7-day load averages as
+the fitness and fatigue tiles, walked over each family's load alone, on the series' last day, the values
+`stride summary` reports in `family_fitness`, read from `monthly_family_fitness`. The parts sum to the tiles, so the
+line keeps a large riding base from hiding a small running one and says how much of the fatigue each sport holds. The
+earlier sports are written while either of their readings is above 0.0, and a split of one part, as for an athlete of
+one sport, writes no line. Form has no split: a family's fitness less its fatigue is only its share of the form tile
+(ADR 0030). A window too narrow for the whole line writes as many whole parts as fit beside the legend and ends it with
+"...", so a number is never written without its sport. The pointer and the arrow cursor read projected days too: → walks
+on past the last measured day into them, one day a press, and past the last drawn one turns the cursor off; the table,
+which shows measured days only, holds the latest of them instead. The day card opens below the band the key and the
+check line take, and over a projected day it says "projected", names its load by its source ("Planned load", "Estimated
+load", "Recent daily avg", "rest" or "no estimate"), and carries no line of what was done.
 
 The lead always carries the as-of day. The TSB zero rule carries no caption, which a line would cross; the legend's Form
 item says what it means, `Form (above 0 = fresh)`, and its last item, `daily load`, names the faint bars under the plot
@@ -409,22 +409,23 @@ lift logged without a weight states `most reps in a set` (`12 to 15`) or `longes
 place, over the days that carry them (a peak between the ends as `most 18 reps on 3 Nov` or `longest 60 s on 3 Nov`),
 and `none: no weight logged` for its one-rep max and its trend; `none: every set over 12 reps`, `none: holds only`, and
 for sets stored before stride kept whether a set was done per side `none yet: press U to update, then R` (the window's
-sync reads the sets again), or with no Strava connection `none yet: run stride analyze in a terminal, then press R`, for
-the estimate; and for the trend `no trend yet: 1 day in 12 weeks, needs 4 over 8 weeks`, the same over a span too short,
-`too few in one half` for an uneven spread, `no trend: last estimate 3 Oct, over 4 weeks ago`, and
-`no trend: no one-rep max to read`. While the movement shows, the card also carries `shown: Dumbbell Goblet Squat` under
-the name when the exercise drawn has another name (beside the coach panel it has no room for it), the lift's heaviest
-weight each day as a strip 22 tall with its top tick and its zero (shrunk to 12 before anything drops), and
-`muscles it works, most first`, in two columns where the card holds both (one otherwise), filled down the first, each a
-row of its name and a bar 36 long at most, from the strip's left edge in the first column and 132 further in the second,
-square at its baseline and rounded at its value end, scaled to the muscle that works most, in the body's muscle colour,
-all faint while a mistake is shown; a click on a muscle's row shows that muscle alone. A card too short for all of it
-drops from the end, the muscles first, whole rows from the end, the most working kept, while their heading and a row
-still fit, then the strip, then facts from the bottom, and ends in `2 more below - make the window taller`
-(`2 more below` where the words do not fit). While no lift has its sets logged one card spans the stage's and the
-numbers' columns and says once, at 13 points, what stands there and what fills it: a set line such as `3 x 10 • 18 kg`
-pasted under the lift's name in a session's description on Strava, then U to sync, since a description reaches stride
-only by a sync; `press U` and the set line never break across lines.
+sync reads the sets again), or with no Strava connection `none yet: ask the coach to read your sets again, then press R`
+beside a coach agent and `none yet - in a terminal: stride analyze, then press R` without one, for the estimate; and for
+the trend `no trend yet: 1 day in 12 weeks, needs 4 over 8 weeks`, the same over a span too short, `too few in one half`
+for an uneven spread, `no trend: last estimate 3 Oct, over 4 weeks ago`, and `no trend: no one-rep max to read`. While
+the movement shows, the card also carries `shown: Dumbbell Goblet Squat` under the name when the exercise drawn has
+another name (beside the coach panel it has no room for it), the lift's heaviest weight each day as a strip 22 tall with
+its top tick and its zero (shrunk to 12 before anything drops), and `muscles it works, most first`, in two columns where
+the card holds both (one otherwise), filled down the first, each a row of its name and a bar 36 long at most, from the
+strip's left edge in the first column and 132 further in the second, square at its baseline and rounded at its value
+end, scaled to the muscle that works most, in the body's muscle colour, all faint while a mistake is shown; a click on a
+muscle's row shows that muscle alone. A card too short for all of it drops from the end, the muscles first, whole rows
+from the end, the most working kept, while their heading and a row still fit, then the strip, then facts from the
+bottom, and ends in `2 more below - make the window taller` (`2 more below` where the words do not fit). While no lift
+has its sets logged one card spans the stage's and the numbers' columns and says once, at 13 points, what stands there
+and what fills it: a set line such as `3 x 10 • 18 kg` pasted under the lift's name in a session's description on
+Strava, then U to sync, since a description reaches stride only by a sync; `press U` and the set line never break across
+lines.
 
 Under the cards, `lifting sessions each week` charts twelve Monday-started weeks of strength sessions as stacks split
 into sessions with sets logged and without, the current week faded, under a heading whose key puts a swatch in each
@@ -596,12 +597,12 @@ the family's hours per month, as on every page. A beginner's run/walks that grow
 longest run to three quarters and half an hour read as two clouds of dots rising left to right. A session of the sport
 and place whose share is not told, or that was not read, draws no dot: the share panel's title row counts them and gives
 the engine's reason for the most of them,
-`3 of 38 sessions have no share - not read: most samples lie further apart than the longest gap stride bridges`, or the
-longest panel's title row where the share panel's leaves too little room, cut with three dots to the plot's edge, so no
-session reads as a measured 0 %. The family's segment beside the title reads `work share`, or the sport and place where
-the family has more than one work page (`walking`, `hiking`), a sport type other than the family's head in its own words
-where two would read alike (`running`, `trail run`, `virtual run`), which the share panel's title names too; and its
-page without a threshold, which draws its fitness, reads `fitness`. The words are the engine's (core `WorkShare` and
+`3 of 38 sessions have no share - swimming or resting: can't tell - the recording's points are too far apart to read`,
+or the longest panel's title row where the share panel's leaves too little room, cut with three dots to the plot's edge,
+so no session reads as a measured 0 %. The family's segment beside the title reads `work share`, or the sport and place
+where the family has more than one work page (`walking`, `hiking`), a sport type other than the family's head in its own
+words where two would read alike (`running`, `trail run`, `virtual run`), which the share panel's title names too; and
+its page without a threshold, which draws its fitness, reads `fitness`. The words are the engine's (core `WorkShare` and
 `Sports.place_name`), so the page, `stride activity` and doctor name a session's work alike.
 
 **Race times.** The running family gets a page of its own (`src/viz/CareerRaces.roc`) wherever a road run (sport type
@@ -643,19 +644,20 @@ where it came from, or, with a gold dot, that none is set (`no FTP`, `no pace`),
 `next:`. With no sport scored by a threshold the list says so in doctor's words. In a card at the right,
 `what your easy training shows` gives four markers. The work share leads them when doctor measured it
 (`markers.work_share`): the share of each session spent working in the later half of 90 days,
-`71% of each session working`, in the fitness azure, with doctor's own sentence on how it and the longest continuous
-working stretch grew under it; when doctor could not measure it, it closes the list with doctor's `reason` and, after
-`next:`, the sessions that would measure it. Then the efficiency trend, as power or speed per heartbeat on the sport and
-place doctor read it on (`+6% power per heartbeat`, in the fitness azure), durability, as the heart-rate drift of the
-longest steady session (teal when doctor's `held` says it is under the mark of an aerobic base, gold when not), and the
-zone check, where zone 4 starts and what the recorded heart rate says of the zones, with what would set them when doctor
-names it. A marker doctor could not measure says `not measured yet` and doctor's reason: the marker's own `reason`, or
-the EASY WORK area's item for it with what sets it, or the area's summary when neither trend could be measured, and
-`doctor gave no reason` when it gave none. A view narrower than Full (`Theme.width`) is too narrow for five tiles side
-by side and has one list instead, as beside the coach panel: each area in a tile of its own as a row, the area and its
-verdict at the left, then the thresholds' card and the easy training's card, every box card_gap from the next. Each list
-scrolls a block at a time, and a box the scroll cuts ends at the list's edge: the wheel moves the list under the
-pointer, the up and down keys the thresholds list, or the one list.
+`swimming 71% of each session`, in the fitness azure, with the rest of doctor's own sentence on how it and the longest
+continuous working stretch grew under it; when doctor could not measure it, it closes the list with doctor's `reason`
+and, after `next:`, the sessions that would measure it. Then the efficiency trend, as power or speed per heartbeat on
+the sport and place doctor read it on, with the span it is over (`+6% power per heartbeat since September`, in the
+fitness azure), durability, as the heart-rate drift of the longest steady session (teal when doctor's `held` says it is
+under the mark of an aerobic base, gold when not), and the zone check, where zone 4 starts and what the recorded heart
+rate says of the zones, with what would set them when doctor names it. A marker doctor could not measure says
+`not measured yet` and doctor's reason: the marker's own `reason`, or the EASY WORK area's item for it with what sets
+it, or the area's summary when neither trend could be measured, and `doctor gave no reason` when it gave none. A view
+narrower than Full (`Theme.width`) is too narrow for five tiles side by side and has one list instead, as beside the
+coach panel: each area in a tile of its own as a row, the area and its verdict at the left, then the thresholds' card
+and the easy training's card, every box card_gap from the next. Each list scrolls a block at a time, and a box the
+scroll cuts ends at the list's edge: the wheel moves the list under the pointer, the up and down keys the thresholds
+list, or the one list.
 
 The health pill carries a gold dot at its corner while any area's verdict is not sound, so a problem shows from every
 tab. A directive with view 14 opens the tab.
@@ -2595,10 +2597,10 @@ The screen that answers "am I getting stronger?": the power-duration curve, the 
 the curve's ladder has, in the window against the same-length window before it.
 
 A headline under the chips says what changed, from the durations the table lists that both windows hold a best at: which
-held (their change reads `same`), and the largest fall and the largest rise with both values, or how many durations
-share the largest as the table prints it,
-`Your 20- and 60-minute power are where they were. Your 5-second power is down: 320 W against 424 W before.` (on a pace
-curve, `faster` and `slower`). With nothing to compare it says what the windows hold instead:
+held (their change reads `same`), then what fell and what rose: one duration with both values, two by name with the one
+that moved most given both values, and more by their count, each run that moved alike by how much,
+`Your power is down at 6 of 8 durations: 11% at each from 5 seconds to 5 minutes, and 5% at 60 minutes. It is up at 10 minutes, 277 W against 251 W, and at 20 minutes, by 4%.`
+(on a pace curve, `faster` and `slower`). With nothing to compare it says what the windows hold instead:
 `Nothing in the 90 days before to compare with: your power runs from 320 W for 5 seconds to 262 W for 5 minutes.`, one
 value said once when every duration holds it, or that this window holds no best. The engine reads how hard the sessions
 behind each window's bests were (`bests_reading` in `stride power-curve` and `stride pace-curve`). When both windows'
@@ -2631,15 +2633,16 @@ and `change`. Beside the coach panel, at 650 by 494 points, the card holds the o
 status line in view, and a ninth row would push that line out of it; the 15-minute best stays a point on the curve, and
 a row of `stride power-curve`'s table and JSON. A power cell carries its unit (`320 W`); a pace cell leaves it to the
 card's title, which names it once (`your bests /km`). The change is the percent a power best moved, whole (`-25 %`), or
-the seconds a pace moved (`-10 s`, faster), teal for a gain, coral for a loss and `same` in grey when it rounds to
-nothing; a best only one window holds shows `-`.
+the seconds a pace moved, with its direction (`10 s faster`), teal for a gain, coral for a loss and `same` in grey when
+it rounds to nothing; a best only one window holds shows `-`.
 
-Under the table, in the muted ink, one sentence on what would lift the curve: where it fell most, the efforts that train
-that end (`Sprints and 1-minute efforts would bring the left of the curve back up.`); with no fall, the longest duration
-with no best this window; with neither, that harder efforts lift all of it. Over bests the engine reads as easy efforts
-in both windows, the sentence says what the curve shows instead and asks for no harder effort:
-`These bests come from easy walks: the curve shows the pace your easy walks hold at each duration, not a limit.`, or,
-with a duration that has no best, the session that puts one there.
+Under the table, in the muted ink, one sentence on what the curve shows and why, never what would move it (ADR 0012): a
+curve level from its shortest rung says no shorter effort went past that best
+(`No effort under 5 minutes in the last 90 days went above 277 W, so the curve is flat from 5 seconds to 5 minutes.`), a
+curve level at every duration says so, a duration with no best says the window holds none there, and with an earlier
+window to compare, how many durations fell against it, or `Nothing fell against the 90 days before.`. Over bests the
+engine reads as easy efforts in both windows, the sentence says what the curve shows:
+`These bests come from easy walks: the curve shows the pace your easy walks hold at each duration, not a limit.`
 
 Under a hairline, the note on the threshold (`src/viz/BestsNote.roc`), in three levels that read apart. A status line in
 the bright ink behind a dot in the health tab's verdict colours: teal for a threshold that is set, gold for one that
@@ -2673,11 +2676,11 @@ cases, each written as its status, then a dash and its bullets:
   when the bests fall on no curve or leave an implausible reserve, which steady efforts give, naming only the durations
   the window has a best at (`your 5 and 20-minute bests`);
   `too few hard 5 to 20-minute efforts in the last 90 days to check your FTP` when fewer than two bests reach the fit. A
-  pace curve asks for 20 minutes as hard as you can without stopping and names the threshold pace, and a swim's asks to
-  `swim 400 m and 200 m as hard as you can`;
+  pace curve asks for 20 minutes as hard as you can without stopping and names the threshold pace, and a swim's says
+  `a 400 m and a 200 m swum flat out set a new one`;
 - a threshold a told effort set (ADR 0032): `told FTP 200 W`, teal, with doctor's words for the told effort;
-- a derived threshold no heart rate judged: `unjudged FTP 114 W`, gold, with why it may stand on easy sessions and what
-  settles it (`Curve.unjudged_words`), or doctor's words when a told effort is on record;
+- a derived threshold no heart rate judged: `FTP 114 W, not confirmed`, gold, with why it may stand on easy sessions and
+  what settles it (`Curve.unjudged_words`), or doctor's words when a told effort is on record;
 - a marked test that set the threshold (it is at least the derivation): `FTP 246 W - set by your test on 10-27`;
 - a marked test under the derivation, which then sets the threshold:
   `FTP 241 W - from your best 20 minutes of the last 60 days, higher than your test on 11-14` (`faster than` on a pace
@@ -2689,11 +2692,11 @@ cases, each written as its status, then a dash and its bullets:
   the effort named for the curve's sport; a walk's or a hike's pace curve, whose speed never scores, asks for none;
 - no threshold, by the engine's own answer: `No FTP yet -` followed by the engine's reason and what sets one
   (`ftp_reason` and `ftp_next`, or `threshold_reason` and `threshold_next`), for example
-  `best 20 minutes 96 W, with 0:00 above zone 3 at most; an FTP needs 5:00 there in one of them`; an engine that gives
-  no reason leaves `No FTP yet - ride 20 minutes hard twice within 60 days to set one`, and on foot it adds the other
-  way in, `or run 5 km as fast as you can and mark it as a test` (`stride mark <activity_id> 5k`); a swim's names what
-  sets its critical swim speed,
-  `No threshold pace yet - a hard 400 m and a faster 200 m between rests in two swims within 60 days, or a marked css test, sets one`
+  `your best 20 minutes, 96 W, spent no time above zone 3; an FTP needs a 20-minute best with 5:00 above zone 3`; an
+  engine that gives no reason leaves `No FTP yet - ride 20 minutes hard twice within 60 days to set one`, and on foot it
+  adds the other way in, `or run 5 km as fast as you can and mark it as a test` (`stride mark <activity_id> 5k`); a
+  swim's names what sets its critical swim speed,
+  `No threshold pace yet - a hard 400 m and a faster 200 m between rests in two swims within 60 days, or a CSS test, sets one`
   (`stride mark <activity_id> css`), the text every surface that reports a swim's missing threshold uses
   (`Sports.css_how`); a swimming page with no threshold says its unrated swims without heart rate go unscored, with the
   same text;
@@ -2819,27 +2822,27 @@ the trace's card, on rows of its own under the key's row, the comparison row and
 the words and units of `stride activity`'s work line (core `WorkShare`): the share of the session that was work, give or
 take its error, what the work was called and its working time of the time read, in the bright ink, then the longest
 continuous working stretch and the working stretches' pace, or a ride's watts, in the muted ink:
-`27% ± 9 running (8:00 of 30:00) · longest continuous 1:00 ± 0:38 · pace 7:15/km`. Each phrase follows the one before it
-on its row and starts the next row where the card has no room for it, and a phrase wider than a whole row wraps at its
-words, so beside the coach panel the reading takes two or three rows and is never cut. A walk reads
+`27% ± 9 running (8:00 of 30:00) - longest continuous 1:00 ± 0:38 - pace 7:15 /km`. Each phrase follows the one before
+it on its row and starts the next row where the card has no room for it, and a phrase wider than a whole row wraps at
+its words, so beside the coach panel the reading takes two or three rows and is never cut. A walk reads
 `93% walking (45:00 of 48:20)`, an open-water swim `97% ± 2 swimming (29:10 of 30:00)`. A session whose share is not
 told, or that was not read, says why as every note on a missing number does (docs/design.md, rule 8): a status behind
-the gold dot, `Work: share not told` or `Work: not read`, and the engine's reason as its bullet,
-`One pace between walking and jogging, which speed alone cannot place.`,
-`Most samples lie further apart than the longest gap stride bridges.`, `No cadence or distance stream.`; it writes no
-percent. A session of a sport the reader does not read, lifting among them, and one with no reading stored have no rows,
-the lifting session's exercises line standing as before.
+the gold dot, what stride can't tell (`Running or walking: can't tell`), and the engine's cause as its bullet,
+`Its speeds don't split into running and walking: they sit between a walk and a jog, where speed alone can't place them.`,
+`The recording's points are too far apart to read.`, `No cadence or distance stream.`; it writes no percent. A session
+of a sport the reader does not read, lifting among them, and one with no reading stored have no rows, the lifting
+session's exercises line standing as before.
 
 **Cadence.** A ride's cadence, a row's stroke rate and a run's steps stand on rows of their own under the work share's
 rows or note, in the words and units of `stride activity`'s cadence line (core `Cadence`), each phrase after the one
 before it as the work share's are: the session's rate while moving in the bright ink, then a row's work a stroke and the
 work blocks' rates in the muted ink:
-`stroke rate 24 strokes/min while rowing · 480 J a stroke · work blocks 28 · 29 · 30 strokes/min`. Each block reads
-every second from its start to the next block's, a block without a rate keeps its place as `-`, and past six blocks the
-row gives their count and range instead (`30 work blocks, 158 to 164 steps/min`), so a long run/walk takes no more rows
-than a short one. The window reads them from the session's stored stream by the rule the engine prints, so the numbers
-are the engine's. A session whose stored streams hold no cadence, or read 0 throughout, and a sport with none, has no
-rows: a ride without a cadence sensor is common and says nothing of the session, so its absence is not a note;
+`stroke rate 24 strokes/min while rowing - 480 J of work a stroke - work blocks 28 · 29 · 30 strokes/min`. Each block
+reads every second from its start to the next block's, a block without a rate keeps its place as `-`, and past six
+blocks the row gives their count and range instead (`30 work blocks, 158 to 164 steps/min`), so a long run/walk takes no
+more rows than a short one. The window reads them from the session's stored stream by the rule the engine prints, so the
+numbers are the engine's. A session whose stored streams hold no cadence, or read 0 throughout, and a sport with none,
+has no rows: a ride without a cadence sensor is common and says nothing of the session, so its absence is not a note;
 `stride activity` says what is known of it.
 
 The ghost overlay compares the live session against another of the same KIND — same sport, same unit — because an honest

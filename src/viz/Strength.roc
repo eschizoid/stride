@@ -468,7 +468,7 @@ Strength :: [].{
 	bare = |model| model.lifts.strength.last.id < 0
 
 	empty_text : Ui.Model -> Str
-	empty_text = |model| if (Chrome.first_run(model)) Chrome.first_run_text else no_lifts_text
+	empty_text = |model| if (Chrome.first_run(model)) Chrome.first_run_text(Chrome.answers(model)) else no_lifts_text
 
 	no_lifts_text : Str
 	no_lifts_text = "no strength session yet - record a weight training session on Strava, then press U to sync"

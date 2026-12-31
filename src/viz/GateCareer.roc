@@ -917,7 +917,7 @@ expect {
 	pools = List.len(List.keep_if(GateCareer.work_sessions, |w| w.sport == "Swim" and CareerWork.told(w)))
 	said = |e| List.any(Career.scene(e.model, GateKit.measure), |p| Str.starts_with(p.item.text, "3 of "))
 	works = List.keep_if(GateCareer.work_models, |e| CareerWork.is_work((Career.spine_at(e.model.career.spines, e.model.career.spine_idx)).kind))
-	Str.starts_with(note, "3 of ") and Str.ends_with(note, "sessions have no share - not read: most samples lie further apart than the longest gap stride bridges")
+	Str.starts_with(note, "3 of ") and Str.ends_with(note, "sessions have no share - swimming or resting: can't tell - the recording's points are too far apart to read")
 		and List.all(swims, |e| List.len(Career.work_dots(e.model, Career.geom(e.model))) == pools)
 		and List.any(swims, said) and List.all(List.keep_if(swims, |e| Theme.full(e.model.win.w)), said)
 		and List.all(works, |e| !(List.any(Career.scene(e.model, GateKit.measure), |p| List.any(Str.split_on(p.item.text, " "), |w| w == "0%" or w == "100%"))))

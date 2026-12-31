@@ -1466,7 +1466,7 @@ Map :: [].{
 		if List.contains(Sports.pace_target_families, fam) {
 			pace =
 				if fam == "Swim" or fam == "Rowing" {
-					if (s.dist_m <= 0.0 or s.moving_s <= 0) "-" else Fmt.mmss((I64.to_f64(s.moving_s) * I64.to_f64(Sports.pace_unit(fam).dist_m) / s.dist_m).round_to_i64_try().ok_or(0))
+					if (s.dist_m <= 0.0 or s.moving_s <= 0) "-" else Fmt.pace(I64.to_f64(s.moving_s) * I64.to_f64(Sports.pace_unit(fam).dist_m) / s.dist_m)
 				} else {
 					Units.pace_per_dist(units, s.dist_m, s.moving_s)
 				}

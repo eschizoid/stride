@@ -1,7 +1,9 @@
 import core.RepMax
+import core.Say
 import core.StrengthTrend
 import rr.Color
 import Chart
+import Chrome
 import Db
 import DemoStage
 import Labels
@@ -135,13 +137,24 @@ LiftFacts :: [].{
 	# count both sides. Every sync settles through the analyze that reads the
 	# sets again with their sides (Analyze.settle!), so an athlete connected
 	# to Strava presses U, the window's own sync; one without a connection,
-	# whose U cannot sync, runs the analyze in a terminal. R then reloads the
-	# view, since a sync that brought nothing new reloads none.
-	unread_text : Bool -> Str
-	unread_text = |connected| if (connected) "none yet: press U to update, then R" else "none yet: run stride analyze in a terminal, then press R"
+	# whose U cannot sync, has the coach read the sets again, or runs the
+	# analyze in a terminal with no coach. R then reloads the view, since a
+	# sync that brought nothing new reloads none.
+	Unread : [Sync, Coach, Terminal]
+
+	unread_of : Ui.Model -> Unread
+	unread_of = |model| if (model.settings.stored.connected) Sync else if (Chrome.answers(model)) Coach else Terminal
+
+	unread_text : Unread -> Str
+	unread_text = |how|
+		match how {
+			Sync => "none yet: press U to update, then R"
+			Coach => "none yet: ask the coach to read your sets again, then press R"
+			Terminal => Say.in_terminal("none yet - `stride analyze`, then press R")
+		}
 
 	# a lift's estimated one-rep max, or why it has none
-	e1rm_fact : [Metric, Imperial], Bool, Db.Lift -> Fact
+	e1rm_fact : [Metric, Imperial], Unread, Db.Lift -> Fact
 	e1rm_fact = |units, connected, l| {
 		label = "one-rep max, est."
 		if List.is_empty(l.points) {
@@ -222,7 +235,7 @@ LiftFacts :: [].{
 	last_fact = |sv, l| fact("last time, ${LiftPage.dated(sv.today, l.last_day)}", LiftList.sets_text(sv.mass, l.last_sets), Plain)
 
 	# Every fact the card states for a lift, in the order it states them.
-	facts : Db.StrengthView, Bool, Db.Lift -> List(Fact)
+	facts : Db.StrengthView, Unread, Db.Lift -> List(Fact)
 	facts = |sv, connected, l| [last_fact(sv, l), weight_fact(sv.mass, sv.today, l), e1rm_fact(sv.mass, connected, l), trend_fact(sv.mass, sv.today, l), plan_fact(sv, l.exercise)]
 
 	# The card's words while no lift has its sets logged: what stands here,
@@ -404,7 +417,7 @@ LiftFacts :: [].{
 
 	# the one-rep max, the note on how it is read right under it, then its
 	# trend
-	orm_block : Scene.Measure, Db.StrengthView, Bool, Db.Lift, Labels.Rect, F32 -> Block
+	orm_block : Scene.Measure, Db.StrengthView, Unread, Db.Lift, Labels.Rect, F32 -> Block
 	orm_block = |measure, sv, connected, l, room, y| {
 		a = row(measure, e1rm_fact(sv.mass, connected, l), room, y)
 		n = small(measure, note_lines(l), room, y + a.h + 2, small_pitch)
@@ -509,7 +522,7 @@ LiftFacts :: [].{
 	blocks : Ui.Model, Scene.Measure, Db.Lift, Labels.Rect, F32, U64 -> List(Block)
 	blocks = |model, measure, l, room, ph, k| {
 		sv = model.lifts.strength
-		connected = model.settings.stored.connected
+		connected = unread_of(model)
 		shown = shown_for(model, l)
 		drawn = match shown {
 			Ok(s) if !(Theme.narrow(model.win.w)) => s.name
@@ -773,8 +786,8 @@ expect {
 	one = { exercise: "Goblet Squat", points: [{ day: "2026-12-24", kg: 18.0 }], e1rm: Est({ kg: 24.0, reps: 10, approx: Bool.False }), trend: TooFewDays({ days: 1, span_days: 0 }), days: 1, last_day: "2026-12-24", last_sets: [{ exercise: "Goblet Squat", sets: 3, reps: 10, kg: 18.0, hold_s: 0, per_side: Bool.False }], body: NoBody }
 	sv = |plan| { ..Db.empty_strength_view, plan, lifts: [one], today: "2026-12-25" }
 	trend = |t| (LiftFacts.trend_fact(Metric, "2026-12-25", { ..one, trend: t })).value
-	e1rm = |e| (LiftFacts.e1rm_fact(Metric, Bool.True, { ..one, e1rm: e })).value
-	List.map(LiftFacts.facts(sv([{ day: "2026-12-29", detail: "goblet squat" }]), Bool.True, one), |f| "${f.label}: ${f.value}") == ["last time, 24 Dec: 3x10 @ 18 kg", "heaviest weight: 18 kg, one day so far", "one-rep max, est.: 24 kg", "last 12 weeks: no trend yet: 1 day in 12 weeks, needs 4 over 8 weeks", "next planned: Tue 29 Dec mentions it"]
+	e1rm = |e| (LiftFacts.e1rm_fact(Metric, Sync, { ..one, e1rm: e })).value
+	List.map(LiftFacts.facts(sv([{ day: "2026-12-29", detail: "goblet squat" }]), Sync, one), |f| "${f.label}: ${f.value}") == ["last time, 24 Dec: 3x10 @ 18 kg", "heaviest weight: 18 kg, one day so far", "one-rep max, est.: 24 kg", "last 12 weeks: no trend yet: 1 day in 12 weeks, needs 4 over 8 weeks", "next planned: Tue 29 Dec mentions it"]
 		and trend(TooFewDays({ days: 0, span_days: 0 })) == "no trend yet: no day in 12 weeks, needs 4 over 8 weeks"
 		and trend(TooFewDays({ days: 3, span_days: 20 })) == "no trend yet: 3 days in 12 weeks, needs 4 over 8 weeks"
 		and trend(TooShort({ days: 5, span_days: 34 })) == "no trend yet: 5 days over 4 weeks, needs 4 over 8 weeks"
@@ -816,11 +829,13 @@ expect {
 
 # a lift whose sets were stored before stride kept their sides says what
 # the athlete does to read it: press U, the window's sync, when connected to
-# Strava, and run the analyze in a terminal when not
+# Strava; when not, ask the coach beside a coach agent, and run the analyze
+# in a terminal without one
 expect {
 	l = { exercise: "Goblet Squat", points: [{ day: "2026-12-24", kg: 24.0 }], e1rm: Unread, trend: NoEstimate, days: 1, last_day: "2026-12-24", last_sets: [], body: NoBody }
-	(LiftFacts.e1rm_fact(Metric, Bool.True, l)).value == "none yet: press U to update, then R"
-		and (LiftFacts.e1rm_fact(Metric, Bool.False, l)).value == "none yet: run stride analyze in a terminal, then press R"
+	(LiftFacts.e1rm_fact(Metric, Sync, l)).value == "none yet: press U to update, then R"
+		and (LiftFacts.e1rm_fact(Metric, Terminal, l)).value == "none yet - in a terminal: stride analyze, then press R"
+		and (LiftFacts.e1rm_fact(Metric, Coach, l)).value == "none yet: ask the coach to read your sets again, then press R"
 }
 
 # a range of weights writes its unit once, and a whole change drops its

@@ -118,8 +118,7 @@ Units :: [].{
 		if distance_m <= 0.0 or moving_time <= 0 {
 			"-"
 		} else {
-			total = (moving_time.to_f64() / dist_value(units, distance_m)).round_to_i64_try().ok_or(0)
-			Fmt.mmss(total)
+			Fmt.pace(moving_time.to_f64() / dist_value(units, distance_m))
 		}
 
 	expect pace_per_dist(Metric, 1000.0, 300) == "5:00"
@@ -141,7 +140,7 @@ Units :: [].{
 				Metric => 1000.0
 				Imperial => 1609.344
 			}
-			Fmt.mmss((per / mps).round_to_i64_try().ok_or(0))
+			Fmt.pace(per / mps)
 		}
 
 	expect pace_from_speed(Metric, 2.5) == "6:40"
@@ -164,7 +163,7 @@ Units :: [].{
 		if mps <= 0.0 {
 			"-"
 		} else {
-			Fmt.mmss(((pace_basis(units, sport)).m / mps).round_to_i64_try().ok_or(0))
+			Fmt.pace((pace_basis(units, sport)).m / mps)
 		}
 
 	expect sport_pace(Metric, "Rowing", 3.7117) == "2:15" and (pace_basis(Imperial, "Rowing")).label == "/500m"

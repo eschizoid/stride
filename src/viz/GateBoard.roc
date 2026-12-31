@@ -8,6 +8,7 @@ import GateKit
 import Labels
 import Marks
 import Scene
+import StateCoach
 import Segmented
 import Theme
 import Ui
@@ -877,4 +878,20 @@ expect {
 		small,
 		|f| f.model.board.ev_short.lead == "7 days" and Str.starts_with(f.model.board.ev_short.name, "to ") and List.len(Board.ev_compact_lines(f.model)) <= 3 and (Str.join_with(Board.ev_compact_lines(f.model), " ") == f.model.board.ev_short.name or Str.join_with(Board.ev_compact_lines(f.model), " ") == "to your event"),
 	)
+}
+
+# With no event planned the compact event card gives the step that adds
+# one: the coach's words where an agent can answer, never the command, and
+# the command as a terminal step without one
+expect {
+	bare = List.map(
+		List.take_first(List.keep_if(GateBoard.board_models, |f| Board.compact(f.model)), 1),
+		|f| { ..f.model, board: { ..f.model.board, ev_short: Board.ev_short_of("", "", 0, "", -1) } },
+	)
+	beside = |m| { ..m, coach: StateCoach.searched_for({ ..m.coach, on: Bool.True, setting: On }, { claude: Bool.True, codex: Bool.False, agy: Bool.False }) }
+	said = |m| Str.join_with(Board.ev_compact_lines(m), " ")
+	!(List.is_empty(bare))
+		and List.all(bare, |m| said(beside(m)) == "ask the coach to add a race")
+		and List.all(bare, |m| said(m) == "in a terminal: stride event add <date> <name>")
+		and List.all(bare, |m| List.len(Board.ev_compact_lines(m)) <= Board.ev_lines_most and List.len(Board.ev_compact_lines(beside(m))) <= Board.ev_lines_most)
 }

@@ -1068,7 +1068,7 @@ expect {
 		and Zones.verdict(unknown.easy, Zones.split_s(unknown), 7) == Theme.ink_muted
 		and Zones.easy_text(part) == "90%*"
 		and Zones.easy_text(known) == "90%"
-		and Zones.headline([known, part, unknown]) == "2 of your 2 full weeks were at least 80% easy. How hard last week's 2.0 h was is not known. How hard 3.0 h of these weeks were is not known: stride knows of no hard effort to compare them with. Telling it one recent best effort settles the last two months; a heart-rate strap on one hard session settles the two months after it."
+		and Zones.headline([known, part, unknown]) == "2 of your 2 full weeks were at least 80% easy. How hard last week's 2.0 h was is not known. How hard 3.0 h of these weeks were is not known: it knows no hard effort to compare them with. Telling it one recent best effort settles the last two months; a heart-rate strap on one hard session settles the two months after it."
 		and Zones.headline([known]) == "Your one full week was 90% easy, holding 80/20."
 		and Zones.joined(["", "How hard 3.0 h of these weeks were is not known."]) == ""
 		and Zones.newest_text(unknown) == "2.0 h, how hard not known"
@@ -1081,7 +1081,7 @@ expect {
 		and Zones.unjudged_empty(7200, []) == "how hard your 2.0 h of sessions in the last 12 weeks were is not known: ${Zones.unjudged_why([])}"
 		# an athlete who rides hard and rows strapless is told of no hard rowing
 		# effort, never of no hard effort at all
-		and Zones.unjudged_empty(7200, ["Rowing", "VirtualRow"]) == "how hard your 2.0 h of sessions in the last 12 weeks were is not known: stride knows of no hard rowing effort to compare them with. Telling it one recent best effort settles the last two months; a heart-rate strap on one hard session settles the two months after it."
+		and Zones.unjudged_empty(7200, ["Rowing", "VirtualRow"]) == "how hard your 2.0 h of sessions in the last 12 weeks were is not known: it knows no hard rowing effort to compare them with. Telling it one recent best effort settles the last two months; a heart-rate strap on one hard session settles the two months after it."
 		and Str.contains(Zones.unknown_text([unknown], ["Rowing"]), "no hard rowing effort")
 		and List.all([Zones.unjudged_why(["Rowing"]), Zones.lift_note, Zones.avg_only_text, Zones.unknown_cell, Zones.marks_note], |s| List.all(Str.to_utf8(s), |b| b < 128))
 		and !(Str.contains(Zones.unjudged_why([]), "FTP")) and !(Str.contains(Zones.unjudged_why([]), "judged"))

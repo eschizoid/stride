@@ -326,7 +326,7 @@ Load :: [].{
 			} else if loaded.rd.ago >= 0 and loaded.rd.ago <= 7 {
 				{ top: loaded.rd.name, sub: "done, ${I64.to_str(loaded.rd.ago)}d ago" }
 			} else {
-				{ top: "no event planned", sub: "stride event add <date> <name>" }
+				{ top: "no event planned", sub: Board.no_event_sub }
 			}
 		ev_name = Board.ev_name(head, ev_tile.top)
 		initial_layout = DisplayScale.layout(DisplayScale.default_percent, { w: I32.to_f32(Theme.win_w), h: I32.to_f32(Theme.win_h) })
