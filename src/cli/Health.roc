@@ -919,15 +919,6 @@ Health :: [].{
 		}
 	}
 
-	# "walking", "walking and hiking", "walking, hiking and strength"
-	and_list : List(Str) -> Str
-	and_list = |xs|
-		match xs {
-			[] => ""
-			[one] => one
-			_ => "${Str.join_with(List.drop_last(xs, 1), ", ")} and ${(List.last(xs)).ok_or("")}"
-		}
-
 	cause_code : SteadyCause -> Str
 	cause_code = |c|
 		match c {
@@ -943,7 +934,7 @@ Health :: [].{
 	cause_reason : SteadyCause -> Str
 	cause_reason = |c| {
 		days = marker_days.to_str()
-		some = |n, ns| "${n.to_str()} steady ${and_list(ns)} ${plural(n, "session", "sessions")} in ${days} days ${plural(n, "carries", "carry")}"
+		some = |n, ns| "${n.to_str()} steady ${Say.and_list(ns)} ${plural(n, "session", "sessions")} in ${days} days ${plural(n, "carries", "carry")}"
 		match c {
 			Readable => ""
 			NoSteady => "no session in ${days} days was steady, 20 minutes or more and not hard, the sessions efficiency and durability read"
@@ -1589,7 +1580,7 @@ Health :: [].{
 				mine = List.keep_if(rows, |r| r.reason == reason)
 				n = List.fold(mine, 0, |acc, r| acc + r.n)
 				h = List.fold(mine, 0, |acc, r| acc + r.moving_time)
-				names = and_list(dedup(List.map(mine, |r| Sports.plain_name(r.sport))))
+				names = Say.and_list(dedup(List.map(mine, |r| Sports.plain_name(r.sport))))
 				fill = "${Scoring.fill_min_sessions.to_str()} measured sessions of its sport in the ${Scoring.fill_window_days.to_str()} days before"
 				paced = Sports.pace_threshold_how(List.map(mine, |r| r.sport))
 				if n == 0 {
@@ -1617,7 +1608,7 @@ Health :: [].{
 	imputed_item = |rows| {
 		n = List.fold(rows, 0, |acc, r| acc + r.n)
 		h = List.fold(rows, 0, |acc, r| acc + r.moving_time)
-		names = and_list(dedup(List.map(rows, |r| Sports.plain_name(r.sport))))
+		names = Say.and_list(dedup(List.map(rows, |r| Sports.plain_name(r.sport))))
 		paced = Sports.pace_threshold_how(List.map(rows, |r| r.sport))
 		if n == 0 {
 			Err(NoneImputed)

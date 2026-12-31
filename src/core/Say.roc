@@ -260,6 +260,18 @@ Say :: [].{
 		{ kind: "tt30", noun: "session", words: "a 30-minute test" },
 	]
 
+	# names joined as a sentence lists them: "walking", "walking and
+	# hiking", "walking, hiking and strength"
+	and_list : List(Str) -> Str
+	and_list = |xs|
+		match xs {
+			[] => ""
+			[one] => one
+			_ => "${Str.join_with(List.drop_last(xs, 1), ", ")} and ${(List.last(xs)).ok_or("")}"
+		}
+
+	expect and_list([]) == "" and and_list(["walking"]) == "walking" and and_list(["walking", "hiking"]) == "walking and hiking" and and_list(["walking", "hiking", "strength"]) == "walking, hiking and strength"
+
 	# The told effort that settles the sports named, as the command: the
 	# sport's own form for one family, the general one for several or none.
 	tell_for : List(Str) -> Str
