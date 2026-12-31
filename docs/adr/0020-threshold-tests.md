@@ -327,17 +327,18 @@ computed that fit, so the same threshold read "test due" on one page and as set 
 evidence of its population over the last 90 days does not set it. For an FTP or a threshold pace that evidence is the
 critical power or speed fit core Fit accepts (ADR 0013), and the fit refuses when fewer than two of the 5-, 10- and
 20-minute rungs hold a best, when fewer than two of them were hard by the heart rate over their own windows, or when the
-hard ones fall on no curve an athlete holds (`fit_status`, ADR 0004); the reason names only the rungs heart rate did not
-judge hard. Critical swim speed stands on a hard 400 m and a hard 200 m, not on 5- to 20-minute bests, so its evidence
-is the 400 m and 200 m efforts of the 90 days, held to the rule a derived one is (`Thresholds.css_window`): too few of
-them, a pair too even to be two all-out swims, a 400 m too slow beside its 200 m, or a pair giving a speed no swimmer
-holds. A threshold derived from bests heart rate judged none of (`unjudged`, ADR 0024's update) is due one too, since
-nothing confirms it. A told threshold stands until a measured one replaces it (ADR 0032), a marked test in force is the
-evidence the rule asks for, and an absent threshold has its own reason, so none of them is due one. `Health.test_due`
-states the rule and `ReportHealth.test_due!` reads its evidence. doctor's and summary's `thresholds` rows carry
-`test_due`, `test_due_code` and `test_due_reason`, and a due row's `next` says what sets a new one; `power-curve` and
-`pace-curve` carry the same four fields for the named sport. The window reads them on the power, health and settings
-pages and decides none.
+hard ones fall on no curve an athlete holds (`fit_status`, ADR 0004); the reason names the rungs heart rate judged not
+hard apart from those with too little heart rate to judge, and a fit's own refusal names only the rungs it read.
+Critical swim speed stands on a hard 400 m and a hard 200 m, not on 5- to 20-minute bests, so its evidence is the 400 m
+and 200 m efforts of the 90 days, held to the rule a derived one is (`Thresholds.css_window`): too few of them, a pair
+too even to be two all-out swims, a 400 m too slow beside its 200 m, or a pair giving a speed no swimmer holds. A
+threshold derived from bests heart rate judged none of (`unjudged`, ADR 0024's update) is due one too, since nothing
+confirms it. A told threshold stands until a measured one replaces it (ADR 0032), a marked test in force is the evidence
+the rule asks for, and an absent threshold has its own reason, so none of them is due one. `Health.test_due` states the
+rule and `ReportHealth.test_due!` reads its evidence. doctor's and summary's `thresholds` rows carry `test_due`,
+`test_due_code` and `test_due_reason`, and a due row's `next` says what sets a new one; `power-curve` and `pace-curve`
+carry the same four fields for the named sport. The window reads them on the power, health and settings pages and
+decides none.
 
 **The days are fixed, not the reader's.** The 90 days are a curve's default window (ADR 0004, point 2) and the days a
 marked test stays in force (point 3 above), so the rule asks the fit the same question over the span a test would answer

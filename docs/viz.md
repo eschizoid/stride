@@ -2682,9 +2682,10 @@ written as its status, then a dash and its bullets:
 
 - due, with the engine's reason:
   `Test due: FTP now 241 W - your 5, 10 and 20-minute bests of the last 90 days were not flat out by heart rate - a 20-minute ride as hard as you can hold sets a new FTP`
-  when fewer than two of the bests were hard by heart rate, naming only the durations heart rate did not judge hard
-  (`your 10 and 20-minute bests`); that they `don't fit one curve` and no threshold can be read from them when the hard
-  bests fall on no curve or leave an implausible reserve; that it has
+  when fewer than two of the bests were hard by heart rate, naming the durations heart rate judged not hard apart from
+  those that `had too little heart rate to judge them`; that the hard bests `don't fit one curve` when they fall on no
+  curve, or are `too far apart for both to have been flat out` when the curve through them leaves a reserve no athlete
+  holds, each naming only the bests the fit read; that it has
   `fewer than two of your 5, 10 and 20-minute bests from the last 90 days, so it can't check your FTP yet` when fewer
   than two durations hold a best. A pace curve asks for 20 minutes as hard as you can without stopping and names the
   threshold pace; a swim's reason reads its 400 m and 200 m efforts, and its step says
