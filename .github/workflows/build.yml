@@ -2,7 +2,7 @@ name: build
 on:
   workflow_dispatch:
   push:
-    branches: [probe/opt]
+    branches: [probe/special]
 jobs:
   speed:
     name: opt ${{ matrix.opt }}
@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        opt: [size, dev]
+        opt: ["speed --specialize=no", "size --specialize=no"]
     steps:
       - uses: actions/checkout@v7
         with:
