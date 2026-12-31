@@ -1087,10 +1087,10 @@ expect {
 		and Career.confirmed_title("threshold watts - cycling", Bool.False) == "threshold watts - cycling"
 }
 
-# the hours panel keeps at least 48 points whatever the panels above it
-# take, a short window's and a long legend's included, until the fitness
-# panel would go under fit_least, which it never does while the room holds
-# both floors
+# under the threshold panel, the fitness panel keeps fit_least and the hours
+# panel hours_least whenever the room holds both floors, a short window's
+# and a long legend's included; where it holds less, the hours bars give up
+# their room first
 expect List.all(
 	[{ h: 600.0, foot: 200.0 }, { h: 480.0, foot: 160.0 }, { h: 900.0, foot: 120.0 }],
 	|c| List.all(
@@ -1099,7 +1099,8 @@ expect List.all(
 			rows = Career.panels_of(980.0, c.h, c.foot, ready, 3, Bool.False)
 			p1 = rows.p1b - rows.p1t
 			p3 = rows.p3b - rows.p3t
-			p1 >= Career.fit_least - 0.01 and (p3 >= Career.hours_least - 0.01 or (p1 - Career.fit_least).abs() < 0.01)
+			both = p1 + p3 >= Career.fit_least + Career.hours_least
+			if (both) (p1 >= Career.fit_least - 0.01 and p3 >= Career.hours_least - 0.01) else p1 >= F32.min(Career.fit_least, p1 + p3) - 0.01
 		},
 	),
 )

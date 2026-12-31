@@ -432,7 +432,7 @@ Load :: [].{
 				table_hint: mk!(Table.hint_text, 13)?,
 				table_title: mk!(Table.title_text, 15)?,
 				table_head: List.map_try!(Table.head_texts, |t| mk!(t, 13))?,
-				week_off: 0.0,
+				week_off: Plan.at_today,
 				rows: loaded.pl,
 				week_tss: loaded.wk,
 				week: loaded.pw,

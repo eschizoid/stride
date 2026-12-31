@@ -495,6 +495,11 @@ Zones :: [].{
 	plot_least : F32
 	plot_least = 110.0
 
+	# the least the plot keeps at any size, the floor the gates hold it to;
+	# a Narrow view gives up a tile before the plot goes under it
+	plot_floor : F32
+	plot_floor = 80.0
+
 	row_size : F32
 	row_size = 10.0
 
@@ -548,22 +553,32 @@ Zones :: [].{
 		top = note_y + 32.0 + U64.to_f32(U64.max(1, List.len(note_lines(model, measure))) - 1) * note_pitch
 		newest = (List.last(model.weeks.zones)) ?? { wk: "", days: 7, z1: 0, z2: 0, z3: 0, z4: 0, z5: 0, easy: 0, moderate: 0, hard: 0, sessions: 0, easy_sessions: 0, secs: 0, no_hr_s: 0, unjudged_s: 0, lift_s: 0 }
 		o = overall(model.weeks.zones)
-		# a Narrow view (Theme.width) keeps the two readings and drops the
-		# tile that explains the rule, so each tile keeps a readable width
+		# A Narrow view (Theme.width) keeps the two readings and drops the
+		# tile that explains the rule, so each tile keeps a readable width;
+		# where the two readings' tiles would leave the plot under
+		# plot_floor, it keeps the 12-week share alone, across the content
 		all_specs = [
 			{ label: newest_label(newest), text: newest_text(newest), size: tile_line, face: Data, color: Theme.ink },
 			{ label: "12-week easy share", text: o.text, size: tile_line, face: Data, color: o.color },
 			{ label: "why 80/20", text: why_text, size: tile_line, face: Prose, color: Theme.ink_muted },
 		]
-		specs = if (Theme.narrow(win.w)) List.take_first(all_specs, 2) else all_specs
-		n_tiles = U64.to_f32(List.len(specs))
-		tile_w = (room - (n_tiles - 1.0) * Theme.card_gap) / n_tiles
-		inner = tile_w - 2.0 * Theme.card_pad
-		wrapped = List.map(specs, |s| { s, lines: wrap(measure, s.text, s.size, s.face, inner) })
-		most = List.fold(wrapped, 1, |a, c| U64.max(a, List.len(c.lines)))
-		tile_h = 2.0 * Theme.card_pad + tile_drop + U64.to_f32(most - 1) * tile_pitch + tile_line
 		share = (Weeks.bars_bot(win.h) - Weeks.bars_top) / 3.0
-		plot_h = F32.min(F32.min(plot_max, F32.max(plot_least, share)), win.h - Theme.card_floor - tile_h - Theme.card_gap - Theme.card_pad - rows_h - top)
+		tiles_of = |specs| {
+			n_tiles = U64.to_f32(List.len(specs))
+			tile_w = (room - (n_tiles - 1.0) * Theme.card_gap) / n_tiles
+			inner = tile_w - 2.0 * Theme.card_pad
+			wrapped = List.map(specs, |s| { s, lines: wrap(measure, s.text, s.size, s.face, inner) })
+			most = List.fold(wrapped, 1, |a, c| U64.max(a, List.len(c.lines)))
+			tile_h = 2.0 * Theme.card_pad + tile_drop + U64.to_f32(most - 1) * tile_pitch + tile_line
+			plot_h = F32.min(F32.min(plot_max, F32.max(plot_least, share)), win.h - Theme.card_floor - tile_h - Theme.card_gap - Theme.card_pad - rows_h - top)
+			{ tile_w, wrapped, tile_h, plot_h }
+		}
+		two = tiles_of(List.take_first(all_specs, 2))
+		t = if (!(Theme.narrow(win.w))) tiles_of(all_specs) else if (two.plot_h >= plot_floor) two else tiles_of(List.drop_first(List.take_first(all_specs, 2), 1))
+		tile_w = t.tile_w
+		wrapped = t.wrapped
+		tile_h = t.tile_h
+		plot_h = t.plot_h
 		bot = top + plot_h
 		card = { x: Theme.edge_l, y: card_top, w: room, h: bot + rows_h + Theme.card_pad - card_top }
 		tiles_y = card.y + card.h + Theme.card_gap

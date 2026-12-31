@@ -423,17 +423,46 @@ Plan :: [].{
 	# fills the window's height whatever its rows' heights.
 	ladder : Ui.Model -> { heights : List(F32), top : F32, room : F32, cols : U64, wide : U64, card_y : F32 }
 	ladder = |model| {
-		cols = Wrap.cols_for(text_end(model, Bool.False) - text_at(model.win.w), 7.2)
-		wide = Wrap.cols_for(text_end(model, Bool.True) - text_at(model.win.w), 7.2)
+		cols = row_cols(model, Bool.False)
+		wide = row_cols(model, Bool.True)
 		base = 100.0 + head_drop(model) + (today_card(model)).h + Theme.card_gap + Theme.card_pad
-		heights = List.map2(model.plan.rows, wx_twos(model), |p, two| row_height(p, if (p.past) wide else cols, text_drop(model.win.w), two))
+		heights = row_heights(model)
 		# a list scrolled past its first row keeps the room of its "more
 		# above" line over its first row, inside the card
 		over = List.fold(heights, 0.0, |a, h| a + h) > (model.win.h - list_foot - strip_more(model) - base).max(30.0)
-		top = if (over and model.plan.week_off > 0.5) base + Scroll.more_room else base
+		top = if (over and resolved_off(model) > 0.5) base + Scroll.more_room else base
 		room = (model.win.h - list_foot - strip_more(model) - top).max(30.0)
 		{ heights, top, room, cols, wide, card_y: base - Theme.card_pad }
 	}
+
+	# a row's text column in characters, by whether its day is gone by
+	row_cols : Ui.Model, Bool -> U64
+	row_cols = |model, past| Wrap.cols_for(text_end(model, past) - text_at(model.win.w), 7.2)
+
+	# every row's height, at the window's width
+	row_heights : Ui.Model -> List(F32)
+	row_heights = |model| List.map2(model.plan.rows, wx_twos(model), |p, two| row_height(p, row_cols(model, p.past), text_drop(model.win.w), two))
+
+	# The list opens on the day the plan is read for: its first day gone by
+	# that is still open, else today, else the first day ahead, with the
+	# rows before it counted above. Load sets the offset to at_today, which
+	# asks for that row; a scroll sets a pixel offset from the list's top.
+	at_today : F32
+	at_today = -1.0
+
+	anchor_row : Ui.Model -> U64
+	anchor_row = |model| {
+		rows = model.plan.rows
+		open_past = List.find_first_index(rows, |p| p.past and p.status == "open")
+		today = List.find_first_index(rows, |p| p.today)
+		ahead = List.find_first_index(rows, |p| !(p.past))
+		(open_past ?? (today ?? (ahead ?? 0)))
+	}
+
+	# the list's pixel offset, the anchored row's top while it opens there
+	resolved_off : Ui.Model -> F32
+	resolved_off = |model|
+		if (model.plan.week_off >= 0.0) model.plan.week_off else List.fold(List.take_first(row_heights(model), anchor_row(model)), 0.0, |a, h| a + h)
 
 	# the model with the ladder resting on a row's top, as a fixture asks
 	at_row : Ui.Model, U64 -> Ui.Model
@@ -536,7 +565,7 @@ Plan :: [].{
 	shown_rows : Ui.Model -> { rows : List(Row), pos : F32, heights : List(F32), at : { x : F32, top : F32, bottom : F32, hint_x : F32 }, clip : Labels.Rect }
 	shown_rows = |model| {
 		lad = ladder(model)
-		pos = Scroll.px_clamp(model.plan.week_off, Scroll.px_last(lad.heights, lad.room))
+		pos = Scroll.px_clamp(resolved_off(model), Scroll.px_last(lad.heights, lad.room))
 		w = Scroll.window(lad.heights, pos, lad.room)
 		twos = List.take_first(List.drop_first(wx_twos(model), w.first), w.n)
 		walk = List.fold(
