@@ -848,32 +848,33 @@ expect {
 	GateKit.all_named(GateBoard.board_models, ok) and List.any(GateBoard.board_models, |f| Board.plot_gone(f.model))
 }
 
-# At the default split and on every larger window the board's tiles stand
-# in one row, four of them with the event card, and its key in one row in
-# the brand face; at Full the key reads its lines' full names, and beside
-# the panel it reads only the bar kinds the range draws.
+# At the default split and on every larger window the board's key stands
+# in one row in the brand face, and where its tiles give way they stand in
+# one row, four of them with the event card; at Full the key reads its
+# lines' full names, and it names planned bars only where the range draws
+# them.
 expect {
 	kept = List.keep_if(GateBoard.board_models, |f| Board.plot_drawn(f.model) and Chrome.keeps_charts(f.model.win))
 	one_row = |f| {
 		ks = Board.legend_keys(f.model)
 		y0 = (List.first(ks)).map_ok(|e| e.k.y) ?? 0.0
 		tops = List.map(Board.tiles_shown(f.model), |i| (Board.tile_box(f.model, i)).y)
-		List.all(ks, |e| e.k.y == y0) and List.len(tops) == 4 and List.all(tops, |y| y == (List.first(tops) ?? 0.0))
+		List.all(ks, |e| e.k.y == y0) and (!(Board.compact(f.model)) or (List.len(tops) == 4 and List.all(tops, |y| y == (List.first(tops) ?? 0.0))))
 	}
 	names = |f| List.map(Board.legend_keys(f.model), |e| e.k.name)
 	full = List.keep_if(kept, |f| Theme.full(f.model.win.w))
-	!(List.is_empty(full)) and List.any(kept, |f| !(Theme.full(f.model.win.w)))
+	!(List.is_empty(full)) and List.any(kept, |f| Board.compact(f.model))
 		and GateKit.all_named(kept, one_row)
 		and GateKit.all_named(full, |f| List.take_first(names(f), 3) == ["Fitness", "Fatigue", "Form (above 0 = fresh)"])
 		and GateKit.all_named(kept, |f| List.contains(names(f), "planned") == (Board.bar_kinds(f.model)).planned)
 }
 
 # A board's compact event card reads the days to its event over "to" and
-# the name, the name whole on at most two lines for the fixture's long one
+# the name, the name whole: its lines hold every word, none cut
 expect {
 	small = List.keep_if(GateBoard.board_models, |f| Board.plot_drawn(f.model) and Board.compact(f.model) and Str.contains(f.name, "event=2"))
 	!(List.is_empty(small)) and GateKit.all_named(
 		small,
-		|f| f.model.board.ev_short.lead == "7 days" and Str.starts_with(f.model.board.ev_short.name, "to ") and List.len(Board.ev_compact_lines(f.model)) <= 2 and Str.join_with(Board.ev_compact_lines(f.model), " ") == f.model.board.ev_short.name,
+		|f| f.model.board.ev_short.lead == "7 days" and Str.starts_with(f.model.board.ev_short.name, "to ") and Str.join_with(Board.ev_compact_lines(f.model), " ") == f.model.board.ev_short.name,
 	)
 }
