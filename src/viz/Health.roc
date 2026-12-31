@@ -89,6 +89,10 @@ Health :: [].{
 	line_pitch : F32
 	line_pitch = 15.0
 
+	# the pitch of a wrapped value line
+	value_pitch : F32
+	value_pitch = 18
+
 	small : F32
 	small = 12.0
 
@@ -209,13 +213,16 @@ Health :: [].{
 	marker_block = |measure, mk, w| {
 		sub = wrap_to(measure, mk.sub, small, Data, w)
 		nx = if (Str.is_empty(mk.next)) [] else wrap_to(measure, "next: ${mk.next}", small, Data, w)
+		# the value wraps at the card's inside edge, as the evidence does
+		values = wrap_to(measure, mk.value, value_size, Data, w)
+		below = 38.0 + U64.to_f32(U64.max(1, List.len(values)) - 1) * value_pitch
 		lines = List.join([
 			[{ text: mk.label, size: label_size, face: Data, color: Theme.ink_muted, x: 0.0, y: 0.0 }],
-			[{ text: mk.value, size: value_size, face: Data, color: mk.color, x: 0.0, y: 16.0 }],
-			stacked(sub, 0.0, 38.0, Theme.ink_muted, small),
-			stacked(nx, 0.0, 38.0 + U64.to_f32(List.len(sub)) * line_pitch, Theme.ink, small),
+			List.map_with_index(values, |v, i| { text: v, size: value_size, face: Data, color: mk.color, x: 0.0, y: 16.0 + U64.to_f32(i) * value_pitch }),
+			stacked(sub, 0.0, below, Theme.ink_muted, small),
+			stacked(nx, 0.0, below + U64.to_f32(List.len(sub)) * line_pitch, Theme.ink, small),
 		])
-		{ lines, dots: [], h: 38.0 + U64.to_f32(List.len(sub) + List.len(nx)) * line_pitch + 14.0 }
+		{ lines, dots: [], h: below + U64.to_f32(List.len(sub) + List.len(nx)) * line_pitch + 14.0 }
 	}
 
 	heading_block : Str -> Block
