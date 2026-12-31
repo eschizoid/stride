@@ -320,10 +320,6 @@ Ramp :: [].{
 	bars_in : Ui.Model, Scene.Measure -> List(Bar)
 	bars_in = |model, measure| bars_of(Weeks.ramp_shown(model), plot(model, measure))
 
-	# the bars as the window's own faces lay them out
-	bars : Ui.Model -> List(Bar)
-	bars = |model| bars_in(model, Scene.measure_of(model))
-
 	# the weeks the chart draws a bar for, read without its geometry, so the
 	# note that sizes the plot (plot) can name them
 	drawn_weeks : Ui.Model -> List(Db.RampWeek)

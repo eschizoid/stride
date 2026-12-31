@@ -1024,7 +1024,7 @@ expect {
 			|f| {
 				placed = Ramp.scene(f.model, GateKit.measure)
 				under = |cx| List.map(List.keep_if(placed, |p| (p.box.x + p.box.w / 2.0 - cx).abs() < 0.5), |p| p.item.text)
-				List.all(List.take_last(Ramp.bars(f.model), 1), |b| List.contains(under(b.cx), "unscored") and !(List.contains(under(b.cx), "0")))
+				List.all(List.take_last(Ramp.bars_in(f.model, GateKit.measure), 1), |b| List.contains(under(b.cx), "unscored") and !(List.contains(under(b.cx), "0")))
 			},
 		)
 }

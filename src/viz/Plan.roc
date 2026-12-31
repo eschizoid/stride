@@ -216,24 +216,27 @@ Plan :: [].{
 	# the lines the room holds and the scroll walks through it (shown_rows),
 	# so every word is reachable.
 	today_card : Ui.Model -> { today : Db.PlanRow, head : Str, dlines : List(Str), rlines : List(Str), alines : List(Str), h : F32 }
-	today_card = |model| card_words(model, card_give(model))
+	today_card = |model| (card_pick(model)).card
 
 	# what today's card gives to today's row: nothing, its prescription, or
 	# its prescription and its why
 	Give : [Keep, Prescription, Both]
 
 	card_give : Ui.Model -> Give
-	card_give = |model| {
+	card_give = |model| (card_pick(model)).give
+
+	# what the card gives and the card it leaves, each card worded once
+	card_pick : Ui.Model -> { give : Give, card : { today : Db.PlanRow, head : Str, dlines : List(Str), rlines : List(Str), alines : List(Str), h : F32 } }
+	card_pick = |model| {
 		whole = card_words(model, Keep)
 		heights = row_heights_of(model, bare_rows(model))
 		at = whole_anchor(model)
 		first = (List.get(heights, at)) ?? 0.0
 		if !(whole.today.today and whole.today.detail != "") or (list_room(model, whole.h, heights, off_at(heights, at))).room >= first {
-			Keep
-		} else if (list_room(model, (card_words(model, Prescription)).h, heights, off_at(heights, today_index(model)))).room >= row_pitch {
-			Prescription
+			{ give: Keep, card: whole }
 		} else {
-			Both
+			half = card_words(model, Prescription)
+			if ((list_room(model, half.h, heights, off_at(heights, today_index(model)))).room >= row_pitch) { give: Prescription, card: half } else { give: Both, card: card_words(model, Both) }
 		}
 	}
 
@@ -262,8 +265,11 @@ Plan :: [].{
 	# The rows the list draws: no row carries its why, but today's while the
 	# card gives it (card_give).
 	ladder_rows : Ui.Model -> List(Db.PlanRow)
-	ladder_rows = |model|
-		if card_give(model) == Both {
+	ladder_rows = |model| rows_for(model, card_give(model))
+
+	rows_for : Ui.Model, Give -> List(Db.PlanRow)
+	rows_for = |model, give|
+		if give == Both {
 			t = today_index(model)
 			List.map_with_index(model.plan.rows, |p, i| if (i == t) p else { ..p, rationale: "" })
 		} else {
@@ -508,8 +514,11 @@ Plan :: [].{
 	ladder = |model| {
 		cols = row_cols(model, Bool.False)
 		wide = row_cols(model, Bool.True)
-		heights = row_heights(model)
-		r = list_room(model, (today_card(model)).h, heights, resolved_off(model))
+		pick = card_pick(model)
+		heights = row_heights_of(model, rows_for(model, pick.give))
+		at = if (pick.give != Keep) today_index(model) else whole_anchor(model)
+		off = if (model.plan.week_off >= 0.0) model.plan.week_off else off_at(heights, at)
+		r = list_room(model, pick.card.h, heights, off)
 		{ heights, top: r.top, room: r.room.max(30.0), cols, wide, card_y: r.base - Theme.card_pad }
 	}
 
@@ -1148,7 +1157,7 @@ Plan :: [].{
 			Ok(sky) => [{ key: "today's weather icon", box: sky_box(wx_x(model), card_wx_y(model)), sky }]
 			Err(_) => []
 		}
-		List.concat(card, List.keep_oks(wx_rows(model, List.keep_if(rows, |r| top_in(model, r))), |w| cell_sky(w.cell).map_ok(|sky| { key: "the ${w.day} weather icon", box: sky_box(wx_x(model), w.top), sky })))
+		List.concat(card, List.keep_oks(wx_rows(model, heads_in(model, rows)), |w| cell_sky(w.cell).map_ok(|sky| { key: "the ${w.day} weather icon", box: sky_box(wx_x(model), w.top), sky })))
 	}
 
 	# the rows the gate judges: those the list shows whole
@@ -1166,12 +1175,12 @@ Plan :: [].{
 	in_room : F32, F32, F32, F32 -> Bool
 	in_room = |top, room, y, h| y >= top - 0.5 and y + h <= top + room + 0.5
 
-	# whether a row's first line, its day, type and status, stands inside
+	# the rows whose first line, their day, type and status, stands inside
 	# the list's room
-	top_in : Ui.Model, Row -> Bool
-	top_in = |model, r| {
+	heads_in : Ui.Model, List(Row) -> List(Row)
+	heads_in = |model, rows| {
 		lad = ladder(model)
-		in_room(lad.top, lad.room, r.top, 16.0)
+		List.keep_if(rows, |r| in_room(lad.top, lad.room, r.top, 16.0))
 	}
 
 	# ── every string the view writes, placed ───────────────────────────────
@@ -1283,7 +1292,7 @@ Plan :: [].{
 							16.0,
 							[
 								fix(Scene.data(r.p.day, 12.0, ink), day_x, r.top, Left, card),
-							fix(Scene.data(chip_text(r.p, (type_pill(r.top)).w - 8.0, |t| measure(t, 11.0, Data)), 11.0, type_color(r.p.typ)), 196.0, (type_pill(r.top)).y + pill_text_y, Center, type_pill(r.top)),
+								fix(Scene.data(chip_text(r.p, (type_pill(r.top)).w - 8.0, |t| measure(t, 11.0, Data)), 11.0, type_color(r.p.typ)), 196.0, (type_pill(r.top)).y + pill_text_y, Center, type_pill(r.top)),
 								fix(Scene.data(row_status(model.plan.rows, r.p), 12.0, scol), inner_right(model.win.w), r.top, Right, card),
 							],
 						),
@@ -1311,7 +1320,7 @@ Plan :: [].{
 			if ((week_count(model)).planned > 0) [{ key: "the done pips", box: { x: (title_head(model)).pips_x, y: (title_head(model)).pips_y, w: pips_w, h: 8.0 } }] else [],
 			boxes(model),
 			[{ key: "today's stripe", box: stripe_box(model, card.h) }],
-			List.map(List.keep_if(rows, |r| top_in(model, r)), |r| { key: "the ${r.p.day} type pill", box: type_pill(r.top) }),
+			List.map(heads_in(model, rows), |r| { key: "the ${r.p.day} type pill", box: type_pill(r.top) }),
 			List.map(sky_marks(model, rows), |m| { key: m.key, box: m.box }),
 			match scroll_box(model) {
 				Ok(b) => [{ key: "the scrollbar", box: b }]
@@ -1390,7 +1399,7 @@ Plan :: [].{
 					y1 = (r.top + r.h - 7.0).min(lad.top + lad.room)
 					List.concat(
 						if (r.p.today) Marks.block({ x: Theme.edge_l + 8.0, y: y0, w: Theme.right_edge(model.win.w) - Theme.edge_l - 16.0, h: y1 - y0 }, Color.with_alpha(Theme.ink, Theme.a_today_row)) else [],
-						if (top_in(model, r)) Marks.round(type_pill(r.top), Theme.chip_r, Color.with_alpha(type_color(r.p.typ), Theme.a_pill)) else [],
+						if (in_room(lad.top, lad.room, r.top, 16.0)) Marks.round(type_pill(r.top), Theme.chip_r, Color.with_alpha(type_color(r.p.typ), Theme.a_pill)) else [],
 					)
 				},
 			),
