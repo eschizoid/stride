@@ -103,14 +103,19 @@ Plan :: [].{
 
 	# The right-hand status word of a ladder row. A session completed by an
 	# activity from another day names that day, so the row does not imply
-	# the work happened on the date it was prescribed for.
+	# the work happened on the date it was prescribed for. A session on a day
+	# gone by that nobody did reads "not done", never "open", which reads as
+	# still to come; "open" stays for the days ahead.
+	not_done_text : Str
+	not_done_text = "not done"
+
 	status_text : Db.PlanRow -> Str
 	status_text = |p| match kind_of(p) {
 		Done => if (p.done_day != "" and p.done_day != p.day) "done ${p.done_day}" else "done"
 		Substituted => "skipped"
 		Skipped => "skipped"
 		Rested => "rested"
-		Open => if (p.today) "" else "open"
+		Open => if (p.today) "" else if (p.past) not_done_text else "open"
 		Future => ""
 		NoSession => ""
 		Unlinked => unplanned_text
@@ -1247,6 +1252,8 @@ Plan :: [].{
 	expect status_text({ ..blank_row, status: "done", done_day: "2026-11-03" }) == "done 2026-11-03"
 	expect status_text({ ..blank_row, status: "done", done_day: "2026-11-02" }) == "done"
 	expect status_text({ ..blank_row, past: Bool.False, today: Bool.True }) == ""
+	# a session on a day gone by, not done, says so; one ahead stays open
+	expect status_text({ ..blank_row, past: Bool.True, status: "open" }) == "not done" and status_text({ ..blank_row, past: Bool.False, status: "open" }) == "open"
 
 	expect result_text({ ..blank_row, status: "done", act_name: "Ride", act_secs: 3600, act_load: 62, tgt_reps: 2, tgt_dur_s: 900, tgt_watts: 225.0, det_reps: 2, det_dur_s: 905, det_watts: 228.0 }) == "Ride - 1 h - load 62 - 2x15:05 @ 228W - 101% of 2x15:00 @ 225W"
 	expect result_text({ ..blank_row, status: "done", act_name: "Ride", act_secs: 3600, act_load: 62, tgt_reps: 2, tgt_dur_s: 900, tgt_watts: 225.0 }) == "Ride - 1 h - load 62 - target 2x15:00 @ 225W, no power intervals detected"
