@@ -182,14 +182,15 @@ Zones :: [].{
 	settle_short : List(Str), Bool -> Str
 	settle_short = |sports, agent| Say.coach_or(agent, "Tell the coach one recent ${one_sport(sports)}race or best time.", "Tell stride one recent ${one_sport(sports)}race or best time - `${tell_for(one_sport(sports))}`.")
 
-	# the told effort's command for the sport the words name, as the engine
-	# writes it (core Say.tells), the bare command for any other
+	# the told effort's command for the sport the words name, with the
+	# example effort setup's step gives that sport (core
+	# Sports.tell_effort_how), the bare command for any other
 	tell_for : Str -> Str
 	tell_for = |word|
-		if (word == "running ") "stride tell run <distance>/<time>"
-		else if (word == "cycling ") "stride tell ride 20m/<watts>W"
-		else if (word == "rowing ") "stride tell row <metres>m/<time>"
-		else if (word == "swimming ") "stride tell swim 400m/<time>,200m/<time>"
+		if (word == "running ") "stride tell run 5k/25:00"
+		else if (word == "cycling ") "stride tell ride 20m/210W"
+		else if (word == "rowing ") "stride tell row 5000m/21:40"
+		else if (word == "swimming ") "stride tell swim 400m/8:10,200m/3:50"
 		else "stride tell"
 
 	# The headline, longest first, ending, while heart rate classified the
@@ -1182,7 +1183,7 @@ expect {
 		# agent at hand, the command in a terminal without one
 		and Zones.unjudged_empty(181800, ["Run"], Bool.True) == "stride can't tell how hard your 50.5 h of sessions in the last 12 weeks were: it knows no hard running effort to compare them with. Tell the coach one recent race or best time and that settles the last two months; wearing a heart-rate strap for one hard session settles the two months after it."
 		and Zones.unknown_text([{ ..unknown, unjudged_s: 16200 }], ["Rowing", "VirtualRow"], Bool.True) == "stride can't tell how hard 4.5 h of these weeks were: it knows no hard rowing effort to compare them with. Tell the coach one recent rowing race or best time and that settles the last two months; a heart-rate strap on one hard session settles the two months after it."
-		and Zones.unknown_text([unknown], ["Rowing"], Bool.False) == "stride can't tell how hard 2.0 h of these weeks were: it knows no hard rowing effort to compare them with. Telling stride one recent rowing race or best time settles the last two months - in a terminal: stride tell row <metres>m/<time>; a heart-rate strap on one hard session settles the two months after it."
+		and Zones.unknown_text([unknown], ["Rowing"], Bool.False) == "stride can't tell how hard 2.0 h of these weeks were: it knows no hard rowing effort to compare them with. Telling stride one recent rowing race or best time settles the last two months - in a terminal: stride tell row 5000m/21:40; a heart-rate strap on one hard session settles the two months after it."
 		and Zones.unknown_text([unknown], ["Ride", "Rowing"], Bool.True) == "stride can't tell how hard 2.0 h of these weeks were: it knows no hard cycling or rowing effort to compare them with. Tell the coach one recent race or best time and that settles the last two months; a heart-rate strap on one hard session settles the two months after it."
 		and List.all([Zones.unjudged_empty(7200, ["Rowing"], Bool.True), Zones.lift_note, Zones.avg_only_text, Zones.unknown_cell, Zones.marks_note], |s| List.all(Str.to_utf8(s), |b| b < 128))
 		and !(Str.contains(Zones.unjudged_empty(7200, [], Bool.True), "FTP")) and !(Str.contains(Zones.unjudged_empty(7200, [], Bool.True), "judged"))
@@ -1204,3 +1205,7 @@ expect {
 		_ => Bool.False
 	}
 }
+
+# each sport's told effort names the example setup's step gives it, so the
+# window and the terminal show one example per sport
+expect List.all([{ word: "running ", sport: "run" }, { word: "cycling ", sport: "ride" }, { word: "rowing ", sport: "row" }, { word: "swimming ", sport: "swim" }], |p| Str.contains(Sports.tell_effort_how(p.sport), "`${Zones.tell_for(p.word)}`"))

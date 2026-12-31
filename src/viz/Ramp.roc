@@ -323,25 +323,30 @@ Ramp :: [].{
 	so_far_room : Ui.Model, Scene.Measure -> Bool
 	so_far_room = |model, measure| measure("so far", 10.0, Data) <= Weeks.slot_w_in(span(model.win.w), List.len(model.weeks.ramp)) - 4.0
 
-	# The slots whose labels have room: a week's date and load under it and
-	# its change at its bar's end, judged by the widest of them ("so far" over
-	# the running week keeps its own room, so_far_room), from the newest week back, so a plot too narrow
-	# for every week labels every other, its values on the same bars as its
-	# dates and never on a neighbour's.
+	# The slots whose labels have room, from the newest week back: a week is
+	# named, its date and load under it and its change at its bar's end,
+	# when its date and load end Chart.label_gap short of the last named
+	# week's and its chip, widened by that gap, meets no named week's chip.
+	# Dates and chips are judged on their own rows, so the newest two weeks,
+	# whose chips stand at their own bars' ends, keep their labels where
+	# the dates alone have room, and a plot too narrow for every week names
+	# fewer, its values on the same bars as its dates and never on a
+	# neighbour's. "so far" over the running week keeps its own room
+	# (so_far_room).
 	named_cxs : Ui.Model, Scene.Measure -> List(F32)
 	named_cxs = |model, measure| {
-		width = |b| {
-			under = F32.max(measure(Weeks.load_text(b.w), 10.0, Data), measure(Weeks.week_label(b.w.wk), 10.0, Data))
-			chip = if (b.drawn) (chip_box(b, measure)).w else 0.0
-			F32.max(under, chip)
-		}
+		under = |b| F32.max(measure(Weeks.load_text(b.w), 10.0, Data), measure(Weeks.week_label(b.w.wk), 10.0, Data))
+		g = Chart.label_gap
+		wide = |r| { x: r.x - g / 2.0, y: r.y, w: r.w + g, h: r.h }
 		(
 			List.fold_rev(
 				bars(model),
-				{ start: 1000000.0, out: [] },
+				{ start: 1000000.0, chips: [], out: [] },
 				|b, acc| {
-					half = width(b) / 2.0
-					if (b.cx + half <= acc.start - Chart.label_gap) { start: b.cx - half, out: List.prepend(acc.out, b.cx) } else acc
+					half = under(b) / 2.0
+					chip = if (b.drawn) [wide(chip_box(b, measure))] else []
+					clear = List.all(chip, |c| List.all(acc.chips, |o| !(Labels.intersects(c, o))))
+					if (b.cx + half <= acc.start - g and clear) { start: b.cx - half, chips: List.concat(acc.chips, chip), out: List.prepend(acc.out, b.cx) } else acc
 				},
 			)
 		).out

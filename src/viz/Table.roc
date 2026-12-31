@@ -29,24 +29,43 @@ Table :: [].{
 	# position caption on the card's first row, the column headers on the
 	# next, then the rows, all card_pad inside the card, which runs from the
 	# content's left edge to the table's edge (table_edge) and from under
-	# the chip row to card_floor above the window's foot.
+	# the chip row, or under the title's own row (title_drop), to
+	# card_floor above the window's foot.
 	card_box : F32, F32, Str -> Labels.Rect
-	card_box = |win_w, win_h, detail_day| { x: Theme.edge_l, y: Theme.body_top, w: table_edge(win_w, detail_day) - Theme.edge_l, h: win_h - Theme.card_floor - Theme.body_top }
+	card_box = |win_w, win_h, detail_day| { x: Theme.edge_l, y: Theme.body_top + title_drop(win_w), w: table_edge(win_w, detail_day) - Theme.edge_l, h: win_h - Theme.card_floor - Theme.body_top - title_drop(win_w) }
 
-	caption_y : F32
-	caption_y = Theme.body_top + Theme.card_pad
+	# The title shares the mode control's row while it fits there at a
+	# generous advance per character of its 15-point face, so no face
+	# measures it short of the row; else it takes a row of its own under
+	# the control, at the same size, and the card moves down by that row.
+	title_drop : F32 -> F32
+	title_drop = |win_w| if (title_beside(win_w)) 0.0 else title_row
 
-	head_y : F32
-	head_y = caption_y + 22.0
+	title_beside : F32 -> Bool
+	title_beside = |win_w| Days.title_x + U64.to_f32(Str.count_utf8_bytes(title_text)) * 8.6 <= Theme.right_edge(win_w)
+
+	title_row : F32
+	title_row = 26.0
+
+	caption_y : F32 -> F32
+	caption_y = |win_w| Theme.body_top + title_drop(win_w) + Theme.card_pad
+
+	head_y : F32 -> F32
+	head_y = |win_w| caption_y(win_w) + 22.0
 
 	# the pixels between the header and the card's inner foot that rows may
 	# fill: the page takes rows by their heights alone, so it fills this to
 	# within a row
-	rows_avail : F32 -> F32
-	rows_avail = |win_h| win_h - Theme.card_floor - Theme.card_pad - rows_top
+	rows_avail : F32, F32 -> F32
+	rows_avail = |win_w, win_h| win_h - Theme.card_floor - Theme.card_pad - rows_top_at(win_w)
 
+	# where the rows start under the chip row's title (page_of lays a page
+	# out from here), and where they start in a window of a width
 	rows_top : F32
-	rows_top = head_y + 26.0
+	rows_top = Theme.body_top + Theme.card_pad + 22.0 + 26.0
+
+	rows_top_at : F32 -> F32
+	rows_top_at = |win_w| rows_top + title_drop(win_w)
 
 	row_base : F32
 	row_base = 24.0
@@ -226,7 +245,9 @@ Table :: [].{
 			Ok(d) => row_h_at(notes, d, win_w)
 			Err(_) => row_base
 		}
-		page_of(total, cursor, total, rows_avail(win_h), h_of)
+		p = page_of(total, cursor, total, rows_avail(win_w, win_h), h_of)
+		drop = title_drop(win_w)
+		{ ..p, rows: List.map(p.rows, |r| { ..r, top: r.top + drop }) }
 	}
 
 	# the series index of the row under a y, if any
@@ -391,17 +412,17 @@ Table :: [].{
 			} else {
 				""
 			}
-		pos = if (pos_text == "") [] else [fix(Scene.data(Str.join_with(Wrap.fit(caption_text(pos_text, seed_text(model)), Wrap.cols_for(inner.w, 7.8), 1), ""), 13.0, ink_muted), inner.x, caption_y, Left, card)]
+		pos = if (pos_text == "") [] else [fix(Scene.data(Str.join_with(Wrap.fit(caption_text(pos_text, seed_text(model)), Wrap.cols_for(inner.w, 7.8), 1), ""), 13.0, ink_muted), inner.x, caption_y(win_w), Left, card)]
 		head = List.join([
-			# the title on the chip row, or where the row cannot hold it at its
-			# size, as on a Narrow view, wrapped smaller into the room beside the
-			# mode control, never dropped
-			if (Days.title_x + measure(title_text, 15.0, Prose) <= Theme.right_edge(model.win.w)) [fix(Scene.prepared(model.plan.table_title, title_text, 15.0, Prose, ink_muted), Days.title_x, 70.0, Left, panel)] else List.map_with_index(Wrap.to_room(measure, title_text, 12.0, Prose, Theme.right_edge(model.win.w) - Days.title_x), |l, i| fix(Scene.prose(l, 12.0, ink_muted), Days.title_x, Theme.chip_top + U64.to_f32(i) * 13.0, Left, panel)),
+			# the title on the chip row, or where the row cannot hold it, as on
+			# a Narrow view, on its own row under the mode control at the same
+			# size (title_drop), never dropped
+			if (title_beside(win_w)) [fix(Scene.prepared(model.plan.table_title, title_text, 15.0, Prose, ink_muted), Days.title_x, 70.0, Left, panel)] else [fix(Scene.prepared(model.plan.table_title, title_text, 15.0, Prose, ink_muted), Theme.edge_l, 70.0 + title_row, Left, panel)],
 			# the column headers head the rows, so with no row there are none and
 			# one line in the card says what fills the table
 			if (List.is_empty(model.data)) List.map_with_index(Wrap.to_width(empty_text(model), inner.w, |s| measure(s, 13.0, Data)), |ln, i| fix(Scene.data(ln, 13.0, ink_muted), inner.x, inner.y + U64.to_f32(i) * 17.0, Left, card)) else List.keep_oks(
 				List.map_with_index(List.map3(model.plan.table_head, head_texts, col_x, |p, t, hx| { p, t, hx }), |h, j| { p: h.p, t: h.t, j }),
-				|h| (anchor_of(h.j, edge)).map_ok(|a| fix(Scene.prepared(h.p, h.t, 13.0, Prose, ink_faint), a.x, head_y, a.align, card)),
+				|h| (anchor_of(h.j, edge)).map_ok(|a| fix(Scene.prepared(h.p, h.t, 13.0, Prose, ink_faint), a.x, head_y(win_w), a.align, card)),
 			),
 		])
 		rows = List.join(

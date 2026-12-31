@@ -384,7 +384,7 @@ expect {
 expect List.all(
 	List.keep_if(GateDays.plan_models, |e| Str.contains(e.name, "scrolled to today") and Plan.wx_shown(e.model)),
 	|e| {
-		card = Plan.card_box(e.model.win.w, (Plan.today_card(e.model)).h)
+		card = Plan.card_box(e.model, (Plan.today_card(e.model)).h)
 		shown = Plan.whole_rows(e.model)
 		skies = Plan.sky_marks(e.model, shown)
 		ahead = List.fold(shown, [], |acc, r| if (r.p.past or List.contains(acc, r.p.day)) acc else List.append(acc, r.p.day))
@@ -578,8 +578,8 @@ expect {
 					Ok(r) if r.i > 0 => Table.row_h_at(m.day_notes, (List.get(m.days, r.i - 1)) ?? "", m.win.w)
 					_ => 0.0
 				}
-				fills = older == 0.0 or used + older > Table.rows_avail(m.win.h)
-				aligned and fills and (Table.rows_avail(m.win.h) - ((Marks.room(Table.card_box(m.win.w, m.win.h, m.plan.detail_day))).y + (Marks.room(Table.card_box(m.win.w, m.win.h, m.plan.detail_day))).h - Table.rows_top)).abs() < 0.01
+				fills = older == 0.0 or used + older > Table.rows_avail(m.win.w, m.win.h)
+				aligned and fills and (Table.rows_avail(m.win.w, m.win.h) - ((Marks.room(Table.card_box(m.win.w, m.win.h, m.plan.detail_day))).y + (Marks.room(Table.card_box(m.win.w, m.win.h, m.plan.detail_day))).h - Table.rows_top_at(m.win.w))).abs() < 0.01
 			},
 		)
 	ok(GateKit.measure) and ok(GateKit.builtin_measure)
@@ -603,20 +603,33 @@ expect {
 # the rain chance and the wind share a line, a middle dot between them
 expect List.contains(List.map(Plan.block_lines(Plan.cell(GateDays.plan_forecast, Metric, "2026-11-12")), |l| l.text), "60% rain · 25 km/h")
 
-# The ladder fills the window's height: its room runs from under today's
-# card to the `more below` line over the load strip, which may take two
-# lines, at every size, and
-# when the rows outrun it the rows it shows reach its bottom edge, the
-# last cut there rather than leaving the room empty.
+# The ladder's room runs from under today's card to the `more below` line
+# over the load strip, which may take two lines, at every size. The list
+# draws only rows that show whole, inside the room, and counts every other
+# row above or below them; while rows are hidden below, the next would not
+# fit. The card hugs the rows it draws: the count, when rows are hidden
+# below, more_gap under the last of them, the total line strip_gap under
+# that, and the card's foot card_pad under the total line, and a list not
+# scrolled starts card_pad under the card's top.
 expect List.all(
 	GateDays.plan_models,
 	|e| {
-		l = Plan.ladder(e.model)
-		s = Plan.shown_rows(e.model)
-		reach = List.fold(s.rows, 0.0, |acc, r| acc.max(r.top + r.h))
-		(l.top + l.room - (e.model.win.h - Plan.list_foot - Plan.strip_more(e.model))).abs() < 0.01
-			and (Scroll.px_last(l.heights, l.room) <= 0.0 or reach >= l.top + l.room - 0.01)
-			and List.all(s.rows, |r| r.top < l.top + l.room and r.top + r.h > l.top)
+		m = e.model
+		l = Plan.ladder(m)
+		ws = Plan.whole_rows(m)
+		hid = Plan.hidden_rows(m)
+		w = Plan.shown_whole(m)
+		lb = Plan.ladder_box(m)
+		next_h = List.get(l.heights, hid.above + List.len(ws)) ?? 0.0
+		count = if (hid.below > 0) Scroll.more_room else 0.0
+		foot = w.bottom + count + Plan.strip_gap + 13.0 + Plan.strip_more(m) + Theme.card_pad
+		(l.top + l.room - (m.win.h - Plan.list_foot - Plan.strip_more(m))).abs() < 0.01
+			and List.all(ws, |r| r.top >= l.top - 0.5 and r.top + r.h <= l.top + l.room + 0.5)
+			and hid.above + List.len(ws) + hid.below == List.len(l.heights)
+			and (hid.below == 0 or w.bottom + next_h > l.top + l.room)
+			and ((lb.y + lb.h - foot).abs() < 0.01 or (lb.y + lb.h - (m.win.h - Plan.card_foot)).abs() < 0.01)
+			and ((Plan.strip_top(m) - (w.bottom + count + Plan.strip_gap)).abs() < 0.01 or lb.y + lb.h < foot - 0.01)
+			and (m.plan.week_off > 0.5 or List.is_empty(ws) or ((List.first(ws)).map_ok(|r| (r.top - (lb.y + Theme.card_pad)).abs() < 0.01) ?? Bool.False))
 	},
 )
 
@@ -631,14 +644,14 @@ expect List.all(
 	},
 )
 
-# a ladder a few pixels into its rows draws the row the offset cuts at the
-# top, and the gate judges only the rows shown whole
+# a ladder a few pixels into its rows draws none of the row the offset
+# cuts at the top: that row goes into the `more above` count
 expect {
 	e = (List.first(List.keep_if(GateDays.plan_models, |x| Str.contains(x.name, "week at")))) ?? { name: "", model: GateKit.empty_model({ w: 1280.0, h: 800.0 }) }
 	m = { ..e.model, plan: { ..e.model.plan, week_off: 9.0 } }
 	s = Plan.shown_rows(m)
 	match List.first(s.rows) {
-		Ok(r) => !(r.whole) and r.top < s.at.top and List.len(Plan.whole_rows(m)) < List.len(s.rows)
+		Ok(r) => !(r.whole) and r.top < s.at.top and List.len(Plan.whole_rows(m)) < List.len(s.rows) and (Plan.hidden_rows(m)).above >= 1
 		Err(_) => Bool.False
 	}
 }
@@ -708,8 +721,7 @@ expect {
 }
 
 # a week of one row draws a card that hugs it, its total line 16 under the
-# row, never a column of empty card; a week whose rows scroll keeps the card
-# to the window's foot
+# row, never a column of empty card
 expect {
 	m0 = { ..GateKit.empty_model({ w: 1280.0, h: 800.0 }), view: 4 }
 	one = GateKit.with_plan(m0, |t| { ..t, rows: [{ ..Plan.blank_row, past: Bool.True, status: "done", act_name: "Run", act_secs: 1800, act_load: 30 }] })
@@ -718,6 +730,25 @@ expect {
 	row_end = lad.top + List.fold(lad.heights, 0.0, |a, h| a + h)
 	(Plan.strip_top(one) - (row_end + Plan.strip_gap)).abs() < 0.01
 		and lb.y + lb.h < 800.0 - Plan.card_foot - 1.0
+}
+
+# the log's title is written whole at its 15-point size at every width,
+# beside the mode control or on its own row under it, the card below it;
+# a Narrow view takes the row under the control
+expect {
+	whole = |e| List.any(Table.scene(e.model, GateKit.measure), |p| p.item.text == Table.title_text and p.item.size == 15.0 and p.box.y + p.box.h <= (Table.card_box(e.model.win.w, e.model.win.h, e.model.plan.detail_day)).y)
+	List.all(GateDays.table_models, whole) and !(Table.title_beside(432.0)) and Table.title_beside(1280.0)
+}
+
+# the week's title and its quest label are written at every size, beside
+# the pips or on the row under the control, and never dropped
+expect {
+	planned = List.keep_if(GateDays.plan_models, |e| e.model.plan.week.total > 0)
+	written = |e| {
+		ks = List.map(Plan.owned(e.model, GateKit.measure), |o| o.key)
+		List.contains(ks, "'${Plan.title_text}'") and List.contains(ks, "'${Plan.quest_label(e.model.plan.week.done, e.model.plan.week.total)}'")
+	}
+	!(List.is_empty(planned)) and List.all(planned, written)
 }
 
 # a planned week names each pip's weekday under it, Monday first
