@@ -346,7 +346,11 @@ expect {
 				plain = List.all(placed, |p| !(in_card(p.box)) or p.item.color != Theme.gold_c)
 				dot = List.all(List.take_first(s.note, 1), |n| List.all(n.row.dots, |d| d.color == BestsNote.tone_c(s.said.tone) or d.r < 2.0))
 				under = List.all(s.rules, |y| List.all(s.note, |n| n.y > y))
-				whole and lead and arranged and (s.stacked == (s.side.x == s.chart.x)) and reach and plain and dot and under and List.len(s.said.bullets) <= 2
+				ok1 = whole and lead and arranged and (s.stacked == (s.side.x == s.chart.x)) and reach and plain and dot and under and List.len(s.said.bullets) <= 2
+				if (ok1) Bool.True else {
+					dbg { n: f.name, whole, lead, arranged, reach, plain, dot, under, shown: s.scroll.shown, total: s.scroll.total, h: c.h }
+					Bool.False
+				}
 			},
 		)
 	ok(GateKit.measure, models) and ok(GateKit.builtin_measure, List.map(models, |f| { ..f, model: GateKit.builtin_model(f.model) }))
